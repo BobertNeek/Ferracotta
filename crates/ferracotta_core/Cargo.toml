@@ -4,10 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 readme = "README.md"
-description = "Procedural creature meshes, inverse kinematics, editable blueprints and rigged glTF export in pure Rust"
-keywords = ["creature", "procedural", "meshing", "gltf", "inverse-kinematics"]
-categories = ["game-development", "graphics"]
+description = "Engine-agnostic Rust creature creator core: smooth-min SDF Surface Nets meshing, procedural IK, 5-stage blueprints, and rigged glTF/GLB export"
+keywords = ["creature-creator", "sdf", "procedural", "gltf", "inverse-kinematics"]
+categories = ["game-development", "graphics", "rendering"]
 
 [features]
 default = []

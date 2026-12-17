@@ -1,6 +1,6 @@
 # Tidepool
 
-A small Bevy 0.18 game with a character creator. The player is already in the scene when the editor opens. Accept a change to see Ripple turn on the spot. Press **E** to reopen the editor. Cancel to keep the previous appearance, even on the first edit. This example keeps changes in memory until you quit.
+A small **Bevy 0.18** starter showing Ferracotta running as an unbranded, in-game character creator. The player is already standing in the scene when the menu opens. Accept an edit to watch Ripple update in place; press **E** any time to reopen the editor; hit Cancel to keep the previous look untouched. This starter keeps edits in memory until you quit.
 
 ## Run it
 

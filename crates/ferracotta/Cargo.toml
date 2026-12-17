@@ -5,10 +5,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 readme = "README.md"
-description = "3D creature creator and CLI for sculpting, painting, animating and exporting game characters to Blender and glTF"
-keywords = ["creature-creator", "character-editor", "bevy", "blender", "gltf"]
-categories = ["game-development", "graphics", "command-line-utilities"]
+description = "Free Spore-style 3D creature creator and CLI for Rust & Bevy — sculpt SDF bodies, paint coats & fur, animate with IK, and round-trip Blender/glTF"
+keywords = ["creature-creator", "character-creator", "bevy", "blender", "gltf"]
+categories = ["game-development", "graphics", "command-line-utilities", "gui"]
 
 [dependencies]
 bevy = { version = "0.18", default-features = false }

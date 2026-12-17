@@ -1,11 +1,3 @@
-//! Procedural, editable creatures and a runtime plugin for Bevy.
-//!
-//! - `FerracottaRuntimePlugin`: minimal runtime to bake, cache, spawn, and procedurally
-//!   animate `ferracotta_core::CreatureBlueprint` entities with triplanar PBR surface
-//!   textures and multi-layer volumetric fur shells.
-//! - `FerracottaEditorPlugin` (enabled by the `editor` feature): interactive 3D
-//!   creature studio with spine sculpting, surface-snapping bilateral parts,
-//!   color & texture paint palettes, live IK test-drive, and genetic breed preview.
 #![doc = include_str!("../README.md")]
 
 mod document;

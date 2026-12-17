@@ -1,8 +1,3 @@
-//! Engine-agnostic procedural creature creator core.
-//!
-//! Provides versioned creature blueprints supporting both smooth-min SDF
-//! spines and rigged character bases, pure-Rust Surface Nets meshing, raycast surface
-//! snapping, bilateral symmetry, procedural IK/gait animation and visual inheritance.
 #![doc = include_str!("../README.md")]
 
 pub mod blueprint;

@@ -1,6 +1,6 @@
 # Character creation in a Bevy game
 
-The game owns the player, the save and the decision to open the editor. The editor works on a copy. When the player accepts, replace the appearance component on the same entity. Its transform, inventory and controls stay in your game.
+Give your players a full 3D creature creator without handing over your camera, save files, or art direction. Your game owns the player entity, persistence, and rules; Ferracotta edits an isolated draft on its own render layer. When the player hits Accept, swap `CreatureBlueprintComponent` on the same entity — transform, inventory, physics, and gameplay controls stay untouched.
 
 ## Try the example
 

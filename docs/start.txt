@@ -1,44 +1,47 @@
-Ferracotta Studio
+Ferracotta Studio — Start here
 
 {launch}
 
-Kilnivore is yours to edit. Try dragging a horn, then scroll over it
-to change its size. Right-drag to turn the view. Press F to reframe.
-Hover over any icon for its name, or click ? for help in the current mode.
+That clay-bellied gremlin on the turntable is Kilnivore, and every piece
+of him is yours to mess with. Drag a horn or ear, scroll over it to resize,
+right-drag to orbit, and press F to reframe. Hover any icon for its name,
+or press F1 / click ? for the controls in your current mode.
 
-1   Build. Drag a part onto the body. B shows the spine.
-2   Paint. Pick a color, then a brush.
-3   Test Drive. Click to move. Shift runs. Space jumps.
-G   Choose a starter or open a saved creature in the Sculptiary.
+1   Build. Drag parts onto the body. Press B to bend the spine.
+2   Paint. Pick a surface (fur, scales, terracotta...), color, and brush.
+3   Test Drive. Click or use WASD to walk. Shift runs. Space jumps.
+G   Open the Sculptiary to switch starters, load cards, or breed creatures.
 
-Saving your work
+Saving & exporting
 
-Ctrl + S           Save all five forms in a JSON file.
-Ctrl + Shift + S   Save an editable PNG creature card.
-Ctrl + O           Open either of those files.
-Ctrl + Shift + E   Export the current form as a rigged GLB.
-Ctrl + Z           Undo your last change.
+Ctrl + S           Save all five life-stage forms as a JSON blueprint.
+Ctrl + Shift + S   Save an editable PNG creature card (portrait + full data).
+Ctrl + O           Open a PNG card or JSON blueprint.
+Ctrl + Shift + E   Export the active form as a rigged GLB (no Blender needed).
+Ctrl + Z           Undo your last move.
 
-On a Mac you can use Command in place of Ctrl.
-Keep the original card. A photo or a resized copy loses the creature data.
+On macOS, use Command in place of Ctrl.
+Share the original PNG card file — resizing or recompressing strips the data.
 
-Try the supplied files
+Try the sample files in this folder
 
-Drop kilnivore.png into Studio, then drop cinders.fedit onto the creature.
-You'll see Kilnivore with a blue glaze. Undo brings the clay color back.
+Drop kilnivore.png into Studio, then drop cinders.fedit onto him for a
+blue-glazed makeover with bigger horns. Ctrl + Z brings the raw clay back.
 
-For 3D model imports and .blend exports, install Blender. Everything else
-above works offline without it. Your library is in the Ferracotta folder
-under your home folder. Back up Parts and Sculptiary along with your work.
+Need 3D model import (.blend, .glb, .obj, .fbx) or .blend export? Install
+Blender locally. Everything else works offline without it. Your library lives
+in the Ferracotta folder inside your home directory — back up Parts/ and
+Sculptiary/ along with your work.
 
-For game developers
+For Bevy game developers
 
-The tidepool folder is a sample character creator with four approved parts.
-From this folder, run ./ferracotta --template tidepool to preview it.
-Try changing theme.json or dropping another .fpart into tidepool/Parts.
-The preview never saves a player's draft or reads their personal library.
-Read the integration guide at
-https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md
+The tidepool folder is a white-label character creator with four approved
+parts and zero Ferracotta branding. From this folder, run
+./ferracotta --template tidepool to preview it. Tweak theme.json or drop
+another .fpart into tidepool/Parts to see live reskinning. Previews never
+save drafts or touch your personal library.
 
+Embed in Bevy   https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md
 Full guide      https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md
+Share / ask     https://github.com/BobertNeek/Ferracotta/discussions
 Report a bug    https://github.com/BobertNeek/Ferracotta/issues

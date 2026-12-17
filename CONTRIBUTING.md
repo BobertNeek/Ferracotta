@@ -1,6 +1,6 @@
 # Working on Ferracotta
 
-A useful bug report starts with a specific edit. Tell us which starter you used, what you changed, and what went wrong. Include the operating system, GPU for rendering issues, and the output of `ferracotta --version`. Only attach models or original creature cards you have permission to share. Cards can contain the actual imported meshes.
+Pull requests, weird edge-case creatures, and crisp bug reports are all welcome. For bugs, tell us which starter you used, what you changed, and what broke — plus your OS, GPU (for rendering issues), and `ferracotta --version`. Only attach models or original PNG creature cards you have permission to share, since cards carry embedded meshes.
 
 ## Run from source
 

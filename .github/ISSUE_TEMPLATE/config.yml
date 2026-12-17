@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Share creatures & ask questions (Discussions)
+    url: https://github.com/BobertNeek/Ferracotta/discussions
+    about: Show off PNG creature cards, reskinned game menus, or ask Bevy integration questions.

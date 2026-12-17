@@ -1,6 +1,6 @@
 # Ferracotta CLI
 
-Use **ferracotta** for scripts and **ferracotta-studio** for the desktop. Both use the same editor, import code, library and saved documents. In this checkout, replace `ferracotta` with `cargo run -q --locked --release --bin ferracotta --` if the command is not installed.
+Use **ferracotta** for scripts, headless renders, and batch pipelines, and **ferracotta-studio** for the desktop app. Both share the exact same mesher, Blender bridge, library, and document format. From a source checkout without installing, swap `ferracotta` for `cargo run -q --locked --release --bin ferracotta --`.
 
 ## Discover and inspect
 

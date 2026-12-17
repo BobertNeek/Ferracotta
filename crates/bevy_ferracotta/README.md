@@ -1,12 +1,12 @@
 # bevy_ferracotta
 
-Add a creature to an existing Bevy 0.18 game. The default plugin renders the body and animates it. Your game owns movement, collisions and input.
+Drop Spore-style 3D creatures — and optionally a full in-game character creator — into an existing **Bevy 0.18** game. The default runtime plugin bakes smooth-min SDF bodies, renders PBR coats and multi-layer volumetric fur shells, and drives GPU-skinned procedural IK animation. Your game keeps ownership of movement, collisions, saves, and input.
 
 ```sh
 cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --tag v0.1.0
 ```
 
-Install the plugin after `DefaultPlugins`. A scene with a 3D camera and a light can use Kilnivore immediately.
+Add the plugin after `DefaultPlugins`. Drop it into any scene with a 3D camera and light and **Kilnivore** walks right in:
 
 ```rust
 use bevy::prelude::*;
@@ -65,7 +65,7 @@ Extend `CreaturePartRegistry.catalog` with a `PartDescriptor`. Use a stable uniq
 
 ### Put character creation in your game
 
-Enable the `editor` feature. Install a template after Bevy's default plugins, then ask the session to open when the player selects character creation.
+Enable the `editor` feature, install a `StudioTemplate` after `DefaultPlugins`, and open a session whenever the player enters character creation. Keep the default kiln aesthetic, flip to unbranded neutral, or lock down parts, icons, and paint swatches to match your game:
 
 ```rust
 # #[cfg(feature = "editor")]
@@ -105,7 +105,7 @@ To save through your own UI, clone `StudioFormBank`, call `store_current(&compon
 
 ### Customize the studio
 
-With the `editor` feature, insert `StudioTheme` and `StudioIcons` before or after adding the editor plugin. Changes take effect at runtime. Defaults use a smoked brick wall, copper edges and Kilnivore pictograms. The neutral preset uses a plain background and unbranded icons. Customize either independently.
+With the `editor` feature, insert `StudioTheme` and `StudioIcons` before or after adding the editor plugin—changes apply live at runtime. Out of the box you get the smoked brick wall, copper trim, and Kilnivore pictograms, or flip to `StudioTheme::neutral()` for a clean graphite backdrop and generic icons (theme and icon pack can be customized independently):
 
 ```rust
 # #[cfg(feature = "editor")]

@@ -1,15 +1,15 @@
 # Ferracotta Studio
 
-Sculpt a creature, paint its coat and take it for a walk. Ferracotta builds a rig from the shape you give it. You can save the whole creature in an editable PNG card or export a skinned GLB with walk and greeting animations.
+A free, open-source Spore-style 3D creature creator and CLI built with Rust and Bevy. Sculpt a smooth-min SDF spine, snap on limbs and parts, paint coats with volumetric shell fur, and let procedural IK walk your creation around. Save the whole five-stage family inside an editable PNG creature card or export a rigged glTF/GLB with Walk and Greet animations.
 
 ```sh
 cargo install --locked --git https://github.com/BobertNeek/Ferracotta --tag v0.1.0 ferracotta
 ferracotta-studio
 ```
 
-Prefer a download? The [releases page](https://github.com/BobertNeek/Ferracotta/releases/latest) has desktop builds and example files.
+Rather skip compiling Bevy? Grab a ready-to-run Windows, macOS, or Linux build from the [releases page](https://github.com/BobertNeek/Ferracotta/releases/latest).
 
-The same install includes a command-line tool. Try these from a folder where you want to keep the results.
+The same install ships the `ferracotta` command-line tool for scripting edits, inspecting blueprints, and batch exports:
 
 ```sh
 ferracotta --starter glider --export glider.png
@@ -17,6 +17,6 @@ ferracotta glider.png --inspect
 ferracotta glider.png --export glider.glb
 ```
 
-The editor runs locally. Install Blender to import 3D models or export native `.blend` files. Sculpting, painting, animation and GLB export work without it.
+Everything runs locally. Sculpting, painting, procedural animation, and rigged GLB export work out of the box with no Blender installed. Install Blender only if you want to import 3D models (`.blend`, `.glb`, `.gltf`, `.obj`, `.fbx`) or export native `.blend` files.
 
-[Controls](https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md) · [CLI reference](https://github.com/BobertNeek/Ferracotta/blob/main/CLI.md) · [Bevy plugin](https://github.com/BobertNeek/Ferracotta/tree/main/crates/bevy_ferracotta)
+[Controls & Blender](https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md) · [CLI reference](https://github.com/BobertNeek/Ferracotta/blob/main/CLI.md) · [Embed in a Bevy game](https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md) · [Bevy plugin](https://github.com/BobertNeek/Ferracotta/tree/main/crates/bevy_ferracotta)

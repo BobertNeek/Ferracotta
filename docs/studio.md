@@ -1,6 +1,6 @@
 # Ferracotta Studio controls
 
-Press **F1** or click **?** for the controls in your current mode. Hover over an icon for a single action. On a Mac, Command works wherever you see Ctrl below.
+Every button in Studio is an icon on purpose — press **F1** or click **?** any time to see the controls for your current mode, or hover an icon for its name. On macOS, use **Command** wherever you see **Ctrl**.
 
 ## Install Studio
 
@@ -15,11 +15,11 @@ The Windows build is unsigned. The Mac app uses an ad hoc signature and has no A
 
 ## First creature
 
-1. Press **G** to pick a starter in the Sculptiary, or leave Kilnivore on the stand.
-2. Drag an ear from the left tray onto the head. Scroll over the new ear to resize it. Right-drag the view to inspect both sides.
-3. Press **2** to paint. Pick a swatch and try a brush on the creature. Undo with **Ctrl + Z**.
-4. Press **3** to walk around, then **1** to return to sculpting. **F** brings the creature back into frame.
-5. Save a card with **Ctrl + Shift + S**. Reopen it with **Ctrl + O**. If you share it, send the original PNG file. Some messaging apps strip the embedded data.
+1. Meet **Kilnivore** on the turntable, or press **G** to open the **Sculptiary** and pick another starter (or a bare spine).
+2. Drag an ear or horn from the left tray onto the head. Scroll over it to resize, and right-drag the viewport to inspect both sides.
+3. Press **2** to paint. Pick a coat surface (try **Fur** or **Terracotta**), grab a swatch, and brush right onto the mesh. **Ctrl + Z** undoes anything you regret.
+4. Press **3** for **Test Drive** to walk, sprint, and jump around with live IK, then **1** to jump back to sculpting. **F** reframes the camera.
+5. Save an editable PNG creature card with **Ctrl + Shift + S** and reopen it with **Ctrl + O**. Send the original PNG file when sharing — apps that resize or recompress images strip out the embedded creature.
 
 ## Build, paint and try a creature
 

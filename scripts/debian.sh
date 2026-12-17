@@ -36,13 +36,13 @@ cat > stage/usr/share/applications/io.github.BobertNeek.Ferracotta.desktop <<'EO
 [Desktop Entry]
 Type=Application
 Name=Ferracotta Studio
-GenericName=3D Creature Editor
-Comment=Sculpt and animate creatures, then export them to a game
+GenericName=3D Creature Creator
+Comment=Sculpt, paint, and animate 3D creatures, then export them to Blender, glTF, or Bevy
 Exec=ferracotta-studio %f
 Icon=ferracotta
 Terminal=false
 Categories=Graphics;3DGraphics;
-Keywords=character;creature;sculpt;animation;Bevy;glTF;Blender;
+Keywords=character;creature;creator;spore;sculpt;animation;Bevy;Rust;glTF;Blender;
 EOF
 
 # Read the minimum shared library versions from both ELF binaries.
@@ -54,7 +54,7 @@ Maintainer: $maintainer
 
 Package: ferracotta
 Architecture: any
-Description: 3D creature editor and command-line tools
+Description: Spore-style 3D creature creator and CLI for Rust & Bevy
 EOF
 deps=$(dpkg-shlibdeps -O stage/usr/bin/ferracotta stage/usr/bin/ferracotta-studio | sed -n 's/^shlibs:Depends=//p')
 [[ $deps == *libc6* ]]
@@ -70,9 +70,10 @@ Depends: $deps, libvulkan1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libxcur
 Recommends: xdg-desktop-portal
 Suggests: blender
 Homepage: https://github.com/BobertNeek/Ferracotta
-Description: 3D creature editor and command-line tools
- Build a character from a spine and reusable parts, paint it and test its
- animations. Save the editable model in a PNG or export a rigged glTF file.
+Description: Spore-style 3D creature creator and CLI for Rust & Bevy
+ Sculpt smooth-min SDF bodies from a spine and reusable parts, paint coats
+ with fur shells, test-drive IK animations, save editable PNG cards, or
+ export rigged glTF/GLB and Blender files.
 EOF
 
 dpkg-deb --root-owner-group -Zxz -z3 --build stage "$dest"
