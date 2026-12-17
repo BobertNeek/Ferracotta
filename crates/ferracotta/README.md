@@ -3,7 +3,7 @@
 A free, open-source Spore-style 3D creature creator and CLI built with Rust and Bevy. Sculpt a smooth-min SDF spine, snap on limbs and parts, paint coats with volumetric shell fur, and let procedural IK walk your creation around. Save the whole five-stage family inside an editable PNG creature card or export a rigged glTF/GLB with Walk and Greet animations.
 
 ```sh
-cargo install --locked --git https://github.com/BobertNeek/Ferracotta --tag v0.1.0 ferracotta
+cargo install --locked ferracotta
 ferracotta-studio
 ```
 
