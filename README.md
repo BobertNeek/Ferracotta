@@ -6,19 +6,19 @@
 [![Bevy 0.18](https://img.shields.io/badge/Bevy-0.18-232326?logo=rust)](crates/bevy_ferracotta/README.md)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-c85a32)](LICENSE-MIT)
 
-**A free, open-source Spore-style 3D creature creator and Bevy game dev plugin written in Rust.**
+**A free, open-source Spore-style 3D creature creator and Bevy plugin written in Rust.**
 
-*Ferrum* (iron, Rust, Ferris) + *terracotta* (fired clay). One letter swaps, and you get a creature sculptor built for games. Grab a spine, drag on limbs, horns, wings, or eyes, paint a coat with real volumetric fur shells, and hit Test Drive to watch procedural inverse kinematics figure out how your weird little guy walks.
+Pull out a spine, snap on limbs, horns, wings, or eyes, brush on volumetric fur shells, and hit Test Drive. The IK solver figures out how to walk on whatever anatomy you just built.
 
-Run **Ferracotta Studio** as a standalone desktop creature creator, export rigged glTF/GLB and Blender files, or drop **`bevy_ferracotta`** straight into your own **Bevy 0.18** game as a runtime renderer or a fully reskinned, white-label character creator.
+Run **Ferracotta Studio** as a standalone desktop app, export rigged glTF/GLB and Blender files, or drop **`bevy_ferracotta`** into a **Bevy 0.18** game as a runtime renderer or a completely reskinned, white-label character creator.
 
 [Website](https://bobertneek.github.io/Ferracotta/) · [Download Studio](https://github.com/BobertNeek/Ferracotta/releases/latest) · [Embed in a Bevy game](docs/embedding.md) · [Controls & Blender](docs/studio.md) · [CLI & Scripting](CLI.md) · [Share creatures](https://github.com/BobertNeek/Ferracotta/discussions)
 
 ![Ferracotta Studio animated demo: sculpting Kilnivore, ceramic glaze makeover, baby life-stage form, volumetric fur shells, live procedural IK walk, and the white-label Tidepool Bevy game menu](docs/demo.gif)
 
-## What's inside the kiln
+## What it does
 
-Spore's creature creator came out in 2008, stays locked in a proprietary binary, and never did fur. Ferracotta starts from the same tactile spine-and-parts loop and builds it as an open Rust / Bevy toolset:
+Spore's creature creator shipped in 2008, stays locked in a proprietary binary, and never did fur. Ferracotta keeps the same spine-and-parts loop and builds it as an open Rust / Bevy toolset:
 
 - **Smooth-min SDF spines & Surface Nets meshing** — Drag vertebrae to bend, thicken, or elongate a body; the torso meshes cleanly on the fly in pure Rust (`ferracotta_core`) with no external engine lock-in.
 - **74 built-in procedural parts across 11 categories** — Mouths, noses, eyes, ears, hands, legs, feet, horns, shells, tails & wings, and slime/extras, with automatic bilateral symmetry, surface-normal snapping, and per-part morphs.
@@ -43,20 +43,20 @@ No Rust, Bevy, or Blender needed for the desktop downloads. Each package include
 
 Platform notes and checksums live in [Install Studio](docs/studio.md#install-studio).
 
-Already have Rust and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md)? Install both Studio and the CLI straight from crates.io with Cargo:
+With Rust and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md) installed, pull both Studio and the CLI from crates.io:
 
 ```sh
 cargo install --locked ferracotta
 ferracotta-studio
 ```
 
-That clay-eating gremlin on the turntable is **Kilnivore** — yes, that is a tiny wood-fired kiln in his belly, and yes, you can rip it off and stick it on a winged serpent. Grab a horn and scroll to resize it, press **B** to bend his spine, **2** to paint, or **3** to take him for a walk. **F1** pulls up controls for whichever mode you're in, and **G** opens the **Sculptiary** to swap starters or breed two creatures together.
+**Kilnivore** is the default starter. Every part on him — horns, claws, tail, belly kiln — is a regular catalog piece you can resize, recolor, or transplant onto another body. Grab a horn and scroll to scale it, press **B** to bend the spine, **2** to paint, or **3** to test-drive the walk. **F1** shows controls for the active mode; **G** opens the **Sculptiary** to swap starters or cross-breed creatures.
 
-Press **Ctrl + Shift + S** (Command on Mac) to save an editable PNG creature card. Try dragging [Kilnivore's original card](kilnivore.png) straight back onto Studio. Send the original file when you share cards — chat apps that recompress or resize PNGs will strip out the hidden blueprint.
+**Ctrl + Shift + S** (Command on Mac) writes an editable PNG creature card. Drag [kilnivore.png](kilnivore.png) straight back onto Studio to verify the round-trip. Send the raw file when sharing — Discord, chat apps, and anything that resizes or re-encodes PNGs will silently strip the embedded blueprint.
 
 ## Put a character creator inside your Bevy game
 
-Want to see it running inside a real game before touching your own codebase? [Download the Bevy 0.18 starter](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip), unzip it, and run `cargo run --locked --release` in the Tidepool folder. Press **E** to jump into the editor, tweak Ripple, accept or cancel, and watch the live entity update without touching your camera or world state. Run with `--features fixed` to compile the starter creature, one custom fin, and three locked paint swatches directly into the game binary.
+Test it inside a standalone **Bevy 0.18** project before touching your own code. [Download the Tidepool starter](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip), unzip it, and run `cargo run --locked --release`. Press **E** to open the editor, tweak Ripple, and accept or cancel — your camera, lighting, and world state stay untouched. Build with `--features fixed` to compile the starter creature, one custom fin, and three locked paint swatches straight into the game binary.
 
 To add the in-game creator to an existing Bevy 0.18 project:
 
@@ -133,7 +133,7 @@ Drop a `.blend`, `.glb`, `.gltf`, `.obj`, or `.fbx` file onto Studio. Pick **One
 
 ![Reviewing the right ear of an imported Blender model](import.png)
 
-Importing models or exporting native `.blend` files runs a local Blender install in the background (with auto-run scripts disabled). Ferracotta fits a fresh editable spine and rig — it won't preserve your source armature, custom animation clips, or 40-node Blender shader graphs. Exporting a skinned `.glb` with Walk and Greet clips needs no Blender at all. Details and limits: [Blender and glTF](docs/studio.md#blender-and-gltf).
+Model import and native `.blend` export shell out to a local Blender install with auto-run scripts disabled. Ferracotta fits a new editable spine and rig — your source armature, custom animation clips, and node-graph shaders do not carry over. Exporting a skinned `.glb` with Walk and Greet clips needs no Blender at all. Limits and formats: [Blender and glTF](docs/studio.md#blender-and-gltf).
 
 ## Script edits from the command line
 
@@ -148,6 +148,6 @@ Open `Cinders/card.png` in Studio or drop `Cinders/rig.glb` into your favorite 3
 
 ## Contributing & license
 
-Want to build from source, run the test suite, or hack on the mesher? Start with [CONTRIBUTING.md](CONTRIBUTING.md). Found a bug? [Open an issue](https://github.com/BobertNeek/Ferracotta/issues) — if a specific creature breaks something, attach the original PNG card and steps to reproduce; that beats a screenshot every time. Got a creature you're proud of or a Bevy integration question? Drop it in [Discussions](https://github.com/BobertNeek/Ferracotta/discussions).
+Build instructions and test commands live in [CONTRIBUTING.md](CONTRIBUTING.md). File bugs in [Issues](https://github.com/BobertNeek/Ferracotta/issues) — if a specific creature triggers a crash or bad mesh, attach the raw PNG card and steps to reproduce; screenshots rarely reproduce geometry bugs. Share PNG cards or ask Bevy integration questions in [Discussions](https://github.com/BobertNeek/Ferracotta/discussions).
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option (standard for Rust and Bevy crates). [Fira Sans](crates/bevy_ferracotta/src/editor/fonts/FiraSans-License.txt) uses the SIL Open Font License. Anything you sculpt or import stays yours.

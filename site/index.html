@@ -461,9 +461,9 @@
         <span class="eyebrow">Open Source · Rust &amp; Bevy 0.18 · MIT / Apache-2.0</span>
         <h1>Spore-style 3D creature creator built for Rust &amp; Bevy.</h1>
         <p class="lead">
-          <em>Ferrum</em> (iron, Rust, Ferris) + <em>terracotta</em> (fired clay).
-          Sculpt smooth-min SDF spines, snap on 74 modular parts, paint coats with real volumetric fur shells,
-          watch procedural IK walk your creation around, or bolt a white-label character creator straight into your own game.
+          Pull out a spine, snap on limbs, horns, wings, or eyes, brush on volumetric fur shells, and hit Test Drive.
+          The IK solver figures out how to walk on whatever anatomy you just built.
+          Run Studio standalone, export rigged glTF/GLB and Blender files, or drop <code>bevy_ferracotta</code> into a Bevy 0.18 game as a white-label character creator.
         </p>
         <div class="cta-row">
           <a class="btn btn-primary" href="#download">Download Studio v0.1.0</a>
@@ -494,10 +494,10 @@
     </section>
 
     <section id="features">
-      <h2>What's inside the kiln</h2>
+      <h2>What it does</h2>
       <p class="section-sub">
-        Spore's creature creator came out in 2008, lives inside a closed binary, and never handled fur.
-        Ferracotta picks up that tactile spine-and-parts loop as an open, embeddable Rust toolset.
+        Spore's creature creator shipped in 2008, stays locked in a proprietary binary, and never handled fur.
+        Ferracotta keeps the same spine-and-parts loop and builds it as an open, embeddable Rust toolset.
       </p>
       <div class="grid-3">
         <article class="card">
@@ -563,8 +563,8 @@ fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
     Ok(())
 }</code></pre>
           <p style="margin-top: 16px; color: var(--muted);">
-            Want to test it inside a runnable project first?
-            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip">Download the Bevy 0.18 Tidepool starter</a>
+            Run it inside a standalone project before touching your own code:
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip">download the Bevy 0.18 Tidepool starter</a>
             and run <code>cargo run --locked --release</code>, or read the
             <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md">full embedding guide</a>.
           </p>

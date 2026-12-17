@@ -7,7 +7,7 @@ cargo install --locked ferracotta
 ferracotta-studio
 ```
 
-Rather skip compiling Bevy? Grab a ready-to-run Windows, macOS, or Linux build from the [releases page](https://github.com/BobertNeek/Ferracotta/releases/latest).
+To skip compiling Bevy, grab a ready-to-run Windows, macOS, or Linux build from the [releases page](https://github.com/BobertNeek/Ferracotta/releases/latest).
 
 The same install ships the `ferracotta` command-line tool for scripting edits, inspecting blueprints, and batch exports:
 

@@ -2,10 +2,10 @@ Ferracotta Studio — Start here
 
 {launch}
 
-That clay-bellied gremlin on the turntable is Kilnivore, and every piece
-of him is yours to mess with. Drag a horn or ear, scroll over it to resize,
-right-drag to orbit, and press F to reframe. Hover any icon for its name,
-or press F1 / click ? for the controls in your current mode.
+Kilnivore is the default starter, and every piece on him is editable.
+Drag a horn or ear, scroll over it to resize, right-drag to orbit, and
+press F to reframe. Hover any icon for its name, or press F1 / click ?
+for the controls in your current mode.
 
 1   Build. Drag parts onto the body. Press B to bend the spine.
 2   Paint. Pick a surface (fur, scales, terracotta...), color, and brush.
@@ -28,8 +28,8 @@ Try the sample files in this folder
 Drop kilnivore.png into Studio, then drop cinders.fedit onto him for a
 blue-glazed makeover with bigger horns. Ctrl + Z brings the raw clay back.
 
-Need 3D model import (.blend, .glb, .obj, .fbx) or .blend export? Install
-Blender locally. Everything else works offline without it. Your library lives
+Model import (.blend, .glb, .obj, .fbx) and .blend export require a local
+Blender install. Everything else works offline without it. Your library lives
 in the Ferracotta folder inside your home directory — back up Parts/ and
 Sculptiary/ along with your work.
 
