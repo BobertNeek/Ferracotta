@@ -152,7 +152,7 @@ pub(super) fn paint(
 
 #[test]
 fn a_whole_stroke_uses_one_undo_and_mirrors_only_when_requested() {
-    let mut app = App::new();
+    let mut app = crate::editor::tests::test_app();
     app.add_plugins(FerracottaEditorPlugin::default());
     let mut state = app.world_mut().resource_mut::<StudioState>();
     let mut history = StudioHistory::default();

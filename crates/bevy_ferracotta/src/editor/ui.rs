@@ -211,6 +211,8 @@ impl Artwork {
 fn shortcuts(tab: StudioTab, game: Option<&game::Menu>) -> String {
     let mode = match tab {
         StudioTab::Sculpt => "BUILD\nDrag a part onto the creature.\nScroll over it to resize.\nB  Spine     R  Rotate     M  Reshape\nAlt + drag  Copy a part",
+        StudioTab::Paint if game.is_some_and(|m| m.rules.palette.is_some()) =>
+            "PAINT\nChoose which color to change in the top row.\nPick a replacement from the tray below.",
         StudioTab::Paint => "PAINT\nPick a swatch, then a brush.\nDrag over the creature to paint.\n[  Smaller brush      ]  Larger brush\nSelect a part to color it separately.",
         StudioTab::TestDrive => "TEST DRIVE\nClick a destination or use WASD.\nShift  Run     Space  Jump\nP  Pause or resume",
     };

@@ -1,6 +1,6 @@
 # Ferracotta
 
-A 3D creature creator for making game characters. Sculpt a spine, drag on limbs, paint the coat and take the result for a walk. Ferracotta builds a skeleton as you edit. Save an editable PNG, export a rigged glTF model, or put the creature straight into a Bevy game.
+Ferracotta is a 3D creature editor you can put in a Bevy game or run on its own. Sculpt a spine, drag on limbs, paint the coat and take the result for a walk. Ferracotta builds a skeleton as you edit. Save an editable PNG, export a rigged glTF model, or put the creature straight into a Bevy game.
 
 ![Kilnivore on the turntable in Ferracotta Studio, with the ear tray open](studio.png)
 
@@ -20,6 +20,8 @@ The little kiln with teeth is **Kilnivore**. Grab a horn and scroll to resize it
 **Ctrl + Shift + S** saves a creature card. The PNG contains the editable model, including the other four life stages. Try reopening [Kilnivore’s original card](kilnivore.png). Keep the original file when you share it. Resizing the image can strip out the creature.
 
 ## Give players a character creator
+
+![A host game with its own four-part tray, teal backdrop and Ripple, a winged creature](docs/tidepool.png)
 
 Copy the [Tidepool template](templates/tidepool) and try it in the desktop build.
 

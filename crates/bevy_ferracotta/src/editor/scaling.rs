@@ -339,8 +339,7 @@ mod tests {
     #[test]
     fn viewport_mouse_down_motion_release_resizes_the_selected_shoulder() {
         // A standalone ECS world has no window backend or desktop input.
-        let mut app = App::new();
-        app.add_plugins(bevy::app::TaskPoolPlugin::default());
+        let mut app = crate::editor::tests::test_app();
         app.add_plugins(FerracottaEditorPlugin::default());
         let world = app.world_mut();
         world.init_resource::<Assets<Mesh>>();

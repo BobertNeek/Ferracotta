@@ -2,6 +2,12 @@ name: Desktop packages
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        description: Desktop builds to package
+        default: all
+        options: [all, linux, macos, windows]
 
 permissions:
   contents: read
@@ -11,7 +17,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-2025, ubuntu-22.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+        runner: >-
+          ${{ fromJSON(
+              inputs.platform == 'linux' && '["ubuntu-22.04","ubuntu-24.04-arm"]' ||
+              inputs.platform == 'macos' && '["macos-15","macos-15-intel"]' ||
+              inputs.platform == 'windows' && '["windows-2025"]' ||
+              '["windows-2025","ubuntu-22.04","ubuntu-24.04-arm","macos-15","macos-15-intel"]'
+          ) }}
     name: Package on ${{ matrix.runner }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 100
@@ -28,7 +40,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxi-dev libxrandr-dev libvulkan1 mesa-vulkan-drivers xvfb xauth
+          sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxi-dev libxrandr-dev libvulkan1 mesa-vulkan-drivers xvfb xauth desktop-file-utils dpkg-dev
       - name: Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal
@@ -55,8 +67,8 @@ jobs:
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           timeout 360s xvfb-run -a ./target/release/examples/game templates/tidepool --smoke
-          timeout 360s xvfb-run -a ./target/release/ferracotta --template templates/tidepool --capture target/tidepool.png
-          timeout 360s xvfb-run -a ./target/release/ferracotta --capture target/studio.png
+          timeout 600s xvfb-run -a ./target/release/ferracotta --template templates/tidepool --size 960x570 --capture target/tidepool.png
+          timeout 600s xvfb-run -a ./target/release/ferracotta --size 960x570 --capture target/studio.png
       - name: Save review images
         if: matrix.runner == 'ubuntu-22.04'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -80,6 +92,19 @@ jobs:
         with:
           name: desktop-${{ matrix.runner }}
           path: target/packages/Ferracotta-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Build and inspect the Debian package
+        if: runner.os == 'Linux'
+        run: bash scripts/debian.sh target/packages/Ferracotta-Linux-*.tar.gz
+      - name: Upload the Debian package
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deb-${{ matrix.runner }}
+          path: target/packages/Ferracotta-*.deb
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

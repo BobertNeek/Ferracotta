@@ -183,12 +183,21 @@ pub(super) fn layout(
         l.circle(l.w - 147. + 70. * i as f32, bottom + 8., icon, act, tip);
     }
     let y = (l.h - 528.) * 0.5;
-    if state.active_tab != StudioTab::Sculpt || game.is_none() {
+    let palette = game.and_then(|m| m.rules.palette.as_deref());
+    let compact = match state.active_tab {
+        StudioTab::Sculpt => game.is_some(),
+        StudioTab::Paint => palette.is_some(),
+        StudioTab::TestDrive => false,
+    };
+    if !compact {
         l.panel(16., y, 276., 528.);
     }
     match state.active_tab {
         StudioTab::Sculpt => build(&mut l, y, state, bp, registry),
-        StudioTab::Paint => paint(&mut l, y, state, bp),
+        StudioTab::Paint => match palette {
+            Some(colors) => swatches(&mut l, state, &bp.coat, colors),
+            None => paint(&mut l, y, state, bp),
+        },
         StudioTab::TestDrive => test(&mut l, y, state, driver),
     }
     if t.gallery {
@@ -592,6 +601,51 @@ fn build(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint, regi
     }
 }
 
+fn channels(l: &mut Rail, y: f32, state: &StudioState, coat: &CoatAppearance) {
+    for (i, (channel, rgb)) in [
+        (PaintChannel::Primary, coat.primary_rgb),
+        (PaintChannel::Secondary, coat.secondary_rgb),
+        (PaintChannel::Accent, coat.accent_rgb),
+        (PaintChannel::Iris, coat.iris_rgb),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        l.add(
+            30. + 62.5 * i as f32,
+            y,
+            58.,
+            45.,
+            Shape::Tile,
+            Art::Swatch(rgb),
+            Act::SelectPaintChannel(channel),
+            channel.label(),
+            state.paint_channel == channel,
+        );
+    }
+}
+
+fn swatches(l: &mut Rail, state: &StudioState, coat: &CoatAppearance, palette: &[[u8; 3]]) {
+    let h = 88. + palette.len().div_ceil(4) as f32 * 52.;
+    let y = (l.h - h) * 0.5;
+    l.panel(16., y, 276., h);
+    channels(l, y + 14., state, coat);
+    l.line(35., y + 68., 238.);
+    for (i, &c) in palette.iter().enumerate() {
+        l.add(
+            30. + 62.5 * (i % 4) as f32,
+            y + 78. + 52. * (i / 4) as f32,
+            58.,
+            45.,
+            Shape::Tile,
+            Art::Swatch(c),
+            Act::PickSwatch(c),
+            format!("{} • #{:02X}{:02X}{:02X}", state.paint_channel.label(), c[0], c[1], c[2]),
+            false,
+        );
+    }
+}
+
 fn paint(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint) {
     let t = &state.tools;
     let part = bp.attachments.iter().find(|a| Some(a.id) == state.selected_attachment && t.part_paint);
@@ -637,27 +691,7 @@ fn paint(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint) {
         );
     }
     l.line(35., y + 342., 238.);
-    for (i, (channel, rgb)) in [
-        (PaintChannel::Primary, coat.primary_rgb),
-        (PaintChannel::Secondary, coat.secondary_rgb),
-        (PaintChannel::Accent, coat.accent_rgb),
-        (PaintChannel::Iris, coat.iris_rgb),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        l.add(
-            30. + 62.5 * i as f32,
-            y + 351.,
-            58.,
-            45.,
-            Shape::Tile,
-            Art::Swatch(rgb),
-            Act::SelectPaintChannel(channel),
-            channel.label(),
-            state.paint_channel == channel,
-        );
-    }
+    channels(l, y + 351., state, &coat);
     if t.picker {
         l.add(
             29.,

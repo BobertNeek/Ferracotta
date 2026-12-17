@@ -70,12 +70,13 @@ Every file is optional. An empty folder gives you the kiln theme. In a template,
 | `starter.png` **or** `starter.json` | Editable creature to use on `open()` |
 | `Parts/*.fpart` | Additional mesh or procedural part recipes, with their own category and pairing |
 
-For a paint-only customization screen, ship your own starter and this `studio.json`.
+For a recoloring screen with three approved swatches, ship your own starter and this `studio.json`.
 
 ```json
 {
   "branding": false,
   "build": false,
+  "palette": [[36, 94, 138], [38, 180, 136], [241, 180, 83]],
   "test_drive": false,
   "forms": false,
   "lighting": false
@@ -90,6 +91,7 @@ For a game about collecting horns, keep Build enabled and set `"part_ids": ["hor
 | `builtin_parts` | true | Include the game's registered catalog. Disable it to offer just your recipes. |
 | `part_ids` | all | Allow only these catalog IDs. Use with `builtin_parts` enabled. Supplied recipes remain available. |
 | `build`, `paint`, `test_drive` | true | Enable each mode independently. Leave at least one enabled. |
+| `palette` | unrestricted | Offer 1 to 32 RGB swatches for the four pigment channels. This replaces free color picking, brushes and material changes. It leaves existing colors alone until the player chooses a replacement. |
 | `forms` | true | Allow changing life stages. When off, a single-form input stays single-form and an existing family's other forms are preserved. |
 | `lighting` | true | Allow cycling the studio lights. |
 | `layer`, `camera_order` | 31, 100 | Reserve a nonzero render layer from 1 to 31 for this scene, with a camera above the game view. |

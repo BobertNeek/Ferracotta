@@ -84,6 +84,17 @@ ferracotta --capture palms.png --view front --pose inspecting --time 0.3 --clean
 ferracotta --open critter.blend --as creature --review --capture review.png
 ```
 
+## Preview a game template
+
+Open the same menu a player will see in a host game. Use the sample folder included in a desktop download. From a source checkout, replace `tidepool` with `templates/tidepool`. The checkmark and the cross both exit the preview without saving.
+
+```sh
+ferracotta --template tidepool
+ferracotta --template tidepool --capture preview.png --size 1280x760
+```
+
+The preview reads only the template. Combine it with `--size`, `--smoke` or `--capture`. Use the [game integration guide](https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md) to set the starter, menu, icons, tools and allowed parts.
+
 ## Change the studio design
 
 ```sh
@@ -96,4 +107,4 @@ ferracotta --theme neutral --icons my-icons --capture customized.png
 
 Save the JSON from `--print-theme` as `theme.json` under the library root, or pass the file with `--theme FILE`. Colors use three sRGB bytes. Omitted fields use kiln defaults. Set `brickwork` and `glow` to zero to turn them off. A theme's `icons` selects the built-in fallback, independent of the colors.
 
-Put replacements in `Icons/` under the library root or use `--icons DIR`. Keep only the icons you want to replace. Use `hand.mask.png` for a tinted alpha mask or `hand.png` for original colors. Each file must be a static square PNG up to 512 pixels and 2 MiB. Unknown names and duplicate slots are rejected. A built-in `--icons neutral` or `--icons kilnivore` bypasses the local folder. See [Bevy integration](crates/bevy_ferracotta/README.md#customize-the-studio) for runtime changes.
+Put replacements in `Icons/` under the library root or use `--icons DIR`. Keep only the icons you want to replace. Use `hand.mask.png` for a tinted alpha mask or `hand.png` for original colors. Each file must be a static square PNG up to 512 pixels and 2 MiB. Unknown names and duplicate slots are rejected. A built-in `--icons neutral` or `--icons kilnivore` bypasses the local folder. See [Bevy integration](https://github.com/BobertNeek/Ferracotta/blob/main/crates/bevy_ferracotta/README.md#customize-the-studio) for runtime changes.

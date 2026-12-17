@@ -16,10 +16,18 @@ impl Drop for TestLibrary {
     }
 }
 
+// The editor now installs its runtime. Give it real asset storage for
+// material registration while keeping these tests free of graphics devices.
+pub(super) fn test_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((bevy::app::TaskPoolPlugin::default(), bevy::asset::AssetPlugin::default())).init_asset::<Shader>();
+    app
+}
+
 // Run the actual picking system without generating desktop input.
 pub(super) fn pointer_fixture() -> (App, Entity, Entity, Vec2) {
-    let mut app = App::new();
-    app.add_plugins(bevy::app::TaskPoolPlugin::default()).add_plugins(FerracottaEditorPlugin::default());
+    let mut app = test_app();
+    app.add_plugins(FerracottaEditorPlugin::default());
     let world = app.world_mut();
     let temp = blender::Temp::new().unwrap();
     world.resource_mut::<StudioState>().save_path = temp.0.join("test.json");

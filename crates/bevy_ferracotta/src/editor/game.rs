@@ -18,6 +18,9 @@ pub struct StudioRules {
     pub part_ids: Option<Vec<String>>,
     pub build: bool,
     pub paint: bool,
+    /// Restrict Paint to these RGB swatches for the four pigment channels.
+    /// Omit to allow coat presets, materials, brushes and the color picker.
+    pub palette: Option<Vec<[u8; 3]>>,
     pub test_drive: bool,
     pub forms: bool,
     pub lighting: bool,
@@ -34,6 +37,7 @@ impl Default for StudioRules {
             part_ids: None,
             build: true,
             paint: true,
+            palette: None,
             test_drive: true,
             forms: true,
             lighting: true,
@@ -55,6 +59,9 @@ impl StudioRules {
     fn validate(&self) -> Result<(), String> {
         if !(self.build || self.paint || self.test_drive) {
             return Err("Enable build, paint or test_drive in studio.json".into());
+        }
+        if self.palette.as_ref().is_some_and(|p| !self.paint || !(1..=32).contains(&p.len())) {
+            return Err("A palette needs Paint enabled and 1 to 32 RGB swatches".into());
         }
         if !self.builtin_parts && self.part_ids.is_some() {
             return Err("Choose part_ids or disable builtin_parts, not both".into());
@@ -170,6 +177,9 @@ impl StudioTemplate {
         });
         starter.validate().map_err(|e| e.to_string())?;
         let menu = Arc::new(Menu::new(self.rules, self.parts, app.world().get_resource::<CreaturePartRegistry>())?);
+        if !app.world().contains_resource::<Assets<Shader>>() {
+            return Err("Install DefaultPlugins before the game editor".into());
+        }
         let mut icons = match (self.icons, self.icon_path) {
             (Some(icons), _) => icons,
             (_, Some(path)) => {
@@ -180,6 +190,9 @@ impl StudioTemplate {
             _ => StudioIcons::default(),
         };
         if !menu.rules.branding {
+            if self.theme == StudioTheme::kiln() {
+                self.theme = StudioTheme::neutral();
+            }
             self.theme.icons = IconSet::Neutral;
             icons.base = Some(IconSet::Neutral);
         }
@@ -283,15 +296,10 @@ impl Menu {
             | AdjustLimbThickness(_)
             | FlipLimbKnee => self.rules.build,
             CycleEndEffector => self.rules.build && self.rules.builtin_parts && self.rules.part_ids.is_none(),
-            ApplyTheme(_)
-            | SetSurface(_)
-            | SetPattern(_)
-            | SelectPaintChannel(_)
-            | PickSwatch(_)
-            | AdjustFluff(_)
-            | AdjustDensity(_)
-            | ToggleWhiteBelly
-            | AdjustBellyPatch(_) => self.rules.paint,
+            SelectPaintChannel(_) => self.rules.paint,
+            PickSwatch(rgb) => self.rules.paint && self.rules.palette.as_ref().is_none_or(|p| p.contains(rgb)),
+            ApplyTheme(_) | SetSurface(_) | SetPattern(_) | AdjustFluff(_) | AdjustDensity(_) | ToggleWhiteBelly
+            | AdjustBellyPatch(_) => self.rules.paint && self.rules.palette.is_none(),
             ToggleTurntableSpin | TogglePause => true,
             SetActivity(..) => self.rules.test_drive,
             AutoGenAllForms | MutateSlight => false,
@@ -312,7 +320,7 @@ impl Menu {
                 | C::CustomColor
                 | C::SetColor(_)
                 | C::ClearPaint
-                | C::StampPair => self.rules.paint,
+                | C::StampPair => self.rules.paint && self.rules.palette.is_none(),
                 C::Companion => self.rules.test_drive && self.rules.forms,
                 C::Emotion(_) | C::Arena | C::Jump | C::Dance | C::Sing | C::Home => self.rules.test_drive,
                 _ => false,

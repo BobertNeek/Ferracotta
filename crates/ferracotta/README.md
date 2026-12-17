@@ -3,7 +3,7 @@
 Sculpt a creature, paint its coat and take it for a walk. Ferracotta builds a rig from the shape you give it. You can save the whole creature in an editable PNG card or export a skinned GLB with walk and greeting animations.
 
 ```sh
-cargo install ferracotta --locked
+cargo install --locked --git https://github.com/BobertNeek/Ferracotta ferracotta
 ferracotta-studio
 ```
 

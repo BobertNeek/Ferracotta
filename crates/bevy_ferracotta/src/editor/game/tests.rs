@@ -3,8 +3,7 @@ use bevy::ecs::system::RunSystemOnce;
 use tools::{Command as C, FileAction};
 
 fn host(t: StudioTemplate) -> App {
-    let mut app = App::new();
-    app.add_plugins(bevy::app::TaskPoolPlugin::default());
+    let mut app = crate::editor::tests::test_app();
     app.init_resource::<ButtonInput<KeyCode>>();
     t.install(&mut app).unwrap();
     app
@@ -155,4 +154,39 @@ fn accept_cancel_and_reopen_are_isolated_from_host_assets_and_each_other() {
     assert!(matches!(w.resource_mut::<StudioSession>().take_result(), Some(StudioOutcome::Cancelled)));
     assert!(w.resource::<StudioHistory>().undo_stack.is_empty());
     assert_eq!(w.get::<CreatureBlueprintComponent>(player).unwrap().blueprint.name, "Kilnivore");
+}
+
+#[test]
+fn limited_palette_accepts_exact_swatches_without_color_or_material_shortcuts() {
+    let color = [7, 151, 49];
+    let mut t = StudioTemplate::unbranded();
+    t.rules.palette = Some(vec![color]);
+    let mut app = host(t);
+    let w = app.world_mut();
+    let e = start(w);
+    let mut bp = w.get::<CreatureBlueprintComponent>(e).unwrap().clone();
+    let mut state = w.remove_resource::<StudioState>().unwrap();
+    let mut bank = w.remove_resource::<StudioFormBank>().unwrap();
+    let mut history = StudioHistory::default();
+    let mut driver = CreatureAnimationDriver::default();
+    let mut apply = |action| {
+        apply_studio_action(&action, &mut state, &mut bank, &mut history, &mut bp, &mut driver);
+        bp.blueprint.coat
+    };
+    apply(StudioAction::SwitchTab(StudioTab::Paint));
+    apply(StudioAction::SelectPaintChannel(PaintChannel::Iris));
+    let applied = apply(StudioAction::PickSwatch(color));
+    assert_eq!(applied.iris_rgb, color);
+    for action in [
+        StudioAction::PickSwatch([7, 151, 50]),
+        StudioAction::Tool(C::SetColor([0, 0, 0])),
+        StudioAction::Tool(C::CustomColor),
+        StudioAction::Tool(C::Brush(Some(BrushKind::Color))),
+        StudioAction::ApplyTheme(0),
+        StudioAction::ToggleWhiteBelly,
+    ] {
+        assert_eq!(apply(action), applied);
+    }
+    assert!(!state.tools.picker && state.tools.brush.is_none());
+    assert_eq!(history.undo_stack.len(), 1);
 }
