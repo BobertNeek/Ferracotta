@@ -1,0 +1,39 @@
+name: Bug report
+description: Something went wrong in Studio, the CLI or a Bevy game.
+body:
+  - type: dropdown
+    id: location
+    attributes:
+      label: Where did it happen?
+      options:
+        - Studio
+        - In-game editor
+        - Bevy runtime
+        - CLI
+        - Rust core
+        - Installation
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Start with the starter or template name. For an embedded game, a small Bevy example helps.
+      placeholder: |
+        1. Open the Tidepool template.
+        2. Drag the fin onto the shoulder.
+        3. Press Ctrl + Z.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What happened and what did you expect?
+      description: A screenshot, exact error or short log is useful. Editable cards can contain the full model. Only share assets you have permission to publish.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions and platform
+      description: Include the release or commit, operating system, and Bevy or Blender version if relevant. For a rendering issue, include the graphics card.

@@ -83,6 +83,10 @@ For a recoloring screen with three approved swatches, ship your own starter and 
 }
 ```
 
+![A game that allows only three swatches. The upper row selects the pigment to edit.](fixed-palette.png)
+
+The four colors above the divider are the current pigments. Select one, then choose a swatch below. The game keeps its original colors until the player makes a choice.
+
 For a game about collecting horns, keep Build enabled and set `"part_ids": ["horn-curved"]`. Run `ferracotta --list-parts` to look up IDs. For a catalog made entirely from your art, set `"builtin_parts": false` and put your recipes in `Parts/`. An unknown ID, typo in a setting, duplicate recipe or missing folder passed to the loader returns an error.
 
 | Setting | Default | Behavior |
@@ -97,6 +101,35 @@ For a game about collecting horns, keep Build enabled and set `"part_ids": ["hor
 | `layer`, `camera_order` | 31, 100 | Reserve a nonzero render layer from 1 to 31 for this scene, with a camera above the game view. |
 
 The toolbar and shortcuts share the same restrictions. A part list controls additions. The game can still supply an existing character with other parts, and Build lets the player change or duplicate what's already attached. Disable Build for a fixed silhouette. A template governs the local editing UI. For multiplayer or unlocks, validate incoming saves on the server against your game rules.
+
+## Ship a fixed menu
+
+A folder is useful while artists iterate. To ship a game with no user-editable menu settings, keep the template in the binary. This example gives players one new fin and three paint colors. The starter keeps its original parts.
+
+Run `cargo add serde_json`, put the [Tidepool folder](../templates/tidepool) in `assets/`, and place this function in `src/main.rs` or `src/creator.rs`. Call it once after `DefaultPlugins` in place of the directory loader. Use the same `StudioSession` controls as above.
+
+```rust
+use bevy::prelude::*;
+use bevy_ferracotta::prelude::*;
+
+pub fn install_locked_creator(app: &mut App) -> Result<(), String> {
+    let mut menu = StudioTemplate::unbranded();
+    menu.rules.builtin_parts = false;
+    menu.rules.forms = false;
+    menu.rules.lighting = false;
+    menu.rules.palette = Some(vec![[36, 94, 138], [38, 180, 136], [241, 180, 83]]);
+    menu.theme.accent = [85, 238, 193];
+    menu.starter = Some(CreatureBlueprintComponent::from_bytes(
+        include_bytes!("../assets/tidepool/starter.png"),
+    )?.blueprint);
+    menu.parts.push(serde_json::from_slice(
+        include_bytes!("../assets/tidepool/Parts/sail.fpart"),
+    ).map_err(|error| error.to_string())?);
+    menu.install(app)
+}
+```
+
+Changing a local `studio.json` or personal library has no effect on this setup. Rebuild the game to change the included assets. For a game with unlocks or shared saves, check the accepted blueprint against the player's permissions before applying it.
 
 ## Add a mesh
 

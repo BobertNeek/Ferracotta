@@ -1,0 +1,21 @@
+name: Bevy integration question
+description: Get help adding creatures, editing menus or parts to a project.
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What should the player be able to do?
+      description: Tell us which features you want the game to own and which you want the editor to handle.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: What have you tried?
+      description: A small code sample or studio.json helps. Please leave private code, assets and credentials out.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Which versions of Bevy and Ferracotta are you using?
