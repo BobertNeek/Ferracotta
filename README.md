@@ -14,7 +14,7 @@ Run **Ferracotta Studio** as a standalone desktop app, export rigged glTF/GLB an
 
 [Website](https://bobertneek.github.io/Ferracotta/) · [Download Studio](https://github.com/BobertNeek/Ferracotta/releases/latest) · [Embed in a Bevy game](docs/embedding.md) · [Controls & Blender](docs/studio.md) · [CLI & Scripting](CLI.md) · [Share creatures](https://github.com/BobertNeek/Ferracotta/discussions)
 
-![Ferracotta Studio animated demo: sculpting Kilnivore, ceramic glaze makeover, baby life-stage form, volumetric fur shells, live procedural IK walk, and the white-label Tidepool Bevy game menu](docs/demo.gif)
+![Ferracotta Studio animated demo: sculpting Kilnivore, ceramic glaze makeover, baby life-stage form, volumetric shell fur, live procedural IK walk, and the unbranded neutral theme](docs/demo.gif)
 
 ## What it does
 
@@ -56,7 +56,7 @@ ferracotta-studio
 
 ## Put a character creator inside your Bevy game
 
-Test it inside a standalone **Bevy 0.18** project before touching your own code. [Download the Tidepool starter](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip), unzip it, and run `cargo run --locked --release`. Press **E** to open the editor, tweak Ripple, and accept or cancel — your camera, lighting, and world state stay untouched. Build with `--features fixed` to compile the starter creature, one custom fin, and three locked paint swatches straight into the game binary.
+Test it inside a standalone **Bevy 0.18** project before touching your own code. [Download the Bevy starter](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip), unzip it, and run `cargo run --locked --release`. Press **E** to open the editor, make an edit, and accept or cancel — your camera, lighting, and world state stay untouched. Build with `--features fixed` to compile a custom part and three locked paint swatches straight into the game binary.
 
 To add the in-game creator to an existing Bevy 0.18 project:
 
@@ -71,7 +71,7 @@ use bevy::prelude::*;
 use bevy_ferracotta::prelude::*;
 
 fn install_creator(app: &mut App) -> Result<(), String> {
-    StudioTemplate::from_directory("assets/tidepool")?.install(app)?;
+    StudioTemplate::unbranded().install(app)?;
     app.add_systems(Startup, |mut session: ResMut<StudioSession>| {
         session.open().expect("open character creator");
     });
@@ -79,19 +79,11 @@ fn install_creator(app: &mut App) -> Result<(), String> {
 }
 ```
 
-See [examples/game.rs](crates/bevy_ferracotta/examples/game.rs) for the full accept/cancel loop, or copy [templates/tidepool](templates/tidepool) into your `assets/` folder as a starting point.
+See [examples/game.rs](crates/bevy_ferracotta/examples/game.rs) for the full accept/cancel loop, or load a custom folder with `StudioTemplate::from_directory("assets/creator")?` (sample folder layout in [templates/tidepool](templates/tidepool)).
 
-![A host game with its own four-part tray, teal backdrop and Ripple, a winged creature](docs/tidepool.png)
+![Unbranded neutral Studio theme with generic icons and volumetric shell fur](docs/neutral-studio.png)
 
-You can also preview a game template from any desktop download without compiling anything:
-
-```sh
-./ferracotta --template tidepool
-```
-
-Tidepool swaps out all Ferracotta branding for a deep-sea palette, Ripple as the starter, and a four-part tray including a custom fin imported from an `.obj`. Edit `theme.json` for colors, drop replacement PNGs into `Icons/`, add `.fpart` files to `Parts/`, or turn off modes and lock paint swatches in `studio.json`.
-
-In code, `StudioTemplate::default()` keeps the smoked-brick kiln theme, `StudioTemplate::unbranded()` starts clean with generic icons and a bare body, and `StudioTemplate::from_directory(...)` loads your own folder. Your game owns the player entity, controls, save files, and rules — players never see file dialogs, personal libraries, or branding you turned off. Full walkthrough: [Character creation in a Bevy game](docs/embedding.md).
+In code, `StudioTemplate::default()` keeps the smoked-brick kiln theme, `StudioTemplate::unbranded()` starts clean with generic icons and a neutral graphite backdrop, and `StudioTemplate::from_directory(...)` loads your own colors (`theme.json`), replacement PNGs (`Icons/`), imported `.fpart` catalog (`Parts/`), and tool/swatch locks (`studio.json`). Your game owns the player entity, controls, save files, and rules — players never see file dialogs, personal libraries, or branding you turned off. Full walkthrough: [Character creation in a Bevy game](docs/embedding.md).
 
 ## Just render and animate creatures (runtime only)
 

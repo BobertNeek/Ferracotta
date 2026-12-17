@@ -485,7 +485,7 @@
       </div>
 
       <figure class="stage-frame" style="margin: 0;">
-        <img src="demo.gif" alt="Ferracotta Studio animated tour showing Kilnivore sculpting, ceramic glaze makeover, baby life-stage form, winged glider starter, live procedural IK walk, and the unbranded Tidepool game menu">
+        <img src="demo.gif" alt="Ferracotta Studio animated tour showing Kilnivore sculpting, ceramic glaze makeover, baby life-stage form, volumetric shell fur, live procedural IK walk, and the unbranded neutral theme">
         <figcaption class="stage-caption">
           <span>Real Bevy 0.18 renders — no pre-baked animations.</span>
           <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md">Controls &amp; shortcuts →</a>
@@ -555,8 +555,8 @@
 use bevy_ferracotta::prelude::*;
 
 fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
-    // Load your game's theme, icons, starter &amp; allowed parts
-    StudioTemplate::from_directory("assets/tidepool")?.install(app)?;
+    // Strip branding or load your own theme, icons &amp; parts folder
+    StudioTemplate::unbranded().install(app)?;
     app.add_systems(Startup, |mut session: ResMut&lt;StudioSession&gt;| {
         session.open().expect("open character creator");
     });
@@ -564,21 +564,21 @@ fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
 }</code></pre>
           <p style="margin-top: 16px; color: var(--muted);">
             Run it inside a standalone project before touching your own code:
-            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip">download the Bevy 0.18 Tidepool starter</a>
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip">download the Bevy 0.18 starter</a>
             and run <code>cargo run --locked --release</code>, or read the
             <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md">full embedding guide</a>.
           </p>
         </div>
         <figure class="media-card" style="margin: 0;">
-          <img src="tidepool.png" alt="Tidepool host game example showing a teal character creator with Ripple and four custom parts">
-          <figcaption><strong>Tidepool example:</strong> zero Ferracotta branding, custom teal theme, Ripple starter, and a four-part tray including an imported fin.</figcaption>
+          <img src="neutral-studio.png" alt="Unbranded neutral Studio theme with generic icons and volumetric shell fur">
+          <figcaption><strong>Zero-branding mode:</strong> swap to the neutral graphite preset in one line, or load custom colors, replacement PNG icons, imported <code>.fpart</code> catalogs, and locked paint swatches.</figcaption>
         </figure>
       </div>
 
       <div class="grid-2" style="margin-top: 24px;">
         <figure class="media-card" style="margin: 0;">
-          <img src="fixed-palette.png" alt="Restricted paint-only menu allowing only three approved color swatches">
-          <figcaption><strong>Locked menus:</strong> disable sculpting or restrict players to approved color swatches compiled directly into your game binary.</figcaption>
+          <img src="studio.png" alt="Ferracotta Studio default kiln theme with Kilnivore and the parts tray">
+          <figcaption><strong>Standalone Studio:</strong> sculpt smooth-min SDF spines, swap 74 built-in parts, paint coats and fur, and export editable PNG cards or rigged GLBs.</figcaption>
         </figure>
         <figure class="media-card" style="margin: 0;">
           <img src="import.png" alt="Identify parts review screen slicing an imported Blender model">
@@ -636,7 +636,7 @@ fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
         </div>
         <div class="dl-card">
           <strong>Bevy 0.18 Starter</strong>
-          <span>Runnable Tidepool project</span>
+          <span>Runnable host-game example</span>
           <div class="dl-links">
             <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip">Download .zip</a>
           </div>

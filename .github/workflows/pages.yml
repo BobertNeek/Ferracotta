@@ -7,8 +7,7 @@ on:
       - 'site/**'
       - 'docs/social-preview.png'
       - 'docs/demo.gif'
-      - 'docs/tidepool.png'
-      - 'docs/fixed-palette.png'
+      - 'docs/neutral-studio.png'
       - 'studio.png'
       - 'import.png'
       - 'kilnivore.png'
@@ -22,13 +21,10 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,7 +35,7 @@ jobs:
           mkdir -p _site/fonts
           cp -R site/. _site/
           cp studio.png import.png kilnivore.png _site/
-          cp docs/social-preview.png docs/demo.gif docs/tidepool.png docs/fixed-palette.png _site/
+          cp docs/social-preview.png docs/demo.gif docs/neutral-studio.png _site/
           cp crates/bevy_ferracotta/src/editor/fonts/FiraSans-Regular.ttf _site/fonts/
           cp crates/bevy_ferracotta/src/editor/fonts/FiraSans-Bold.ttf _site/fonts/
           touch _site/.nojekyll
@@ -47,5 +43,13 @@ jobs:
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
