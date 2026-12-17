@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ferracotta — Free Spore-Style 3D Creature Creator &amp; Rust Bevy Plugin</title>
+  <meta name="description" content="Free, open-source Spore-style 3D creature creator and Bevy 0.18 game dev plugin written in Rust. Sculpt smooth-min SDF spines, snap 74 procedural parts, paint volumetric fur shells, animate with IK, round-trip Blender/glTF, or embed as a white-label in-game character creator.">
+  <meta name="keywords" content="creature creator, Spore-style creature creator, Rust, Bevy, Bevy plugin, 3D character creator, SDF, Surface Nets, procedural animation, inverse kinematics, shell fur, Blender, glTF, GLB, open source game dev tools">
+  <link rel="canonical" href="https://bobertneek.github.io/Ferracotta/">
+  <link rel="icon" type="image/png" href="kilnivore.png">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Ferracotta">
+  <meta property="og:title" content="Ferracotta — Free Spore-Style 3D Creature Creator &amp; Rust Bevy Plugin">
+  <meta property="og:description" content="Sculpt SDF spines, snap 74 modular parts, paint coats &amp; fur shells, walk with procedural IK, export rigged glTF/Blender, or embed in your Bevy 0.18 game.">
+  <meta property="og:url" content="https://bobertneek.github.io/Ferracotta/">
+  <meta property="og:image" content="https://bobertneek.github.io/Ferracotta/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Ferracotta — Kilnivore on the turntable in Ferracotta Studio">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Ferracotta — Free Spore-Style 3D Creature Creator &amp; Rust Bevy Plugin">
+  <meta name="twitter:description" content="Open-source Rust &amp; Bevy 0.18 3D creature creator. SDF bodies, volumetric fur shells, procedural IK, PNG creature cards, Blender/glTF exchange, and embeddable game menus.">
+  <meta name="twitter:image" content="https://bobertneek.github.io/Ferracotta/social-preview.png">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Ferracotta",
+    "alternateName": ["Ferracotta Studio", "bevy_ferracotta", "ferracotta_core"],
+    "applicationCategory": "DesignApplication",
+    "applicationSubCategory": "3D Creature Creator & Game Development Tool",
+    "operatingSystem": "Windows, macOS, Linux",
+    "softwareVersion": "0.1.0",
+    "description": "Free, open-source Spore-style 3D creature creator, CLI, and Bevy 0.18 plugin written in Rust. Features smooth-min SDF spines, Surface Nets meshing, 74 modular procedural parts, volumetric fur shells, 5 linked life stages, procedural IK animation, Blender import/export, rigged glTF/GLB export, and white-label in-game embedding.",
+    "url": "https://bobertneek.github.io/Ferracotta/",
+    "downloadUrl": "https://github.com/BobertNeek/Ferracotta/releases/latest",
+    "codeRepository": "https://github.com/BobertNeek/Ferracotta",
+    "license": "https://opensource.org/licenses/MIT",
+    "image": "https://bobertneek.github.io/Ferracotta/social-preview.png",
+    "screenshot": "https://bobertneek.github.io/Ferracotta/studio.png",
+    "programmingLanguage": "Rust",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+
+  <style>
+    @font-face {
+      font-family: "Fira Sans";
+      src: url("fonts/FiraSans-Regular.ttf") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Fira Sans";
+      src: url("fonts/FiraSans-Bold.ttf") format("truetype");
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      --bg: #140e10;
+      --surface: #1d1416;
+      --surface-hi: #261a1c;
+      --border: #3d2822;
+      --border-hi: #8f4f32;
+      --ink: #f6e9dc;
+      --muted: #c2aba0;
+      --accent: #e87a43;
+      --accent-soft: rgba(232, 122, 67, 0.16);
+      --amber: #ffb067;
+      --code-bg: #110b0c;
+      --radius: 12px;
+      --max: 1120px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Fira Sans", system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: var(--ink);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 70% 45% at 65% 8%, rgba(232, 122, 67, 0.15), transparent 65%),
+        radial-gradient(ellipse 50% 40% at 15% 40%, rgba(168, 72, 36, 0.08), transparent 70%),
+        repeating-linear-gradient(
+          0deg,
+          rgba(255, 220, 195, 0.025) 0px,
+          rgba(255, 220, 195, 0.025) 1px,
+          transparent 1px,
+          transparent 36px
+        );
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--amber); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .wrap {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    header {
+      border-bottom: 1px solid var(--border);
+      background: rgba(20, 14, 16, 0.85);
+      backdrop-filter: blur(10px);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 64px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 1.15rem;
+      letter-spacing: 0.01em;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      border: 1px solid var(--border-hi);
+      object-fit: cover;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+      font-size: 0.95rem;
+    }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--ink); text-decoration: none; }
+
+    .hero {
+      padding: 56px 0 40px;
+      display: grid;
+      grid-template-columns: 1.05fr 1fr;
+      gap: 40px;
+      align-items: center;
+    }
+
+    .eyebrow {
+      display: inline-block;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border-hi);
+      background: var(--accent-soft);
+      color: var(--amber);
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      margin: 0 0 16px;
+      font-size: clamp(2.1rem, 4vw, 3.1rem);
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+    }
+
+    .lead {
+      margin: 0 0 24px;
+      font-size: 1.08rem;
+      color: var(--muted);
+      max-width: 56ch;
+    }
+
+    .cta-row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 18px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      border: 1px solid var(--border-hi);
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+    .btn:hover { text-decoration: none; transform: translateY(-1px); }
+    .btn-primary {
+      background: var(--accent);
+      color: #160c0a;
+      border-color: #f39a65;
+    }
+    .btn-primary:hover { background: #f28c54; }
+    .btn-ghost {
+      background: var(--surface);
+      color: var(--ink);
+    }
+    .btn-ghost:hover { background: var(--surface-hi); }
+
+    .cmd-box {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+    }
+
+    .cmd-tabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+
+    .cmd-tab {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .cmd-tab.active {
+      background: var(--accent-soft);
+      border-color: var(--border-hi);
+      color: var(--amber);
+    }
+
+    .cmd-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9rem;
+      color: var(--ink);
+      padding: 4px 6px;
+    }
+    .cmd-line code {
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    .copy-btn {
+      flex-shrink: 0;
+      background: var(--surface-hi);
+      color: var(--amber);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 10px;
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .copy-btn:hover { border-color: var(--border-hi); }
+
+    .stage-frame {
+      background: var(--surface);
+      border: 1px solid var(--border-hi);
+      border-radius: 14px;
+      padding: 8px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), 0 0 40px rgba(232, 122, 67, 0.12);
+    }
+    .stage-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 9px;
+    }
+    .stage-caption {
+      margin: 8px 4px 2px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    section {
+      padding: 48px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    h2 {
+      margin: 0 0 10px;
+      font-size: clamp(1.5rem, 2.6vw, 2rem);
+      letter-spacing: -0.01em;
+    }
+    .section-sub {
+      margin: 0 0 28px;
+      color: var(--muted);
+      max-width: 68ch;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1.05rem;
+      color: var(--ink);
+    }
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+
+    pre {
+      margin: 0;
+      padding: 16px;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.86rem;
+      line-height: 1.5;
+      color: var(--ink);
+    }
+
+    .media-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .media-card img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .media-card figcaption {
+      padding: 12px 16px;
+      font-size: 0.88rem;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+    }
+
+    .dl-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+    }
+    .dl-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .dl-card strong { font-size: 1rem; }
+    .dl-card span { color: var(--muted); font-size: 0.86rem; }
+    .dl-links {
+      margin-top: auto;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-weight: 700;
+      font-size: 0.9rem;
+    }
+
+    .crates-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-top: 20px;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0 48px;
+      color: var(--muted);
+      font-size: 0.9rem;
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 900px) {
+      .hero, .grid-2, .grid-3, .crates-row {
+        grid-template-columns: 1fr;
+      }
+      .hero { padding-top: 32px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="https://bobertneek.github.io/Ferracotta/">
+        <img src="kilnivore.png" alt="Kilnivore mascot">
+        <span>Ferracotta</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#embed">Bevy Plugin</a>
+        <a href="#download">Downloads</a>
+        <a href="https://crates.io/crates/ferracotta">crates.io</a>
+        <a href="https://docs.rs/bevy_ferracotta">docs.rs</a>
+        <a href="https://github.com/BobertNeek/Ferracotta">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero" style="border-top: 0;">
+      <div>
+        <span class="eyebrow">Open Source · Rust &amp; Bevy 0.18 · MIT / Apache-2.0</span>
+        <h1>Spore-style 3D creature creator built for Rust &amp; Bevy.</h1>
+        <p class="lead">
+          <em>Ferrum</em> (iron, Rust, Ferris) + <em>terracotta</em> (fired clay).
+          Sculpt smooth-min SDF spines, snap on 74 modular parts, paint coats with real volumetric fur shells,
+          watch procedural IK walk your creation around, or bolt a white-label character creator straight into your own game.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="#download">Download Studio v0.1.0</a>
+          <a class="btn btn-ghost" href="https://github.com/BobertNeek/Ferracotta">Source on GitHub</a>
+          <a class="btn btn-ghost" href="https://github.com/BobertNeek/Ferracotta/discussions">Share Creatures</a>
+        </div>
+
+        <div class="cmd-box" aria-label="Cargo install commands">
+          <div class="cmd-tabs" role="tablist">
+            <button class="cmd-tab active" type="button" data-cmd="cargo install --locked ferracotta">Studio &amp; CLI</button>
+            <button class="cmd-tab" type="button" data-cmd="cargo add bevy_ferracotta --features editor">In-Game Editor</button>
+            <button class="cmd-tab" type="button" data-cmd="cargo add bevy_ferracotta">Runtime Only</button>
+          </div>
+          <div class="cmd-line">
+            <code id="cargo-cmd">cargo install --locked ferracotta</code>
+            <button class="copy-btn" type="button" id="copy-btn">Copy</button>
+          </div>
+        </div>
+      </div>
+
+      <figure class="stage-frame" style="margin: 0;">
+        <img src="demo.gif" alt="Ferracotta Studio animated tour showing Kilnivore sculpting, ceramic glaze makeover, baby life-stage form, winged glider starter, live procedural IK walk, and the unbranded Tidepool game menu">
+        <figcaption class="stage-caption">
+          <span>Real Bevy 0.18 renders — no pre-baked animations.</span>
+          <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md">Controls &amp; shortcuts →</a>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section id="features">
+      <h2>What's inside the kiln</h2>
+      <p class="section-sub">
+        Spore's creature creator came out in 2008, lives inside a closed binary, and never handled fur.
+        Ferracotta picks up that tactile spine-and-parts loop as an open, embeddable Rust toolset.
+      </p>
+      <div class="grid-3">
+        <article class="card">
+          <h3>Smooth-min SDF &amp; Surface Nets</h3>
+          <p>Bend, stretch, and thicken vertebrae on the fly. <code>ferracotta_core</code> meshes smooth organic torsos in pure Rust with zero engine lock-in.</p>
+        </article>
+        <article class="card">
+          <h3>74 Modular Parts · 11 Categories</h3>
+          <p>Mouths, noses, eyes, ears, hands, legs, feet, horns, shells, tails &amp; wings, and slime/extras with bilateral symmetry, surface-normal snapping, and morphs.</p>
+        </article>
+        <article class="card">
+          <h3>Volumetric Shell Fur &amp; 11 Coats</h3>
+          <p>Paint with multi-layer fur shells, woolly, feathery, scales, smooth skin, slime, chitin, pebbled, bark, crystal, and terracotta plus 8 coat patterns.</p>
+        </article>
+        <article class="card">
+          <h3>GPU-Skinned Procedural IK</h3>
+          <p>Drag on two legs, four legs, or a coiled tail and the solver rigs the joints and walks over ramps and uneven ground with terrain-aware foot placement.</p>
+        </article>
+        <article class="card">
+          <h3>5 Life Stages &amp; Sculptiary Breeding</h3>
+          <p>Auto-generate and hand-edit baby, adult female, adult male, pregnant, and elder variants from one blueprint, then cross-breed any two creatures.</p>
+        </article>
+        <article class="card">
+          <h3>PNG Cards, Blender &amp; Rigged GLB</h3>
+          <p>Save a whole 5-form family inside a PNG portrait, export rigged GLBs with Walk &amp; Greet clips without Blender, or import <code>.blend</code>/<code>.glb</code>/<code>.obj</code>/<code>.fbx</code>.</p>
+        </article>
+      </div>
+
+      <div class="crates-row">
+        <div class="card">
+          <h3><a href="https://crates.io/crates/ferracotta">ferracotta</a></h3>
+          <p>Standalone <strong>Ferracotta Studio</strong> desktop app plus the scriptable <code>ferracotta</code> CLI.</p>
+        </div>
+        <div class="card">
+          <h3><a href="https://crates.io/crates/bevy_ferracotta">bevy_ferracotta</a></h3>
+          <p>Bevy 0.18 runtime renderer (PBR coats, fur shells, GPU skinning, IK) and optional <code>editor</code> feature.</p>
+        </div>
+        <div class="card">
+          <h3><a href="https://crates.io/crates/ferracotta_core">ferracotta_core</a></h3>
+          <p>Engine-agnostic SDF/Surface Nets mesher, IK solver, genetics, and rigged glTF/GLB exporter.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="embed">
+      <h2>Drop a white-label character creator into your Bevy game</h2>
+      <p class="section-sub">
+        Keep the smoked-brick kiln default, switch to unbranded neutral in one line, or lock players into your own starter creature,
+        custom <code>.fpart</code> catalog, replacement PNG icons, and fixed paint swatches. Your game keeps ownership of the camera, physics, and saves.
+      </p>
+
+      <div class="grid-2">
+        <div>
+          <pre><code>use bevy::prelude::*;
+use bevy_ferracotta::prelude::*;
+
+fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
+    // Load your game's theme, icons, starter &amp; allowed parts
+    StudioTemplate::from_directory("assets/tidepool")?.install(app)?;
+    app.add_systems(Startup, |mut session: ResMut&lt;StudioSession&gt;| {
+        session.open().expect("open character creator");
+    });
+    Ok(())
+}</code></pre>
+          <p style="margin-top: 16px; color: var(--muted);">
+            Want to test it inside a runnable project first?
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip">Download the Bevy 0.18 Tidepool starter</a>
+            and run <code>cargo run --locked --release</code>, or read the
+            <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md">full embedding guide</a>.
+          </p>
+        </div>
+        <figure class="media-card" style="margin: 0;">
+          <img src="tidepool.png" alt="Tidepool host game example showing a teal character creator with Ripple and four custom parts">
+          <figcaption><strong>Tidepool example:</strong> zero Ferracotta branding, custom teal theme, Ripple starter, and a four-part tray including an imported fin.</figcaption>
+        </figure>
+      </div>
+
+      <div class="grid-2" style="margin-top: 24px;">
+        <figure class="media-card" style="margin: 0;">
+          <img src="fixed-palette.png" alt="Restricted paint-only menu allowing only three approved color swatches">
+          <figcaption><strong>Locked menus:</strong> disable sculpting or restrict players to approved color swatches compiled directly into your game binary.</figcaption>
+        </figure>
+        <figure class="media-card" style="margin: 0;">
+          <img src="import.png" alt="Identify parts review screen slicing an imported Blender model">
+          <figcaption><strong>Blender round-trip:</strong> drop a <code>.blend</code>, <code>.glb</code>, <code>.obj</code>, or <code>.fbx</code> onto Studio to turn it into reusable parts or an editable creature.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="download">
+      <h2>Download Ferracotta Studio v0.1.0</h2>
+      <p class="section-sub">
+        Desktop packages require no Rust, Bevy, or Blender. Each includes Studio, the <code>ferracotta</code> CLI,
+        Kilnivore's editable PNG card, a JSON edit example, and the Tidepool menu template.
+        <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/SHA256SUMS">SHA-256 checksums</a> ·
+        <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md#install-studio">Install notes</a>.
+      </p>
+
+      <div class="dl-grid">
+        <div class="dl-card">
+          <strong>Windows</strong>
+          <span>Intel / AMD (x86_64) · Portable ZIP</span>
+          <div class="dl-links">
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Windows-x86_64.zip">Download .zip</a>
+          </div>
+        </div>
+        <div class="dl-card">
+          <strong>macOS · Apple Silicon</strong>
+          <span>M1 / M2 / M3 / M4 (aarch64)</span>
+          <div class="dl-links">
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-macOS-aarch64.zip">Download .zip</a>
+          </div>
+        </div>
+        <div class="dl-card">
+          <strong>macOS · Intel</strong>
+          <span>x86_64</span>
+          <div class="dl-links">
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-macOS-x86_64.zip">Download .zip</a>
+          </div>
+        </div>
+        <div class="dl-card">
+          <strong>Linux · x86_64</strong>
+          <span>Vulkan · glibc 2.35+</span>
+          <div class="dl-links">
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-x86_64.deb">.deb</a>
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-x86_64.tar.gz">.tar.gz</a>
+          </div>
+        </div>
+        <div class="dl-card">
+          <strong>Linux · ARM64</strong>
+          <span>Vulkan · glibc 2.39+</span>
+          <div class="dl-links">
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-aarch64.deb">.deb</a>
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-aarch64.tar.gz">.tar.gz</a>
+          </div>
+        </div>
+        <div class="dl-card">
+          <strong>Bevy 0.18 Starter</strong>
+          <span>Runnable Tidepool project</span>
+          <div class="dl-links">
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip">Download .zip</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <div>
+      <strong>Ferracotta</strong> — Dual-licensed MIT or Apache-2.0. Anything you sculpt or import stays yours.
+    </div>
+    <div class="nav-links">
+      <a href="https://github.com/BobertNeek/Ferracotta">GitHub</a>
+      <a href="https://crates.io/crates/ferracotta">crates.io</a>
+      <a href="https://docs.rs/bevy_ferracotta">docs.rs</a>
+      <a href="https://github.com/BobertNeek/Ferracotta/discussions">Discussions</a>
+      <a href="https://github.com/BobertNeek/Ferracotta/issues">Issues</a>
+    </div>
+  </footer>
+
+  <script>
+    const cmdEl = document.getElementById("cargo-cmd");
+    const copyBtn = document.getElementById("copy-btn");
+    document.querySelectorAll(".cmd-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".cmd-tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        cmdEl.textContent = btn.dataset.cmd;
+        copyBtn.textContent = "Copy";
+      });
+    });
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(cmdEl.textContent);
+        copyBtn.textContent = "Copied";
+        setTimeout(() => { copyBtn.textContent = "Copy"; }, 1600);
+      } catch {
+        copyBtn.textContent = "Select";
+      }
+    });
+  </script>
+</body>
+</html>

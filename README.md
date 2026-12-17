@@ -12,9 +12,9 @@
 
 Run **Ferracotta Studio** as a standalone desktop creature creator, export rigged glTF/GLB and Blender files, or drop **`bevy_ferracotta`** straight into your own **Bevy 0.18** game as a runtime renderer or a fully reskinned, white-label character creator.
 
-[Download Studio](https://github.com/BobertNeek/Ferracotta/releases/latest) · [Embed in a Bevy game](docs/embedding.md) · [Controls & Blender](docs/studio.md) · [CLI & Scripting](CLI.md) · [Share creatures](https://github.com/BobertNeek/Ferracotta/discussions)
+[Website](https://bobertneek.github.io/Ferracotta/) · [Download Studio](https://github.com/BobertNeek/Ferracotta/releases/latest) · [Embed in a Bevy game](docs/embedding.md) · [Controls & Blender](docs/studio.md) · [CLI & Scripting](CLI.md) · [Share creatures](https://github.com/BobertNeek/Ferracotta/discussions)
 
-![Kilnivore on the turntable in Ferracotta Studio, with the ear tray open](studio.png)
+![Ferracotta Studio animated demo: sculpting Kilnivore, ceramic glaze makeover, baby life-stage form, volumetric fur shells, live procedural IK walk, and the white-label Tidepool Bevy game menu](docs/demo.gif)
 
 ## What's inside the kiln
 
