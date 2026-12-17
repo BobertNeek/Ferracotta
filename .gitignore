@@ -1,4 +1,7 @@
 /target
+/templates/target
+/templates/Cargo.toml
+/templates/Cargo.lock
 /theme.json
 /Icons
 /Sculptiary

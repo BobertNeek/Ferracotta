@@ -49,3 +49,5 @@ The herd example measures 1, 10, 25 and 50 distinct moving and paused creatures.
 ## Releases
 
 Build with `cargo build --locked --release -p ferracotta --bins` and run `python scripts/package.py` with Python 3.10 or later. The script tests both launchers and writes a native archive to the Cargo target directory under `packages`. The Desktop packages workflow builds the same archives on hosted runners. It has read-only access and cannot publish a release. The Linux runners also use Bash, dpkg-dev and desktop-file-utils to build a .deb from the tested tarball. Select a single platform in the workflow to repeat just those builds.
+
+The [Bevy starter](templates/README.md) uses the public tag in `templates/Cargo.toml.in`. Update that tag with the download links each release. Once it exists on GitHub, run `python scripts/starter.py` from a clean checkout. It builds the folder-based and fixed menus against that tag, then bundles the source, lockfile and sample assets in `Ferracotta-Bevy-starter.zip`.

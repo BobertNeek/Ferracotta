@@ -1,41 +1,76 @@
 # Ferracotta
 
-Ferracotta is a 3D creature editor you can put in a Bevy game or run on its own. Sculpt a spine, drag on limbs, paint the coat and take the result for a walk. Ferracotta builds a skeleton as you edit. Save an editable PNG, export a rigged glTF model, or put the creature straight into a Bevy game.
+Ferracotta is a 3D creature editor for Rust and Bevy. Put it in your character creation screen or run Studio on its own. Drag a limb onto the body and the editor builds the joints. Bend the spine, paint the coat, then take the creature for a walk.
+
+[Download Studio](https://github.com/BobertNeek/Ferracotta/releases/latest) · [Add to a game](docs/embedding.md) · [Controls](docs/studio.md) · [CLI](CLI.md)
 
 ![Kilnivore on the turntable in Ferracotta Studio, with the ear tray open](studio.png)
 
 ## Try it
 
-[Desktop downloads](https://github.com/BobertNeek/Ferracotta/releases) · [Controls](docs/studio.md) · [Bevy integration](crates/bevy_ferracotta/README.md) · [CLI](CLI.md)
+| Your computer | Download |
+| --- | --- |
+| Windows · Intel or AMD | [Studio for Windows](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Windows-x86_64.zip) |
+| Mac · Apple silicon | [Studio for Apple silicon](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-macOS-aarch64.zip) |
+| Mac · Intel | [Studio for Intel Macs](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-macOS-x86_64.zip) |
+| Linux · Intel or AMD | [Debian / Ubuntu](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-x86_64.deb) · [tar.gz](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-x86_64.tar.gz) |
+| Linux · ARM64 | [Debian / Ubuntu](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-aarch64.deb) · [tar.gz](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-aarch64.tar.gz) |
+
+[Installation notes](docs/studio.md#install-studio) cover each platform. The downloads include Studio, the CLI, an editable creature and a sample in-game menu. Blender is optional.
 
 With Rust and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md) installed, you can build both the editor and the CLI from GitHub.
 
 ```sh
-cargo install --locked --git https://github.com/BobertNeek/Ferracotta ferracotta
+cargo install --locked --git https://github.com/BobertNeek/Ferracotta --tag v0.1.0 ferracotta
 ferracotta-studio
 ```
 
-The little kiln with teeth is **Kilnivore**. Grab a horn and scroll to resize it. Press **B** to bend the spine, **2** to paint, or **3** to try the walk. **F1** shows the controls for the current mode. **G** opens the Sculptiary, where you can start from a blank body or pick another creature.
+Meet **Kilnivore**, the little kiln with teeth. Grab a horn and scroll to resize it. Press **B** to bend the spine, **2** to paint, or **3** to try the walk. **F1** shows the controls for the current mode. **G** opens the Sculptiary, where you can start from a blank body or pick another creature.
 
-**Ctrl + Shift + S** saves a creature card. The PNG contains the editable model, including the other four life stages. Try reopening [Kilnivore’s original card](kilnivore.png). Keep the original file when you share it. Resizing the image can strip out the creature.
+**Ctrl + Shift + S** saves a creature card. The PNG contains the editable model and its four alternate forms. Try reopening [Kilnivore’s original card](kilnivore.png). Keep the original file when you share it. Resizing the image can strip out the creature.
 
 ## Give players a character creator
 
+[Download the Bevy starter](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip) for a complete **Bevy 0.18** project. Extract it and run `cargo run --locked --release` in the Tidepool folder. Press **E** to edit the same player again. Build with `--features fixed` to embed the starter, a single new fin and three allowed colors in the game binary.
+
+To add the editor to an existing game, enable the editor feature.
+
+```sh
+cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --tag v0.1.0 --features editor
+```
+
+Install the menu once after `DefaultPlugins`. Open it when your game enters character creation.
+
+```rust
+use bevy::prelude::*;
+use bevy_ferracotta::prelude::*;
+
+fn install_creator(app: &mut App) -> Result<(), String> {
+    StudioTemplate::from_directory("assets/tidepool")?.install(app)?;
+    app.add_systems(Startup, |mut session: ResMut<StudioSession>| {
+        session.open().expect("open character creator");
+    });
+    Ok(())
+}
+```
+
+[The complete example](crates/bevy_ferracotta/examples/game.rs) shows how to handle accept and cancel. Copy the [tidepool folder](templates/tidepool) into your game's `assets` folder for this look.
+
 ![A host game with its own four-part tray, teal backdrop and Ripple, a winged creature](docs/tidepool.png)
 
-Copy the [Tidepool template](templates/tidepool) and try it in the desktop build.
+To try it from an extracted desktop download, run this in the folder that contains the CLI.
 
 ```sh
 ./ferracotta --template tidepool
 ```
 
-The same editor now opens on Ripple, with a sea-green menu and a tray of four parts. Drop a model into Studio, save it as a part and copy the `.fpart` into `tidepool/Parts/` to add it to the tray. Change colors in `theme.json`, replace individual PNG icons, or turn off entire tools in `studio.json`.
+Tidepool opens on Ripple with a tray of four parts. To add a fifth, open the regular Studio app, drop in a model and save it as a part. Copy the `.fpart` into `tidepool/Parts/` and reopen the template. Change colors in `theme.json`, replace individual PNG icons, or turn off entire tools in `studio.json`.
 
 In a game, install `StudioTemplate::default()` for the kiln theme, `StudioTemplate::unbranded()` for a neutral start, or load your own folder. Your game decides when the editor opens, what players can change and where accepted characters are saved. [Add character creation to a Bevy game](docs/embedding.md).
 
 ## Display and animate a creature
 
-In an existing **Bevy 0.18** project, add the runtime.
+If you only need to show creatures in a Bevy 0.18 game, add the runtime on its own.
 
 ```sh
 cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --tag v0.1.0

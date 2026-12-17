@@ -2,6 +2,17 @@
 
 Press **F1** or click **?** for the controls in your current mode. Hover over an icon for a single action. On a Mac, Command works wherever you see Ctrl below.
 
+## Install Studio
+
+Choose the [download for your computer](https://github.com/BobertNeek/Ferracotta/releases/latest). You can try Studio without Rust, Bevy or Blender installed.
+
+- **Windows** — Extract the whole ZIP and open **Ferracotta Studio.exe**. The console tool is `ferracotta.exe`.
+- **Mac** — In **About This Mac**, look for an Apple chip or Intel processor. Unzip the matching download, drag **Ferracotta Studio.app** to Applications, then open it. Keep the separate `ferracotta` command and examples if you use the CLI.
+- **Ubuntu and Debian** — Open the matching `.deb` in your software installer and launch **Ferracotta Studio** from the applications menu. The CLI is on your path. Example files are in `/usr/share/doc/ferracotta`.
+- **Other Linux systems** — Extract the `.tar.gz` and run `./ferracotta-studio` from its folder. The x64 build uses Ubuntu 22.04. ARM64 uses Ubuntu 24.04. Use a desktop session with compatible system libraries and a Vulkan driver.
+
+The Windows build is unsigned. The Mac app uses an ad hoc signature and has no Apple notarization. If your computer blocks it, you can [build from source](../CONTRIBUTING.md#run-from-source). For verification, compare the archive with `SHA256SUMS` on the release page.
+
 ## First creature
 
 1. Press **G** to pick a starter in the Sculptiary, or leave Kilnivore on the stand.

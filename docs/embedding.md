@@ -4,7 +4,9 @@ The game owns the player, the save and the decision to open the editor. The edit
 
 ## Try the example
 
-From the repository root, run this with Rust and the [Bevy build dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md).
+[Download the Bevy starter](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip) for a small game you can change. Install Rust and the [Bevy build dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md). Extract the ZIP, open a terminal beside `Cargo.toml` and run `cargo run --locked --release`. The [starter guide](../templates/README.md) shows how to switch between an editable theme folder and a fixed menu.
+
+If you already have the Ferracotta source tree, you can run the in-repository example from the root.
 
 ```sh
 cargo run --locked --release -p bevy_ferracotta --features editor --example game -- templates/tidepool
