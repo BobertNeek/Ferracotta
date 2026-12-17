@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 readme = "README.md"
 description = "Spore-style 3D creature creator and runtime plugin for Bevy — procedural SDF meshes, fur shells, IK animation, rigged glTF, and embeddable editor"
 keywords = ["bevy", "bevy-plugin", "creature-creator", "gamedev", "procedural-animation"]
