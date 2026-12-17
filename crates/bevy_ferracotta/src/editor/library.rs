@@ -15,6 +15,7 @@ pub(super) struct Tile {
 
 #[derive(Default)]
 pub(super) struct Shelf {
+    pub game: Option<std::sync::Arc<game::Menu>>,
     pub filter: Option<PartCategory>,
     pub tiles: Vec<Tile>,
     pub last: usize,
@@ -23,10 +24,19 @@ pub(super) struct Shelf {
 
 impl Shelf {
     pub fn item(&self, id: &str) -> Option<&PartBlueprint> {
+        if let Some(menu) = &self.game {
+            return menu.slots.get(id)?.recipe.as_ref();
+        }
         self.tiles.iter().find(|t| t.key == id).map(|t| &t.item)
     }
 
     pub fn descriptor(&self, registry: &CreaturePartRegistry, id: &str) -> Option<PartDescriptor> {
+        if let Some(menu) = &self.game {
+            let slot = menu.slots.get(id)?;
+            return Some(
+                slot.recipe.as_ref().map_or_else(|| slot.descriptor.clone(), |p| p.descriptor(&p.part.part_id)),
+            );
+        }
         self.item(id).map(|item| item.descriptor(&item.part.part_id)).or_else(|| registry.catalog.get(id).cloned())
     }
 }
@@ -325,6 +335,9 @@ pub(super) fn remember(state: &mut StudioState, bp: &CreatureBlueprint, id: u32)
 }
 
 pub(super) fn remember_item(state: &mut StudioState, item: Result<PartBlueprint, ferracotta_core::BlueprintError>) {
+    if state.tools.shelf.game.is_some() {
+        return;
+    }
     let result = item.map_err(|e| e.to_string()).and_then(|item| store(&state.save_path, &item));
     match result {
         Ok(_) => state.tools.shelf.refresh = true,

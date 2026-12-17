@@ -86,7 +86,7 @@ pub(in crate::editor) struct Tint(pub fn(&StudioTheme) -> Rgb);
 
 pub(in crate::editor) fn apply(
     style: Res<StudioTheme>,
-    mut clear: ResMut<ClearColor>,
+    mut cameras: Query<&mut Camera, With<StudioCamera>>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     backgrounds: Query<&Backdrop>,
@@ -95,7 +95,9 @@ pub(in crate::editor) fn apply(
     if !style.is_changed() {
         return;
     }
-    clear.0 = theme::rgb(style.backdrop);
+    for mut camera in &mut cameras {
+        camera.clear_color = ClearColorConfig::Custom(theme::rgb(style.backdrop));
+    }
     for bg in &backgrounds {
         for (i, handle) in bg.0.iter().enumerate() {
             if let Some(material) = materials.get_mut(handle) {

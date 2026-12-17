@@ -233,7 +233,7 @@ impl Overlay {
     }
     pub(super) fn draw(
         &self,
-        g: &mut Gizmos,
+        g: &mut Gizmos<game::Guides>,
         cam: &Camera,
         view: &GlobalTransform,
         cursor: Option<Vec2>,

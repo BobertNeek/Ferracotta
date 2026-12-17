@@ -172,7 +172,13 @@ fn ball(a: &Art) -> Vec<u8> {
 }
 
 impl Artwork {
-    fn handle(&mut self, key: &Art, registry: &CreaturePartRegistry, images: &mut Assets<Image>) -> Handle<Image> {
+    fn handle(
+        &mut self,
+        key: &Art,
+        registry: &CreaturePartRegistry,
+        shelf: &library::Shelf,
+        images: &mut Assets<Image>,
+    ) -> Handle<Image> {
         if let Art::Portrait(handle) = key {
             return handle.clone();
         }
@@ -184,6 +190,7 @@ impl Artwork {
             .or_insert_with(|| {
                 let rgba = match key {
                     Art::Glyph(_) => unreachable!("glyphs use the skin cache"),
+                    Art::Part(id) if shelf.item(id).is_some() => thumbnail::recipe(shelf.item(id).unwrap(), 128),
                     Art::Part(id) => registry
                         .catalog
                         .get(id)
@@ -201,12 +208,22 @@ impl Artwork {
     }
 }
 
-fn shortcuts(tab: StudioTab) -> String {
+fn shortcuts(tab: StudioTab, game: Option<&game::Menu>) -> String {
     let mode = match tab {
         StudioTab::Sculpt => "BUILD\nDrag a part onto the creature.\nScroll over it to resize.\nB  Spine     R  Rotate     M  Reshape\nAlt + drag  Copy a part",
         StudioTab::Paint => "PAINT\nPick a swatch, then a brush.\nDrag over the creature to paint.\n[  Smaller brush      ]  Larger brush\nSelect a part to color it separately.",
         StudioTab::TestDrive => "TEST DRIVE\nClick a destination or use WASD.\nShift  Run     Space  Jump\nP  Pause or resume",
     };
+    if let Some(menu) = game {
+        let tabs =
+            [(StudioTab::Sculpt, "1  Build"), (StudioTab::Paint, "2  Paint"), (StudioTab::TestDrive, "3  Test Drive")]
+                .into_iter()
+                .filter(|(t, _)| menu.rules.tab(*t))
+                .map(|(_, s)| s)
+                .collect::<Vec<_>>()
+                .join("     ");
+        return format!("{mode}\n\nRight drag  Orbit     F  Frame\nScroll on empty space to zoom.\n{tabs}\n\nEnter  Use this creature\nF1, Esc or click to close");
+    }
     format!("{mode}\n\nRight drag  Orbit     F  Frame\nScroll on empty space to zoom.\n1  Build     2  Paint     3  Test Drive\nG  Starters and saved creatures\n\nCtrl Z  Undo     Ctrl S  Save JSON\nCtrl Shift S  Save an editable card\n\nF1, Esc or click to close")
 }
 
@@ -335,10 +352,12 @@ pub(super) fn render(
     time: Res<Time<Real>>,
     windows: Query<&Window>,
     subject: Query<(&CreatureBlueprintComponent, &CreatureAnimationDriver), With<StudioCreatureRoot>>,
+    camera: Query<Entity, With<StudioCamera>>,
     mut tooltip: Query<&mut Node>,
     mut prev_hover: Local<Option<usize>>,
 ) {
     let (Ok(window), Ok((bp, driver))) = (windows.single(), subject.single()) else { return };
+    let Ok(camera) = camera.single() else { return };
     let size = window.size();
     let s = scale(size);
     let items =
@@ -353,6 +372,8 @@ pub(super) fn render(
         let root = commands
             .spawn((
                 Node { width: percent(100), height: percent(100), ..default() },
+                game::Owned,
+                UiTargetCamera(camera),
                 GlobalZIndex(20),
                 Pickable::IGNORE,
             ))
@@ -397,10 +418,10 @@ pub(super) fn render(
             if let Some(key) = &cell.art {
                 let art = match key {
                     Art::Glyph(name) => skin.node(name, rgb(theme.text), &mut images),
-                    Art::Part(id) if registry.catalog.get(id).is_none() => {
+                    Art::Part(id) if state.tools.shelf.item(id).is_none() && registry.catalog.get(id).is_none() => {
                         skin.node("cube", rgb(theme.text), &mut images)
                     }
-                    _ => ImageNode::new(artwork.handle(key, &registry, &mut images)),
+                    _ => ImageNode::new(artwork.handle(key, &registry, &state.tools.shelf, &mut images)),
                 };
                 let fraction = match key {
                     Art::Glyph(_) => {
@@ -452,7 +473,7 @@ pub(super) fn render(
     let text = if state.tools.hidden {
         String::new()
     } else if pinned {
-        shortcuts(state.active_tab)
+        shortcuts(state.active_tab, state.tools.shelf.game.as_deref())
     } else if state.tools.trash {
         "Release to remove this part".into()
     } else if let Some((m, _)) = hud.message.as_ref().filter(|(_, until)| now < *until) {
@@ -500,6 +521,8 @@ pub(super) fn render(
                         },
                         BackgroundColor(rgb(theme.ink)),
                         BorderColor::all(rgb(theme.rim)),
+                        game::Owned,
+                        UiTargetCamera(camera),
                         GlobalZIndex(50),
                         Pickable::IGNORE,
                     ))

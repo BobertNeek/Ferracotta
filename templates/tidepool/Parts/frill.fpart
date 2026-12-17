@@ -1,0 +1,1 @@
+{"version":1,"name":"Reef Glider • ear-frill","part":{"id":1,"part_id":"ear-frill","role":"hearing_organ","anchor":{"kind":"sdf_surface","spine_segment":0,"t":0.5,"radial_dir":[0.0,0.0,-1.0],"embed_depth":0.03},"symmetry":"bilateral_x","scale":[1.05,1.3,0.73],"rotation_xyz":[0.0,0.0,-0.2]}}

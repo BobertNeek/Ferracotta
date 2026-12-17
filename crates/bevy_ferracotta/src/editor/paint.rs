@@ -75,12 +75,12 @@ fn stroke(
 }
 
 pub(super) fn paint(
-    SculptPicking { mut mesh_cast, parts, bodies }: SculptPicking,
+    SculptPicking { mut mesh_cast, parts, bodies, subject }: SculptPicking,
     ViewportControls { mut state, mut history, mouse_buttons, windows, .. }: ViewportControls,
     camera: Query<(&Camera, &GlobalTransform), With<StudioCamera>>,
     surfaces: Query<(&GlobalTransform, &Mesh3d)>,
     mut actor: Query<&mut CreatureBlueprintComponent, With<StudioCreatureRoot>>,
-    mut gizmos: Gizmos,
+    mut gizmos: Gizmos<game::Guides>,
     mut gesture: Local<BrushGesture>,
 ) {
     let canvas = state.active_tab == StudioTab::Paint
@@ -101,7 +101,7 @@ pub(super) fn paint(
     };
     let Some(cursor) = window.cursor_position() else { return };
     let Ok(ray) = camera.viewport_to_world(view, cursor) else { return };
-    let filter = |e| parts.contains(e) || bodies.contains(e);
+    let filter = |e| subject.contains(e) && (parts.contains(e) || bodies.contains(e));
     let settings = MeshRayCastSettings::default().with_filter(&filter);
     let Some((entity, hit)) = mesh_cast.cast_ray(ray, &settings).first().map(|(e, h)| (*e, h.clone())) else {
         state.tools.last_stamp = None;

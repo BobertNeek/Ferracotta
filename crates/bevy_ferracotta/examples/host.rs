@@ -19,7 +19,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .set(WindowPlugin {
                 primary_window: Some(Window {
                     title: "A Ferracotta skin in Bevy".into(),
+                    resolution: if smoke { (480, 285).into() } else { (1280, 760).into() },
                     visible: !smoke,
+                    focused: !smoke,
                     ..default()
                 }),
                 ..default()

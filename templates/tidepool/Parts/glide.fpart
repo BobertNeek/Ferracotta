@@ -1,0 +1,1 @@
+{"version":1,"name":"Reef Glider • wing-bat","part":{"id":1,"part_id":"wing-bat","role":"wing_or_fin","anchor":{"kind":"sdf_surface","spine_segment":0,"t":0.5,"radial_dir":[0.0,0.0,-1.0],"embed_depth":0.032},"symmetry":"bilateral_x","scale":[1.87,1.41,2.23],"rotation_xyz":[0.0,0.0,0.0]}}

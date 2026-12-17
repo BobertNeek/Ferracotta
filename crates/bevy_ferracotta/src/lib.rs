@@ -35,7 +35,8 @@ pub use editor::blender::{ImportDraft, Imported};
 pub use editor::{
     open_blueprint, open_part, save_blueprint, save_part, view_sheet, CoatTheme, FerracottaEditorPlugin, IconSet,
     ImportReview, PaintChannel, PartLibrary, StudioCreatureRoot, StudioFormBank, StudioIcons, StudioOrbitCamera,
-    StudioState, StudioTab, StudioTheme, StudioTool, COAT_THEMES, ICON_NAMES,
+    StudioOutcome, StudioRules, StudioSession, StudioState, StudioTab, StudioTemplate, StudioTheme, StudioTool,
+    COAT_THEMES, ICON_NAMES,
 };
 
 /// The components and plugins needed to put a creature in a Bevy scene.
@@ -46,5 +47,8 @@ pub mod prelude {
         FerracottaPresentation, FerracottaRuntimePlugin, RenderTier,
     };
     #[cfg(feature = "editor")]
-    pub use crate::{FerracottaEditorPlugin, IconSet, StudioIcons, StudioTheme};
+    pub use crate::{
+        FerracottaEditorPlugin, IconSet, StudioIcons, StudioOutcome, StudioRules, StudioSession, StudioTemplate,
+        StudioTheme,
+    };
 }

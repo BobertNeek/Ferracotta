@@ -31,5 +31,14 @@ For 3D model imports and .blend exports, install Blender. Everything else
 above works offline without it. Your library is in the Ferracotta folder
 under your home folder. Back up Parts and Sculptiary along with your work.
 
+For game developers
+
+The tidepool folder is a sample character creator with four approved parts.
+From this folder, run ./ferracotta --template tidepool to preview it.
+Try changing theme.json or dropping another .fpart into tidepool/Parts.
+The preview never saves a player's draft or reads their personal library.
+Read the integration guide at
+https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md
+
 Full guide      https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md
 Report a bug    https://github.com/BobertNeek/Ferracotta/issues

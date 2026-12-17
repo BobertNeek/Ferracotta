@@ -1,0 +1,129 @@
+# Character creation in a Bevy game
+
+The game owns the player, the save and the decision to open the editor. The editor works on a copy. When the player accepts, replace the appearance component on the same entity. Its transform, inventory and controls stay in your game.
+
+## Try the example
+
+From the repository root, run this with Rust and the [Bevy build dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md).
+
+```sh
+cargo run --locked --release -p bevy_ferracotta --features editor --example game -- templates/tidepool
+```
+
+The checkmark or Enter accepts the creature. The cross discards the draft. Back in the scene, **E** reopens the editor. Leave off `-- templates/tidepool` to see Kilnivore and the default kiln theme.
+
+The [complete game example](../crates/bevy_ferracotta/examples/game.rs) includes a camera, lights and a player entity. To try a new look without building a game, download [Studio](https://github.com/BobertNeek/Ferracotta/releases), open a terminal in the extracted folder and run `./ferracotta --template tidepool`. The preview exits on accept or cancel and leaves your files alone.
+
+## Add the editor to a game
+
+For Bevy 0.18, run this in your game's directory.
+
+```sh
+cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --tag v0.1.0 --features editor
+```
+
+Copy [tidepool](../templates/tidepool) to `assets/character_creator` or use your own folder.
+
+```rust
+use bevy::prelude::*;
+use bevy_ferracotta::prelude::*;
+
+fn install_creator(app: &mut App) -> Result<(), String> {
+    // Call once, after DefaultPlugins.
+    let template = StudioTemplate::from_directory("assets/character_creator")?;
+    template.install(app)?;
+    app.add_systems(Update, apply_choice);
+    Ok(())
+}
+
+#[derive(Component)]
+struct Player;
+
+fn apply_choice(
+    mut session: ResMut<StudioSession>,
+    mut commands: Commands,
+    player: Single<Entity, With<Player>>,
+) {
+    if let Some(StudioOutcome::Accepted(appearance)) = session.take_result() {
+        commands.entity(*player).insert(CreatureBlueprintComponent::new(*appearance));
+    }
+}
+```
+
+- For a new player, call `session.open()?` from a menu action or a state transition.
+- To change an existing character, call `session.edit(skin.blueprint.clone())?` with its current `CreatureBlueprintComponent`.
+- Suspend your gameplay input while `session.is_open()` returns true. For instance, add `.run_if(|s: Res<StudioSession>| !s.is_open())` to a movement system. The plugin never pauses your world clock.
+- Call `session.accept()` or `session.cancel()` to close from your own UI. Read `take_result()` once after each session, including a cancellation. The editor refuses to overwrite an unread result.
+- The result is an ordinary `CreatureBlueprint`. Save it with your own save system. To support editable PNGs, see [card encoding and custom themes](../crates/bevy_ferracotta/README.md#customize-the-studio).
+
+Use the default template by calling `StudioTemplate::default().install(app)?`. For an unbranded menu without files, use `StudioTemplate::unbranded().install(app)?`. Both install the runtime if needed. If you already configure `FerracottaRuntimePlugin`, add it first. Use one template per app. Games that only display creatures can [leave the editor feature off](../crates/bevy_ferracotta/README.md).
+
+## Pick exactly what players can change
+
+Every file is optional. An empty folder gives you the kiln theme. In a template, the editor never offers personal libraries, starters, model import, breeding, export, desktop dialogs or file drops. The game supplies the starter and decides where results go.
+
+| File | What it changes |
+| --- | --- |
+| `studio.json` | Enabled tools, catalog and camera settings |
+| `theme.json` | Menu and stage colors, brickwork, highlight glow and default icon set |
+| `Icons/hand.mask.png` | One tinted icon. Use `hand.png` for full color. |
+| `starter.png` **or** `starter.json` | Editable creature to use on `open()` |
+| `Parts/*.fpart` | Additional mesh or procedural part recipes, with their own category and pairing |
+
+For a paint-only customization screen, ship your own starter and this `studio.json`.
+
+```json
+{
+  "branding": false,
+  "build": false,
+  "test_drive": false,
+  "forms": false,
+  "lighting": false
+}
+```
+
+For a game about collecting horns, keep Build enabled and set `"part_ids": ["horn-curved"]`. Run `ferracotta --list-parts` to look up IDs. For a catalog made entirely from your art, set `"builtin_parts": false` and put your recipes in `Parts/`. An unknown ID, typo in a setting, duplicate recipe or missing folder passed to the loader returns an error.
+
+| Setting | Default | Behavior |
+| --- | --- | --- |
+| `branding` | true | False starts with a plain body, neutral palette and generic icons, and removes the mascot's signature parts from the built-in catalog. Your starter, colors and supplied art still take precedence. |
+| `builtin_parts` | true | Include the game's registered catalog. Disable it to offer just your recipes. |
+| `part_ids` | all | Allow only these catalog IDs. Use with `builtin_parts` enabled. Supplied recipes remain available. |
+| `build`, `paint`, `test_drive` | true | Enable each mode independently. Leave at least one enabled. |
+| `forms` | true | Allow changing life stages. When off, a single-form input stays single-form and an existing family's other forms are preserved. |
+| `lighting` | true | Allow cycling the studio lights. |
+| `layer`, `camera_order` | 31, 100 | Reserve a nonzero render layer from 1 to 31 for this scene, with a camera above the game view. |
+
+The toolbar and shortcuts share the same restrictions. A part list controls additions. The game can still supply an existing character with other parts, and Build lets the player change or duplicate what's already attached. Disable Build for a fixed silhouette. A template governs the local editing UI. For multiplayer or unlocks, validate incoming saves on the server against your game rules.
+
+## Add a mesh
+
+Open the model in Studio, choose **One part**, assign its category, type, name and pairing, and confirm. Copy the saved `.fpart` from your library into the template's `Parts` folder. For a reproducible example, use the [source sail](../templates/tidepool/sail.obj) from this checkout and a local Blender installation.
+
+```sh
+ferracotta --open templates/tidepool/sail.obj --as part --category wings --type Fin --label Sail --pair --export sail.fpart
+```
+
+The example already includes that fin. To make another recipe, edit a creature, run `ferracotta my-card.png --inspect` to find an attachment ID, then run `ferracotta my-card.png --part-id 3 --export plume.fpart`. The saved recipe carries the mesh or procedural settings. Players don't need Blender.
+
+## Reskin the menu
+
+Start with `"branding": false` for a neutral base. This example `theme.json` changes just three colors. Each is an sRGB triple from 0 to 255.
+
+```json
+{
+  "accent": [85, 238, 193],
+  "active": [16, 107, 114],
+  "backdrop": [7, 27, 43]
+}
+```
+
+Run `ferracotta --theme neutral --print-theme` for all the fields. `brickwork` and `glow` range from 0 to 255. List icon slots with `ferracotta --list-icons` or generate a starting directory with `ferracotta --icons neutral --export-icons MyIcons`. Use static square PNGs up to 512 pixels per side and 2 MiB per file. Copy only your replacements into `Icons/`. The unbranded fallback uses generic shapes for every missing key.
+
+A game that bundles assets can set `template.starter`, `template.parts`, `template.theme`, `template.rules` and `template.icons` directly in Rust before installation. `StudioIcons::set` takes a Bevy image handle. Use `CreatureBlueprintComponent::from_bytes` to read an embedded card. Directory loading is synchronous and uses ordinary filesystem paths. Resolve the folder relative to your game's install location before calling it.
+
+## Scene boundaries
+
+The editor targets the primary desktop window. It creates a camera, lights, stage, controls and an editable actor when the game opens a session. Those entities are removed when the session ends. Give your game's own UI an explicit camera target or mark its camera with `IsDefaultUiCamera`. Hide gameplay HUD elements that would compete with the full-screen editor. The example uses one window.
+
+For an authoring tool with a personal library, open/save dialogs and Blender conversion, use `FerracottaEditorPlugin` directly in a dedicated app. The game template API deliberately keeps those tools outside the player menu.

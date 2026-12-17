@@ -28,6 +28,7 @@ pub(super) enum FileAction {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Command {
     Edit(Tool),
+    Finish(bool),
     QuickHelp,
     Frame,
     Light,
@@ -62,6 +63,7 @@ pub(super) enum Command {
 }
 pub(super) struct Tools {
     pub edit: Tool,
+    pub finish: Option<bool>,
     pub quick_help: bool,
     pub over_ui: bool,
     pub extras: bool,
@@ -108,6 +110,7 @@ impl Default for Tools {
     fn default() -> Self {
         Self {
             edit: Tool::Move,
+            finish: None,
             quick_help: false,
             over_ui: false,
             extras: false,
@@ -172,6 +175,7 @@ pub(super) fn apply(
         }
         ToggleExtras => t.extras = !t.extras,
         TogglePair => t.pair = !t.pair,
+        Finish(accept) => t.finish = Some(accept),
         QuickHelp => t.quick_help = !t.quick_help,
         Frame => t.frame = true,
         Light => t.light = (t.light + 1) % 3,

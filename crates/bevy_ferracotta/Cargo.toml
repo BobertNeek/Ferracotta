@@ -49,3 +49,7 @@ required-features = ["window"]
 [[example]]
 name = "host"
 required-features = ["window"]
+
+[[example]]
+name = "game"
+required-features = ["editor"]

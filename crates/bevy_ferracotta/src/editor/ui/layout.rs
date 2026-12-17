@@ -94,25 +94,30 @@ pub(super) fn layout(
     let mid = l.w * 0.5;
     let bottom = l.h - 88.;
     let t = &state.tools;
-    for (i, (icon, action, tip)) in [
-        ("open", file(FileAction::Open), "Open a blueprint or creature card • Ctrl O"),
-        ("save", file(FileAction::Save), "Save all five forms as JSON • Ctrl S"),
-        ("import", file(FileAction::Blend), "Import a Blender model as a part or a whole creature • Ctrl I"),
-        ("gallery", tool(Cmd::Gallery), "Sculptiary • Starters, saved cards and breeding • G"),
-        (
-            "export_model",
-            file(FileAction::ExportBlend),
-            "Export this form to Blender with its rig and actions • Ctrl E",
-        ),
-        ("glb", file(FileAction::Glb), "Export a rigged GLB for 3D tools and games • Ctrl Shift E"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        l.circle(20. + i as f32 * 70., 15., icon, action, tip);
+    let game = t.shelf.game.as_deref();
+    if game.is_some() {
+        l.circle(20., 15., "check", tool(Cmd::Finish(true)), "Use this creature • Enter");
+        l.circle(90., 15., "close", tool(Cmd::Finish(false)), "Cancel and discard changes");
+    } else {
+        for (i, (icon, action, tip)) in [
+            ("open", file(FileAction::Open), "Open a blueprint or creature card • Ctrl O"),
+            ("save", file(FileAction::Save), "Save all five forms as JSON • Ctrl S"),
+            ("import", file(FileAction::Blend), "Import a Blender model as a part or a whole creature • Ctrl I"),
+            ("gallery", tool(Cmd::Gallery), "Sculptiary • Starters, saved cards and breeding • G"),
+            (
+                "export_model",
+                file(FileAction::ExportBlend),
+                "Export this form to Blender with its rig and actions • Ctrl E",
+            ),
+            ("glb", file(FileAction::Glb), "Export a rigged GLB for 3D tools and games • Ctrl Shift E"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            l.circle(20. + i as f32 * 70., 15., icon, action, tip);
+        }
     }
-    l.panel(mid - 161., 10., 322., 68.);
-    for (i, (icon, tab, tip)) in [
+    let tabs = [
         (
             "hand",
             StudioTab::Sculpt,
@@ -122,10 +127,13 @@ pub(super) fn layout(
         ("test", StudioTab::TestDrive, "Test Drive • Move with WASD. Shift to run. • 3"),
     ]
     .into_iter()
-    .enumerate()
-    {
+    .filter(|(_, tab, _)| game.is_none_or(|g| g.rules.tab(*tab)))
+    .collect::<Vec<_>>();
+    let radius = 64. + (tabs.len() as f32 - 1.) * 48.5;
+    l.panel(mid - radius, 10., radius * 2., 68.);
+    for (i, (icon, tab, tip)) in tabs.into_iter().enumerate() {
         l.add(
-            mid - 135. + i as f32 * 97.,
+            mid - radius + 26. + i as f32 * 97.,
             16.,
             76.,
             56.,
@@ -136,30 +144,34 @@ pub(super) fn layout(
             state.active_tab == tab,
         );
     }
-    for (i, (icon, action, tip)) in [
+    let utilities = [
         ("help", tool(Cmd::QuickHelp), "Controls for this mode • F1"),
         ("undo", Act::UndoEdit, "Undo • Ctrl Z"),
         ("redo", Act::RedoEdit, "Redo • Ctrl Y"),
         ("photo", file(FileAction::Photo), "Take a clean photo without menus or handles • F12"),
     ]
     .into_iter()
-    .enumerate()
-    {
-        l.circle(l.w - 286. + i as f32 * 70., 15., icon, action, tip);
+    .filter(|(_, a, _)| game.is_none_or(|g| g.allows(a)))
+    .collect::<Vec<_>>();
+    let start = l.w - 6. - utilities.len() as f32 * 70.;
+    for (i, (icon, action, tip)) in utilities.into_iter().enumerate() {
+        l.circle(start + i as f32 * 70., 15., icon, action, tip);
     }
-    l.panel(mid - 225., bottom, 450., 73.);
-    for (i, form) in CreatureFormId::ALL.into_iter().enumerate() {
-        l.add(
-            mid - 213. + 86. * i as f32,
-            bottom + 7.,
-            81.,
-            59.,
-            Shape::Flat,
-            Art::Glyph(["baby", "adult", "male", "expecting", "elder"][i]),
-            Act::SwitchForm(form),
-            format!("Edit {} • Each form keeps its own edits", form.label()),
-            bank.active_form == form,
-        );
+    if game.is_none_or(|g| g.rules.forms) {
+        l.panel(mid - 225., bottom, 450., 73.);
+        for (i, form) in CreatureFormId::ALL.into_iter().enumerate() {
+            l.add(
+                mid - 213. + 86. * i as f32,
+                bottom + 7.,
+                81.,
+                59.,
+                Shape::Flat,
+                Art::Glyph(["baby", "adult", "male", "expecting", "elder"][i]),
+                Act::SwitchForm(form),
+                format!("Edit {} • Each form keeps its own edits", form.label()),
+                bank.active_form == form,
+            );
+        }
     }
     for (i, (icon, act, tip)) in [
         ("frame", tool(Cmd::Frame), "Frame the whole creature • F"),
@@ -171,7 +183,9 @@ pub(super) fn layout(
         l.circle(l.w - 147. + 70. * i as f32, bottom + 8., icon, act, tip);
     }
     let y = (l.h - 528.) * 0.5;
-    l.panel(16., y, 276., 528.);
+    if state.active_tab != StudioTab::Sculpt || game.is_none() {
+        l.panel(16., y, 276., 528.);
+    }
     match state.active_tab {
         StudioTab::Sculpt => build(&mut l, y, state, bp, registry),
         StudioTab::Paint => paint(&mut l, y, state, bp),
@@ -182,6 +196,9 @@ pub(super) fn layout(
     }
     if let Some(path) = &t.import {
         import_options(&mut l, path);
+    }
+    if let Some(menu) = game {
+        l.items.retain(|c| c.action.as_ref().is_none_or(|a| menu.allows(a)));
     }
     l.items
 }
@@ -224,6 +241,20 @@ fn import_options(l: &mut Rail, path: &std::path::Path) {
     l.circle(x + 407., y + 20., "close", tool(Cmd::CancelImport), "Cancel import • Esc");
 }
 
+fn game_part(l: &mut Rail, state: &StudioState, id: &str, slot: &game::Slot, x: f32, y: f32) {
+    l.add(
+        x,
+        y,
+        78.,
+        77.,
+        Shape::Tile,
+        Art::Part(id.to_owned()),
+        Act::SelectPart(id.to_owned()),
+        format!("{} • Drag to place", slot.descriptor.display_name),
+        state.placing_part_id.as_deref() == Some(id),
+    );
+}
+
 fn build(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint, registry: &CreaturePartRegistry) {
     let t = &state.tools;
     let current = bp.attachments.iter().find(|a| Some(a.id) == state.selected_attachment);
@@ -248,146 +279,221 @@ fn build(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint, regi
         (C::Arms, "arm"),
         (C::Other, "spark"),
     ];
-    let (columns, pitch) = if mine { (4, 63.25) } else { (3, 85.) };
-    for (i, (category, glyph)) in groups.into_iter().take(columns * 4).enumerate() {
-        let name = if category == C::Slime { STARTER_PART_CATEGORIES[10] } else { category.title() };
-        let (action, tip, active) = if mine {
-            let selected = t.shelf.filter == Some(category);
-            let tip =
-                if selected { "Show all of My Parts".to_owned() } else { format!("My Parts • {}", category.title()) };
-            (tool(Cmd::Filter(category)), tip, selected)
-        } else {
-            (Act::SelectPartCategory(name.into()), name.into(), cat == name)
-        };
-        l.add(
-            30. + pitch * (i % columns) as f32,
-            y + 14. + 78. * (i / columns) as f32,
-            pitch - 7.,
-            70.,
-            Shape::Tile,
-            Art::Glyph(glyph),
-            action,
-            tip,
-            active,
-        );
-    }
-    l.line(36., y + 333., 236.);
-    l.add(
-        298.,
-        y + 15.,
-        46.,
-        46.,
-        Shape::Button,
-        Art::Glyph("shelf"),
-        Act::SelectPartCategory(if mine { "Ears" } else { library::CATEGORY }.into()),
-        if mine { "Back to the part catalog" } else { "My Parts • Imports and saved shapes" },
-        mine,
-    );
-    l.add(
-        298.,
-        y + 72.,
-        46.,
-        46.,
-        Shape::Button,
-        Art::Glyph("keep"),
-        file(FileAction::SavePart(current.map(|a| a.id))),
-        if current.is_some() {
-            "Keep the selected part with its edits • Ctrl P"
-        } else {
-            "Save the sculpted body as a reusable part • Ctrl P"
-        },
-        false,
-    );
-    let group = if matches!(cat, "Tails" | "Wings") { "Tails & Wings" } else { cat };
-    let custom = |name: &str| !STARTER_PART_CATEGORIES.contains(&name);
-    if !mine && registry.catalog.iter().any(|d| custom(&d.category)) {
+    if let Some(menu) = t.shelf.game.as_ref().filter(|m| m.slots.len() <= 12) {
+        // A game that offers a handful of cosmetics needs no category navigation.
+        let n = menu.slots.len();
+        if n > 0 {
+            let cols = match n {
+                1 => 1,
+                2 | 4 => 2,
+                _ => 3,
+            };
+            let w = (cols as f32) * 85. + 21.;
+            let h = (n.div_ceil(cols) as f32) * 84. + 21.;
+            let top = (l.h - h) * 0.5;
+            l.panel(16., top, w, h);
+            for (i, (id, slot)) in menu.slots.iter().enumerate() {
+                game_part(l, state, id, slot, 30. + (i % cols) as f32 * 85., top + 14. + (i / cols) as f32 * 84.);
+            }
+        }
+    } else if let Some(menu) = &t.shelf.game {
+        l.panel(16., y, 276., 528.);
+        let visible: Vec<_> =
+            groups.into_iter().filter(|(kind, _)| menu.slots.values().any(|slot| &slot.category == kind)).collect();
+        let columns = if visible.len() > 12 { 4 } else { 3 };
+        let rows = visible.len().div_ceil(columns);
+        let pitch = 254. / columns as f32;
+        for (i, (kind, glyph)) in visible.into_iter().enumerate() {
+            let label = kind.title();
+            l.add(
+                30. + pitch * (i % columns) as f32,
+                y + 14. + 78. * (i / columns) as f32,
+                pitch - 7.,
+                70.,
+                Shape::Tile,
+                Art::Glyph(glyph),
+                Act::SelectPartCategory(label.into()),
+                label,
+                cat == label,
+            );
+        }
+        if rows > 0 {
+            let top = y + 22. + 78. * rows as f32;
+            l.line(36., top, 236.);
+            let per_page = 3 * (6 - rows);
+            let choices = || menu.slots.iter().filter(|(_, slot)| slot.category.title() == cat);
+            let last = choices().count().saturating_sub(1) / per_page;
+            let page = t.parts_page.min(last);
+            if last > 0 {
+                for (i, (key, go, tip)) in [
+                    ("back", page.checked_sub(1).unwrap_or(last), "Previous parts"),
+                    ("next", (page + 1) % (last + 1), "More parts"),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    l.add(
+                        298.,
+                        top + 32. + i as f32 * 60.,
+                        46.,
+                        46.,
+                        Shape::Button,
+                        Art::Glyph(key),
+                        tool(Cmd::Browse(go)),
+                        tip,
+                        false,
+                    );
+                }
+            }
+            for (i, (id, slot)) in choices().skip(page * per_page).take(per_page).enumerate() {
+                game_part(l, state, id, slot, 30. + 85. * (i % 3) as f32, top + 12. + 84. * (i / 3) as f32);
+            }
+        }
+    } else {
+        let (columns, pitch) = if mine { (4, 63.25) } else { (3, 85.) };
+        for (i, (category, glyph)) in groups.into_iter().take(columns * 4).enumerate() {
+            let name = if category == C::Slime { STARTER_PART_CATEGORIES[10] } else { category.title() };
+            let (action, tip, active) = if mine {
+                let selected = t.shelf.filter == Some(category);
+                let tip = if selected {
+                    "Show all of My Parts".to_owned()
+                } else {
+                    format!("My Parts • {}", category.title())
+                };
+                (tool(Cmd::Filter(category)), tip, selected)
+            } else {
+                (Act::SelectPartCategory(name.into()), name.into(), cat == name)
+            };
+            l.add(
+                30. + pitch * (i % columns) as f32,
+                y + 14. + 78. * (i / columns) as f32,
+                pitch - 7.,
+                70.,
+                Shape::Tile,
+                Art::Glyph(glyph),
+                action,
+                tip,
+                active,
+            );
+        }
+        l.line(36., y + 333., 236.);
         l.add(
             298.,
-            y + 254.,
+            y + 15.,
             46.,
             46.,
             Shape::Button,
-            Art::Glyph("cube"),
-            Act::SelectPartCategory("Custom".into()),
-            "Game parts • Browse all custom categories",
-            cat == "Custom",
+            Art::Glyph("shelf"),
+            Act::SelectPartCategory(if mine { "Ears" } else { library::CATEGORY }.into()),
+            if mine { "Back to the part catalog" } else { "My Parts • Imports and saved shapes" },
+            mine,
         );
-    }
-    let choices = || {
-        registry.catalog.iter().filter(|d| match cat {
-            library::CATEGORY => false,
-            "Custom" => custom(&d.category),
-            "Tails" => d.category == group && d.default_role == ferracotta_core::PartRole::Tail,
-            "Wings" => d.category == group && d.default_role != ferracotta_core::PartRole::Tail,
-            _ => d.category == group,
-        })
-    };
-    let last = if cat == library::CATEGORY { t.shelf.last } else { choices().count().saturating_sub(1) / 6 };
-    let page = t.parts_page.min(last);
-    if last > 0 {
-        for (i, (glyph, dest, tip)) in [
-            ("back", page.checked_sub(1).unwrap_or(last), "Previous parts"),
-            ("next", (page + 1) % (last + 1), "More parts"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        l.add(
+            298.,
+            y + 72.,
+            46.,
+            46.,
+            Shape::Button,
+            Art::Glyph("keep"),
+            file(FileAction::SavePart(current.map(|a| a.id))),
+            if current.is_some() {
+                "Keep the selected part with its edits • Ctrl P"
+            } else {
+                "Save the sculpted body as a reusable part • Ctrl P"
+            },
+            false,
+        );
+        let group = if matches!(cat, "Tails" | "Wings") { "Tails & Wings" } else { cat };
+        let custom = |name: &str| !STARTER_PART_CATEGORIES.contains(&name);
+        if !mine && registry.catalog.iter().any(|d| custom(&d.category)) {
             l.add(
                 298.,
-                y + 365. + i as f32 * 64.,
+                y + 254.,
                 46.,
                 46.,
                 Shape::Button,
-                Art::Glyph(glyph),
-                tool(Cmd::Browse(dest)),
-                tip,
-                false,
+                Art::Glyph("cube"),
+                Act::SelectPartCategory("Custom".into()),
+                "Game parts • Browse all custom categories",
+                cat == "Custom",
             );
         }
-    }
-    if cat == library::CATEGORY {
-        for (i, tile) in t.shelf.tiles.iter().enumerate() {
+        let choices = || {
+            registry.catalog.iter().filter(|d| match cat {
+                library::CATEGORY => false,
+                "Custom" => custom(&d.category),
+                "Tails" => d.category == group && d.default_role == ferracotta_core::PartRole::Tail,
+                "Wings" => d.category == group && d.default_role != ferracotta_core::PartRole::Tail,
+                _ => d.category == group,
+            })
+        };
+        let last = if cat == library::CATEGORY { t.shelf.last } else { choices().count().saturating_sub(1) / 6 };
+        let page = t.parts_page.min(last);
+        if last > 0 {
+            for (i, (glyph, dest, tip)) in [
+                ("back", page.checked_sub(1).unwrap_or(last), "Previous parts"),
+                ("next", (page + 1) % (last + 1), "More parts"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                l.add(
+                    298.,
+                    y + 365. + i as f32 * 64.,
+                    46.,
+                    46.,
+                    Shape::Button,
+                    Art::Glyph(glyph),
+                    tool(Cmd::Browse(dest)),
+                    tip,
+                    false,
+                );
+            }
+        }
+        if cat == library::CATEGORY {
+            for (i, tile) in t.shelf.tiles.iter().enumerate() {
+                l.add(
+                    30. + 85. * (i % 3) as f32,
+                    y + 347. + 84. * (i / 3) as f32,
+                    78.,
+                    77.,
+                    Shape::Tile,
+                    Art::Portrait(tile.icon.clone()),
+                    Act::SelectPart(tile.key.clone()),
+                    tile.item.part.design.tag.as_ref().map_or_else(
+                        || format!("{} • Drag onto a creature or click to place", tile.item.name),
+                        |t| format!("{} • {} • {} • Drag to place", t.label, t.category.title(), t.kind),
+                    ),
+                    state.placing_part_id.as_deref() == Some(tile.key.as_str()),
+                );
+            }
+            if t.shelf.tiles.is_empty() {
+                l.add(
+                    75.,
+                    y + 357.,
+                    158.,
+                    130.,
+                    Shape::Tile,
+                    Art::Glyph("import"),
+                    file(FileAction::Blend),
+                    "Import a Blender part or a creature • Ctrl I",
+                    false,
+                );
+            }
+        }
+        for (i, d) in choices().skip(6 * page).take(6).enumerate() {
             l.add(
                 30. + 85. * (i % 3) as f32,
                 y + 347. + 84. * (i / 3) as f32,
                 78.,
                 77.,
                 Shape::Tile,
-                Art::Portrait(tile.icon.clone()),
-                Act::SelectPart(tile.key.clone()),
-                tile.item.part.design.tag.as_ref().map_or_else(
-                    || format!("{} • Drag onto a creature or click to place", tile.item.name),
-                    |t| format!("{} • {} • {} • Drag to place", t.label, t.category.title(), t.kind),
-                ),
-                state.placing_part_id.as_deref() == Some(tile.key.as_str()),
+                Art::Part(d.id.clone()),
+                Act::SelectPart(d.id.clone()),
+                format!("{} • Drag onto the body or click to place", d.display_name),
+                state.placing_part_id.as_deref() == Some(d.id.as_str()) || current.is_some_and(|a| a.part_id == d.id),
             );
         }
-        if t.shelf.tiles.is_empty() {
-            l.add(
-                75.,
-                y + 357.,
-                158.,
-                130.,
-                Shape::Tile,
-                Art::Glyph("import"),
-                file(FileAction::Blend),
-                "Import a Blender part or a creature • Ctrl I",
-                false,
-            );
-        }
-    }
-    for (i, d) in choices().skip(6 * page).take(6).enumerate() {
-        l.add(
-            30. + 85. * (i % 3) as f32,
-            y + 347. + 84. * (i / 3) as f32,
-            78.,
-            77.,
-            Shape::Tile,
-            Art::Part(d.id.clone()),
-            Act::SelectPart(d.id.clone()),
-            format!("{} • Drag onto the body or click to place", d.display_name),
-            state.placing_part_id.as_deref() == Some(d.id.as_str()) || current.is_some_and(|a| a.part_id == d.id),
-        );
     }
     let paired = current.map_or(t.pair, |a| a.symmetry == SymmetryMode::BilateralX);
     l.rail(vec![
@@ -819,5 +925,46 @@ fn gallery(l: &mut Rail, state: &StudioState) {
     {
         let (icon, active) = family_icon(t, cmd, glyph);
         l.add(x + 26. + 82. * i as f32, y + 412., 65., 63., Shape::Tile, icon, tool(cmd), tip, active);
+    }
+}
+
+#[test]
+fn restricted_layout_has_only_host_controls_and_no_brand_or_file_tips() {
+    let mut state = StudioState::initial(PathBuf::new());
+    let bank = StudioFormBank::new(CreatureBlueprint::preset_blank());
+    let registry = CreaturePartRegistry::starter();
+    let rules = StudioRules {
+        branding: false,
+        forms: false,
+        lighting: false,
+        part_ids: Some(vec!["eye-round".into()]),
+        ..default()
+    };
+    let menu = Arc::new(game::Menu::new(rules, Vec::new(), Some(&registry)).unwrap());
+    state.tools.shelf.game = Some(menu.clone());
+    state.active_part_category = "Eyes".into();
+    for tab in [StudioTab::Sculpt, StudioTab::Paint, StudioTab::TestDrive] {
+        state.active_tab = tab;
+        let cells = layout(Vec2::new(1280., 760.), &state, &bank, &registry, &bank.female, &default());
+        assert!(cells.iter().any(|c| c.action == Some(tool(Cmd::Finish(true)))));
+        assert!(cells.iter().any(|c| c.action == Some(tool(Cmd::Finish(false)))));
+        for c in &cells {
+            if let Some(action) = &c.action {
+                assert!(menu.allows(action));
+            }
+            for word in ["ferracotta", "kilnivore", "sculptiary", "ctrl s", "ctrl o"] {
+                assert!(!c.tip.to_lowercase().contains(word), "{}", c.tip);
+            }
+        }
+        if tab == StudioTab::Sculpt {
+            let parts: Vec<_> = cells
+                .iter()
+                .filter_map(|c| match &c.action {
+                    Some(Act::SelectPart(id)) => Some(id.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(parts, ["eye-round"]);
+        }
     }
 }

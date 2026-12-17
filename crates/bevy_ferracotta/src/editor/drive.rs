@@ -43,7 +43,7 @@ fn terrain(p: Vec2) -> GroundHit {
 }
 
 pub(super) fn setup(mut cmd: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
-    let root = cmd.spawn((Field, Name::new("Test garden"), Visibility::Hidden, Transform::default())).id();
+    let root = cmd.spawn((game::Owned, Field, Name::new("Test garden"), Visibility::Hidden, Transform::default())).id();
     let mut add = |mesh: Mesh, pos: Vec3, rot: Quat, tint: Tint, water: bool| {
         let mat = StandardMaterial {
             base_color: Color::WHITE.with_alpha(if water { 0.71 } else { 1. }),
@@ -374,6 +374,7 @@ pub(super) fn update(
         } else {
             drive.imitating = None;
             commands.spawn((
+                game::Owned,
                 Follower,
                 Name::new("Youngster"),
                 RenderTier::Near,

@@ -317,6 +317,10 @@ struct Piece {
     scene: bool,
 }
 
+// A preview must not promote far-away game creatures to the nearest LOD.
+#[derive(Component)]
+pub(crate) struct StudioCamera;
+
 #[derive(Component)]
 pub struct CreatureBodyMesh;
 

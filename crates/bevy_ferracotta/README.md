@@ -63,7 +63,28 @@ Extend `CreaturePartRegistry.catalog` with a `PartDescriptor`. Use a stable uniq
 | `window` | Native desktop window and application features for the host and herd examples. |
 | `editor` | Window features, the Studio interface, file dialogs, card I/O, thumbnails, and optional Blender conversion. |
 
-### Run the editor in your project
+### Put character creation in your game
+
+Enable the `editor` feature. Install a template after Bevy's default plugins, then ask the session to open when the player selects character creation.
+
+```rust
+# #[cfg(feature = "editor")]
+fn add_creator(app: &mut bevy::prelude::App) -> Result<(), String> {
+    use bevy_ferracotta::prelude::*;
+    let mut menu = StudioTemplate::unbranded();
+    menu.rules.forms = false;
+    menu.rules.lighting = false;
+    menu.rules.part_ids = Some(vec!["eye-round".into(), "horn-curved".into()]);
+    menu.install(app)?;
+    app.world_mut().resource_mut::<StudioSession>().open()
+}
+```
+
+Use `StudioTemplate::default()` for the kiln theme. `StudioTemplate::from_directory(path)?` loads a game-owned starter, icon pack, colors, allowed tools and part recipes. While the editor is open, pause your gameplay input. Read `session.take_result()` to apply the accepted appearance or handle a cancellation. An embedded session has no desktop library or file dialogs.
+
+[Integration guide](https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md) · [Playable example](https://github.com/BobertNeek/Ferracotta/blob/main/crates/bevy_ferracotta/examples/game.rs) · [Sample template](https://github.com/BobertNeek/Ferracotta/tree/main/templates/tidepool)
+
+### Run a standalone authoring tool
 
 Enable `editor` on the dependency and add `FerracottaEditorPlugin` in a dedicated app or editing scene. It sets up the runtime if needed, plus its own camera, lights, stage and controls. For custom mesh settings, add your configured runtime plugin first.
 

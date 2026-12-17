@@ -29,9 +29,11 @@ def notices(folder):
     triple = re.search(r"^host: (.+)$", output("rustc", "-vV"), re.M)[1]
     metadata = json.loads(output("cargo", "metadata", "--locked", "--format-version", "1",
                                  "--filter-platform", triple))
-    tree = output("cargo", "tree", "--locked", "-p", "ferracotta", "--edges", "normal",
+    tree = output("cargo", "tree", "--color", "never", "--locked", "-p", "ferracotta", "--edges", "normal",
                   "--prefix", "none", "--format", "{p}")
     used = set(re.findall(r"^(\S+) v(\S+)", tree, re.M))
+    if not any(name == "bevy" for name, _ in used):
+        raise RuntimeError("No Bevy dependencies in Cargo tree")
     licenses = defaultdict(set)
     lines = ["Ferracotta dependencies", ""]
     for package in sorted(metadata["packages"], key=lambda p: (p["name"], p["version"])):
@@ -98,7 +100,10 @@ def check(folder, exe, tmp):
         raise RuntimeError("Edited card did not round-trip")
     if (bundle / "rig.glb").read_bytes()[:4] != b"glTF":
         raise RuntimeError("Expected a GLB export")
-    print("Verified the bundled example, edit, PNG, JSON and GLB", card["digest"])
+    demo = cli("tidepool/starter.png", "--attach", "tidepool/Parts/sail.fpart", "--dry-run")
+    if demo["name"] != "Ripple" or not any(a["vertices"] for a in demo["attachments"]):
+        raise RuntimeError("The game template must load its custom fin")
+    print("Verified the sample, edit, PNG, JSON, GLB and custom part", card["digest"])
 
 
 def main():
@@ -127,6 +132,7 @@ def main():
             shutil.copy2(studio, entry)
         for name in ("kilnivore.png", "cinders.fedit", "CLI.md"):
             shutil.copyfile(ROOT / name, folder / name)
+        shutil.copytree(ROOT / "templates" / "tidepool", folder / "tidepool")
         for name in ("LICENSE-MIT", "LICENSE-APACHE"):
             shutil.copyfile(ROOT / name, licenses / name)
         shutil.copyfile(ROOT / "crates/bevy_ferracotta/src/editor/fonts/FiraSans-License.txt",

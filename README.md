@@ -19,7 +19,19 @@ The little kiln with teeth is **Kilnivore**. Grab a horn and scroll to resize it
 
 **Ctrl + Shift + S** saves a creature card. The PNG contains the editable model, including the other four life stages. Try reopening [Kilnivore’s original card](kilnivore.png). Keep the original file when you share it. Resizing the image can strip out the creature.
 
-## Put one in a Bevy game
+## Give players a character creator
+
+Copy the [Tidepool template](templates/tidepool) and try it in the desktop build.
+
+```sh
+./ferracotta --template tidepool
+```
+
+The same editor now opens on Ripple, with a sea-green menu and a tray of four parts. Drop a model into Studio, save it as a part and copy the `.fpart` into `tidepool/Parts/` to add it to the tray. Change colors in `theme.json`, replace individual PNG icons, or turn off entire tools in `studio.json`.
+
+In a game, install `StudioTemplate::default()` for the kiln theme, `StudioTemplate::unbranded()` for a neutral start, or load your own folder. Your game decides when the editor opens, what players can change and where accepted characters are saved. [Add character creation to a Bevy game](docs/embedding.md).
+
+## Display and animate a creature
 
 In an existing **Bevy 0.18** project, add the runtime.
 

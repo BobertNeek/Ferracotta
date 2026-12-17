@@ -22,6 +22,7 @@ pub(super) fn setup(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: 
         }
     }
     commands.spawn((
+        game::Owned,
         Stage,
         Transform::IDENTITY,
         Visibility::Inherited,

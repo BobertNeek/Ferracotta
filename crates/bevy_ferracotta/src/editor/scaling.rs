@@ -244,7 +244,7 @@ pub(super) fn joint_hit(grips: &[Grip], cursor: Vec2) -> Option<usize> {
 // inside the silhouette, with the same click radius at any zoom.
 pub(super) fn draw(
     grips: &[Grip],
-    gizmos: &mut Gizmos,
+    gizmos: &mut Gizmos<game::Guides>,
     camera: &Camera,
     view: &GlobalTransform,
     cursor: Option<Vec2>,

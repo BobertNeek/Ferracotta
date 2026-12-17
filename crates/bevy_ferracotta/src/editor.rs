@@ -5,6 +5,8 @@ use std::{path::PathBuf, sync::Arc};
 
 pub mod blender;
 mod files;
+mod game;
+pub use game::{StudioOutcome, StudioRules, StudioSession, StudioTemplate};
 mod framing;
 mod icons;
 mod theme;
@@ -27,7 +29,7 @@ mod tests;
 mod tools;
 mod topology;
 mod ui;
-use crate::runtime::{CreatureAttachmentMesh, CreatureBodyMesh};
+use crate::runtime::{CreatureAttachmentMesh, CreatureBodyMesh, StudioCamera};
 use ferracotta_core::BrushKind;
 pub use files::{read as open_blueprint, write as save_blueprint};
 use scaling::ScaleDrag;
@@ -67,80 +69,54 @@ impl Plugin for FerracottaEditorPlugin {
         if !app.is_plugin_added::<crate::FerracottaRuntimePlugin>() {
             app.add_plugins(crate::FerracottaRuntimePlugin::default());
         }
-        let mut initial = self.initial_blueprint.clone();
-        if initial.variants.is_none() {
-            initial.auto_generate_variants();
-        }
-        let variants = initial.variants.take().expect("auto_generate_variants populates all forms");
-
-        app.insert_resource(StudioFormBank {
-            active_form: CreatureFormId::AdultFemale,
-            female: initial,
-            baby: *variants.baby,
-            male: *variants.male,
-            pregnant: *variants.pregnant,
-            elder: *variants.elder,
-        })
-        .insert_resource(StudioState {
-            active_tab: StudioTab::Sculpt,
-            active_part_category: "Ears".into(),
-            paint_channel: PaintChannel::Primary,
-            tools: Tools { frame: true, ..default() },
-            selected_node: None,
-            hovered_node: None,
-            dragging_node: None,
-            selected_attachment: None,
-            hovered_attachment: None,
-            dragging_attachment: None,
-            dragging_limb_joint: None,
-            scale_drag: None,
-            selected_mirrored: false,
-            placing_part_id: None,
-            hover_snap: None,
-            breed_counter: 1,
-            status_message: "Drag to move | Mint = size | Red / gold / violet = width / height / depth | A = unpaired"
-                .into(),
-            save_path: self.save_path.clone(),
-        })
-        .insert_resource(StudioHistory::default())
-        .insert_resource(StudioOrbitCamera::default())
-        .init_resource::<files::Io>()
-        .init_resource::<ImportReview>()
-        .init_resource::<StudioTheme>()
-        .init_resource::<StudioIcons>()
-        .init_resource::<icons::Cache>()
-        .init_resource::<ui::Hud>()
-        .init_resource::<ui::StudioFonts>()
-        .init_resource::<ui::Artwork>()
-        .init_resource::<drive::Drive>()
-        .add_systems(Startup, (stage::setup, drive::setup, ui::install_fonts))
-        .add_systems(PreUpdate, stage::apply)
-        .add_systems(
-            PostUpdate,
-            (stage::firelight, stage::contact::update).before(bevy::transform::TransformSystems::Propagate),
-        )
-        .add_systems(PostUpdate, framing::frame_subject.after(bevy::transform::TransformSystems::Propagate))
-        .add_systems(
-            Update,
-            (
-                ui::input.run_if(review::closed),
-                files::update,
+        app.insert_resource(StudioFormBank::new(self.initial_blueprint.clone()))
+            .insert_resource(StudioState::initial(self.save_path.clone()))
+            .insert_resource(StudioHistory::default())
+            .insert_resource(StudioOrbitCamera::default())
+            .init_resource::<files::Io>()
+            .init_resource::<ImportReview>()
+            .init_resource::<StudioTheme>()
+            .init_resource::<StudioIcons>()
+            .init_resource::<icons::Cache>()
+            .init_resource::<ui::Hud>()
+            .init_resource::<ui::StudioFonts>()
+            .init_resource::<ui::Artwork>()
+            .init_resource::<drive::Drive>()
+            .add_systems(Startup, ui::install_fonts)
+            .add_systems(PreUpdate, stage::apply.run_if(game::active))
+            .add_systems(
+                PostUpdate,
+                (stage::firelight, stage::contact::update)
+                    .run_if(game::active)
+                    .before(bevy::transform::TransformSystems::Propagate),
+            )
+            .add_systems(
+                PostUpdate,
+                framing::frame_subject.run_if(game::active).after(bevy::transform::TransformSystems::Propagate),
+            )
+            .add_systems(
+                Update,
                 (
-                    handle_keyboard_shortcuts,
-                    tools::advance,
-                    drive::update,
-                    paint::paint,
-                    update_orbit_camera_and_wheel_sculpt,
-                    handle_viewport_sculpt_and_snap,
-                    draw_studio_gizmos,
-                    ui::render,
+                    ui::input.run_if(review::closed),
+                    files::update.run_if(game::standalone),
+                    (
+                        handle_keyboard_shortcuts,
+                        tools::advance,
+                        drive::update,
+                        paint::paint,
+                        update_orbit_camera_and_wheel_sculpt,
+                        handle_viewport_sculpt_and_snap,
+                        draw_studio_gizmos,
+                        ui::render,
+                    )
+                        .chain()
+                        .run_if(review::closed),
+                    review::update.run_if(game::standalone),
                 )
                     .chain()
-                    .run_if(review::closed),
-                review::update,
-            )
-                .chain(),
-        );
+                    .run_if(game::active),
+            );
+        game::install(app);
     }
 }
 
@@ -183,6 +159,22 @@ pub struct StudioFormBank {
 }
 
 impl StudioFormBank {
+    fn new(mut initial: CreatureBlueprint) -> Self {
+        if initial.variants.is_none() {
+            initial.auto_generate_variants();
+        }
+        let variants = initial.variants.take().expect("auto_generate_variants populates all forms");
+
+        Self {
+            active_form: CreatureFormId::AdultFemale,
+            female: initial,
+            baby: *variants.baby,
+            male: *variants.male,
+            pregnant: *variants.pregnant,
+            elder: *variants.elder,
+        }
+    }
+
     pub fn store_current(&mut self, current: &CreatureBlueprint) {
         let mut clean = current.clone();
         clean.variants = None;
@@ -228,17 +220,8 @@ impl StudioFormBank {
     }
 
     /// Unpack a loaded blueprint (auto-generating variants if the file had none).
-    pub fn load_from_blueprint(&mut self, mut bp: CreatureBlueprint) {
-        if bp.variants.is_none() {
-            bp.auto_generate_variants();
-        }
-        let vars = bp.variants.take().expect("variants present");
-        self.female = bp;
-        self.baby = *vars.baby;
-        self.male = *vars.male;
-        self.pregnant = *vars.pregnant;
-        self.elder = *vars.elder;
-        self.active_form = CreatureFormId::AdultFemale;
+    pub fn load_from_blueprint(&mut self, bp: CreatureBlueprint) {
+        *self = Self::new(bp);
     }
 }
 
@@ -290,9 +273,6 @@ pub struct DraggingLimbJoint {
 #[derive(Component)]
 pub struct StudioCreatureRoot;
 
-#[derive(Component)]
-struct StudioCamera;
-
 #[derive(Resource)]
 pub struct StudioState {
     tools: Tools,
@@ -316,6 +296,29 @@ pub struct StudioState {
 }
 
 impl StudioState {
+    fn initial(save_path: PathBuf) -> Self {
+        Self {
+            active_tab: StudioTab::Sculpt,
+            active_part_category: "Ears".into(),
+            paint_channel: PaintChannel::Primary,
+            tools: Tools { frame: true, ..default() },
+            selected_node: None,
+            hovered_node: None,
+            dragging_node: None,
+            selected_attachment: None,
+            hovered_attachment: None,
+            dragging_attachment: None,
+            dragging_limb_joint: None,
+            scale_drag: None,
+            selected_mirrored: false,
+            placing_part_id: None,
+            hover_snap: None,
+            breed_counter: 1,
+            status_message: "Drag to move | Mint = size | Red / gold / violet = width / height / depth | A = unpaired"
+                .into(),
+            save_path,
+        }
+    }
     /// Request the same import flow as a native file drop. Models offer
     /// a choice between replacing the creature and placing a single part.
     pub fn queue_open(&mut self, path: PathBuf) {
@@ -661,6 +664,9 @@ fn apply_studio_action(
     bp_comp: &mut CreatureBlueprintComponent,
     driver: &mut CreatureAnimationDriver,
 ) {
+    if state.tools.shelf.game.as_ref().is_some_and(|menu| !menu.allows(action)) {
+        return;
+    }
     history.sync(bank);
     if matches!(
         action,
@@ -1108,8 +1114,23 @@ struct ViewportControls<'w, 's> {
     state: ResMut<'w, StudioState>,
 }
 
+// A ray cast does not inherit the editor camera's render layers. Two
+// creatures can use identical attachment IDs, even at the same position.
+#[derive(SystemParam)]
+struct SubjectMeshes<'w, 's> {
+    rigs: Query<'w, 's, &'static crate::CreatureVisualRig, With<StudioCreatureRoot>>,
+    parents: Query<'w, 's, &'static ChildOf>,
+}
+
+impl SubjectMeshes<'_, '_> {
+    fn contains(&self, entity: Entity) -> bool {
+        self.rigs.single().is_ok_and(|rig| self.parents.get(entity).is_ok_and(|parent| parent.parent() == rig.root))
+    }
+}
+
 #[derive(SystemParam)]
 struct SculptPicking<'w, 's> {
+    subject: SubjectMeshes<'w, 's>,
     mesh_cast: MeshRayCast<'w, 's>,
     parts: Query<'w, 's, &'static CreatureAttachmentMesh>,
     bodies: Query<'w, 's, (), With<CreatureBodyMesh>>,
@@ -1247,7 +1268,7 @@ struct SculptDrag {
 
 fn handle_viewport_sculpt_and_snap(
     mut gesture: Local<SculptDrag>,
-    SculptPicking { mut mesh_cast, parts, bodies }: SculptPicking,
+    SculptPicking { mut mesh_cast, parts, bodies, subject }: SculptPicking,
     ViewportControls { mut history, mouse_buttons, keys, windows, mut state }: ViewportControls,
     cam_q: Query<(&Camera, &GlobalTransform), With<StudioCamera>>,
     registry: Res<CreaturePartRegistry>,
@@ -1256,6 +1277,9 @@ fn handle_viewport_sculpt_and_snap(
     let Ok(window) = windows.single() else {
         return;
     };
+    if state.tools.shelf.game.as_ref().is_some_and(|menu| !menu.rules.build) {
+        return;
+    }
     let Ok((camera, cam_gtf)) = cam_q.single() else {
         return;
     };
@@ -1373,6 +1397,9 @@ fn handle_viewport_sculpt_and_snap(
     let imported = bp_comp.blueprint.design.source.is_some();
     let converted = if imported {
         let body_filter = |e| {
+            if !subject.contains(e) {
+                return false;
+            }
             bodies.contains(e)
                 || parts.get(e).is_ok_and(|piece| {
                     bp_comp
@@ -1750,14 +1777,15 @@ fn handle_viewport_sculpt_and_snap(
     // GPU-skinned limbs have static CPU vertex buffers. Intersect the posed
     // chain instead, so animated hands cannot leave an invisible hit target.
     let filter = |e| {
-        parts.get(e).is_ok_and(|p| {
-            bp_comp
-                .blueprint
-                .attachments
-                .iter()
-                .find(|a| a.id == p.attachment_id)
-                .is_some_and(|a| a.limb_chain.is_none())
-        })
+        subject.contains(e)
+            && parts.get(e).is_ok_and(|p| {
+                bp_comp
+                    .blueprint
+                    .attachments
+                    .iter()
+                    .find(|a| a.id == p.attachment_id)
+                    .is_some_and(|a| a.limb_chain.is_none())
+            })
     };
     let rigid = mesh_cast
         .cast_ray(ray, &MeshRayCastSettings::default().with_filter(&filter))
@@ -1965,7 +1993,9 @@ fn handle_keyboard_shortcuts(
         state.tools.quick_help = !state.tools.quick_help;
         return;
     }
-    let action = if state.tools.import.is_some() {
+    let action = if state.tools.shelf.game.is_some() && (hit(Enter) || hit(NumpadEnter)) {
+        Action::Tool(ToolCommand::Finish(true))
+    } else if state.tools.import.is_some() {
         if hit(Escape) {
             Action::Tool(ToolCommand::CancelImport)
         } else if hit(KeyP) {
@@ -2068,7 +2098,7 @@ fn handle_keyboard_shortcuts(
 }
 
 fn draw_studio_gizmos(
-    mut gizmos: Gizmos,
+    mut gizmos: Gizmos<game::Guides>,
     windows: Query<&Window>,
     cam_q: Query<(&Camera, &GlobalTransform), With<StudioCamera>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -2166,7 +2196,7 @@ fn draw_studio_gizmos(
             state.tools.shelf.descriptor(&registry, part_id).map_or(SymmetryMode::BilateralX, |d| d.default_symmetry)
         };
 
-        let draw_marker = |gizmos: &mut Gizmos, p: [f32; 3], n: [f32; 3], color: Color| {
+        let draw_marker = |gizmos: &mut Gizmos<game::Guides>, p: [f32; 3], n: [f32; 3], color: Color| {
             let wp = world(p);
             let wn = visual.rotation * Vec3::from_array(n).normalize_or(Vec3::Y);
             gizmos.sphere(Isometry3d::from_translation(wp), 0.038, color);

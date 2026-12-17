@@ -64,6 +64,7 @@ Model import and .blend export require Blender.
   --type KIND             Suggested or custom type for --as part
   --pair | --no-pair      Default mirror behavior for a reusable part
   --library ROOT          Directory containing Parts and Sculptiary
+  --template DIR          Preview a game menu and its part limits, without saving
   --theme SET|FILE        kiln (default), neutral or custom theme JSON
   --print-theme           Print editable theme JSON without starting a window
   --icons SET|DIR         kilnivore, neutral or a directory of PNG replacements
@@ -82,6 +83,7 @@ Model import and .blend export require Blender.
 struct Options {
     input: Option<PathBuf>,
     library: Option<PathBuf>,
+    template: Option<PathBuf>,
     theme: Option<PathBuf>,
     icons: Option<PathBuf>,
     print_theme: bool,
@@ -121,6 +123,7 @@ struct Options {
 fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, String> {
     let mut args = args.into_iter();
     let mut options = Options::default();
+    let mut preview_options = true;
     while let Some(arg) = args.next() {
         let flag = arg.to_string_lossy();
         let mut value = || {
@@ -128,7 +131,9 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
                 .filter(|v| !v.is_empty() && !v.to_string_lossy().starts_with("--"))
                 .ok_or_else(|| format!("{flag} needs a value"))
         };
+        preview_options &= matches!(flag.as_ref(), "--template" | "--size" | "--capture" | "--smoke");
         match flag.as_ref() {
+            "--template" if options.template.is_none() => options.template = Some(value()?.into()),
             "--theme" if options.theme.is_none() => options.theme = Some(value()?.into()),
             "--icons" if options.icons.is_none() => options.icons = Some(value()?.into()),
             "--print-theme" => options.print_theme = true,
@@ -222,6 +227,9 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
             path if !path.starts_with('-') && options.input.is_none() => options.input = Some(arg.into()),
             _ => return Err(format!("Unexpected argument {flag}")),
         }
+    }
+    if options.template.is_some() && !preview_options {
+        return Err("Use --template on its own or with --capture, --smoke or --size".into());
     }
     if options.input.is_some() && options.starter.is_some() {
         return Err("Choose a file or a starter, not both".into());
@@ -329,6 +337,19 @@ pub fn run(desktop: bool, dialogs: bool) -> AppExit {
 }
 
 fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
+    if let Some(folder) = &options.template {
+        use bevy_ferracotta::{StudioSession, StudioTemplate};
+        let template = StudioTemplate::from_directory(folder)?;
+        let mut app = window(&options, "Creature editor");
+        template.install(&mut app)?;
+        app.world_mut().resource_mut::<StudioSession>().open()?;
+        app.add_systems(Update, |mut session: ResMut<StudioSession>, mut exit: MessageWriter<AppExit>| {
+            if session.take_result().is_some() {
+                exit.write(AppExit::Success);
+            }
+        });
+        return run_window(app, options);
+    }
     if appearance::discover(&options, desktop)? {
         return Ok(AppExit::Success);
     }
@@ -347,34 +368,14 @@ fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
             }
             parts::Launch::Done => return Ok(AppExit::Success),
         };
-    let Options { size, smoke, clean, view, pose, phase, .. } = options;
-    let output = options.capture.clone();
-    let window_size = size.unwrap_or((1280, 760));
     if let Some(dir) = &options.showcase {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         if std::fs::read_dir(dir).map_err(|e| e.to_string())?.next().is_some() {
             return Err("Choose an empty showcase folder".into());
         }
     }
-    let smoke = smoke || output.is_some();
-    let mut app = App::new();
-    // Automated runs can reach the first screenshot (or exit) before async
-    // mesh pipelines are ready, especially with a cold driver cache.
-    let plugins = DefaultPlugins.set(bevy::render::RenderPlugin {
-        synchronous_pipeline_compilation: smoke || options.showcase.is_some(),
-        ..default()
-    });
-    app.add_plugins(plugins.set(WindowPlugin {
-        primary_window: Some(Window {
-            title: "Ferracotta Studio".into(),
-            resolution: window_size.into(),
-            visible: !smoke && options.showcase.is_none(),
-            focused: !smoke && options.showcase.is_none(),
-            ..default()
-        }),
-        ..default()
-    }))
-    .add_plugins(FerracottaEditorPlugin { initial_blueprint, save_path });
+    let mut app = window(&options, "Ferracotta Studio");
+    app.add_plugins(FerracottaEditorPlugin { initial_blueprint, save_path });
     appearance::install(&mut app, &options, desktop, style)?;
     app.world_mut().resource_mut::<StudioFormBank>().active_form = form;
 
@@ -386,7 +387,7 @@ fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
         if options.input.is_some() {
             state.frame_subject();
         }
-        if clean {
+        if options.clean {
             state.show_controls(false);
         }
     }
@@ -394,6 +395,40 @@ fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
         let (draft, plan) = *proposal;
         app.world_mut().resource_mut::<bevy_ferracotta::editor::ImportReview>().open(draft, Some(plan))?;
     }
+    let exit = run_window(app, options)?;
+    if exit.is_success() {
+        if let Some(report) = receipt {
+            println!("{report}");
+        }
+    }
+    Ok(exit)
+}
+
+fn window(options: &Options, title: &str) -> App {
+    let smoke = options.smoke || options.capture.is_some();
+    let mut app = App::new();
+    // Automated runs can reach the first screenshot (or exit) before async
+    // mesh pipelines are ready, especially with a cold driver cache.
+    let plugins = DefaultPlugins.set(bevy::render::RenderPlugin {
+        synchronous_pipeline_compilation: smoke || options.showcase.is_some(),
+        ..default()
+    });
+    app.add_plugins(plugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: title.into(),
+            resolution: options.size.unwrap_or((1280, 760)).into(),
+            visible: !smoke && options.showcase.is_none(),
+            focused: !smoke && options.showcase.is_none(),
+            ..default()
+        }),
+        ..default()
+    }));
+    app
+}
+
+fn run_window(mut app: App, options: Options) -> Result<AppExit, String> {
+    let Options { smoke, view, pose, phase, .. } = options;
+    let output = options.capture.clone();
     if let Some(path) = options.capture {
         if let Some(yaw) = view {
             app.world_mut().resource_mut::<StudioOrbitCamera>().yaw = yaw;
@@ -432,9 +467,6 @@ fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
             if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 8) {
                 return Err(format!("Could not save screenshot to {}", path.display()));
             }
-        }
-        if let Some(report) = receipt {
-            println!("{report}");
         }
     }
     Ok(exit)
@@ -816,5 +848,9 @@ mod tests {
         assert!(args(&["a.png", "--starter", "glider"]).is_err());
         assert!(args(&["--export", "a.json", "--capture", "a.png"]).is_err());
         assert!(args(&["--size", "huge"]).is_err());
+        assert!(args(&["--template", "game", "--capture", "preview.png"]).is_ok());
+        assert!(args(&["--template", "game", "--open", "user.png"]).is_err());
+        assert!(args(&["--icons", "kilnivore", "--template", "game"]).is_err());
+        assert!(args(&["--template", "game", "--export", "save.json"]).is_err());
     }
 }

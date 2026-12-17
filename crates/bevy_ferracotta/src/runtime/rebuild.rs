@@ -254,6 +254,8 @@ fn clearance(bp: &CreatureBlueprint, sdf: &SpineSdf) -> [Vec4; 8] {
     spheres
 }
 
+type View<'a> = (&'a Camera, &'a GlobalTransform, Has<NoIndirectDrawing>, Has<StudioCamera>);
+
 type RigInput<'a> = (
     Entity,
     &'a mut CreatureBlueprintComponent,
@@ -266,12 +268,12 @@ type RigInput<'a> = (
 pub(super) fn sync_creature_blueprints(
     mut bake: Baker,
     config: Res<CreatureRuntimeConfig>,
-    cameras: Query<(&Camera, &GlobalTransform, Has<NoIndirectDrawing>), With<Camera3d>>,
+    cameras: Query<View, With<Camera3d>>,
     mut query: Query<RigInput>,
 ) {
     bake.cache.finish_jobs(&mut bake.meshes);
-    let active = || cameras.iter().filter(|(camera, _, _)| camera.is_active);
-    let instanced = active().next().is_some() && active().all(|(_, _, direct)| direct);
+    let active = || cameras.iter().filter(|(camera, ..)| camera.is_active);
+    let instanced = active().next().is_some() && active().all(|(_, _, direct, _)| direct);
     for (owner, mut component, world, quality, mut previous, rejected) in &mut query {
         if rejected && !component.is_changed() && !component.dirty {
             continue;
@@ -279,7 +281,8 @@ pub(super) fn sync_creature_blueprints(
         let mut tier = quality.copied().unwrap_or_default();
         if tier == RenderTier::Auto {
             let distance = active()
-                .map(|(_, view, _)| view.translation().distance(world.translation()))
+                .filter(|(_, _, _, preview)| !preview)
+                .map(|(_, view, _, _)| view.translation().distance(world.translation()))
                 .reduce(f32::min)
                 .unwrap_or(1.);
             tier = RenderTier::choose(distance, previous.as_ref().map(|r| r.tier));

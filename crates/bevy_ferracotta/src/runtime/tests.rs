@@ -181,3 +181,17 @@ fn both_hands_rest_palm_down_and_present_the_thumb_on_the_outside() {
         }
     }
 }
+
+#[test]
+fn a_nearby_studio_camera_does_not_raise_the_games_detail_level() {
+    let mut app = app();
+    let actor = app.world_mut().spawn(CreatureBlueprintComponent::new(CreatureBlueprint::preset_biped())).id();
+    app.world_mut().spawn((
+        Camera3d::default(),
+        Transform::from_xyz(150., 0., 0.),
+        GlobalTransform::from_xyz(150., 0., 0.),
+    ));
+    app.world_mut().spawn((Camera3d::default(), StudioCamera));
+    app.update();
+    assert_eq!(app.world().get::<CreatureVisualRig>(actor).unwrap().tier, RenderTier::Far);
+}
