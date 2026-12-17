@@ -8,7 +8,7 @@
 
 **A free, open-source Spore-style 3D creature creator and Bevy plugin written in Rust.**
 
-Pull out a spine, snap on limbs, horns, wings, or eyes, brush on volumetric fur shells, and hit Test Drive. The IK solver figures out how to walk on whatever anatomy you just built.
+Pull out a spine, snap on built-in parts or import your own 3D models (`.blend`, `.glb`, `.obj`, `.fbx`), brush on volumetric fur shells, and hit Test Drive. The IK solver figures out how to walk on whatever anatomy you just built.
 
 Run **Ferracotta Studio** as a standalone desktop app, export rigged glTF/GLB and Blender files, or drop **`bevy_ferracotta`** into a **Bevy 0.18** game as a runtime renderer or a completely reskinned, white-label character creator.
 
@@ -21,12 +21,12 @@ Run **Ferracotta Studio** as a standalone desktop app, export rigged glTF/GLB an
 Spore's creature creator shipped in 2008, stays locked in a proprietary binary, and never did fur. Ferracotta keeps the same spine-and-parts loop and builds it as an open Rust / Bevy toolset:
 
 - **Smooth-min SDF spines & Surface Nets meshing** — Drag vertebrae to bend, thicken, or elongate a body; the torso meshes cleanly on the fly in pure Rust (`ferracotta_core`) with no external engine lock-in.
-- **74 built-in procedural parts across 11 categories** — Mouths, noses, eyes, ears, hands, legs, feet, horns, shells, tails & wings, and slime/extras, with automatic bilateral symmetry, surface-normal snapping, and per-part morphs.
+- **Import your own 3D parts (+ 74 built-in)** — Drop a `.blend`, `.glb`, `.gltf`, `.obj`, or `.fbx` onto Studio to save it as a reusable, bilaterally mirrored `.fpart` in your parts tray, or register external Bevy `.glb` scenes in code. Turn off the built-in catalog (`"builtin_parts": false`) to ship a game with 100% your own art — or start with 74 built-in procedural parts across 11 categories.
 - **Coats, patterns & volumetric shell fur** — 11 surface materials (including multi-layer fur shells, woolly, feathery, scales, slime, chitin, bark, crystal, and terracotta), 8 coat patterns, wetness/trim/growth/comb brushes, and per-part finishes.
 - **Procedural IK & GPU-skinned animation** — Drag on two legs, four legs, or a coiled tail and the solver rigs the joints and walks over ramps and uneven ground with terrain-aware foot placement.
 - **5 linked life-stage forms & the Sculptiary** — Auto-generate and hand-edit *baby, adult female, adult male, pregnant,* and *elder* variants from one blueprint, then cross-breed any two creatures in the Sculptiary (your sculpt + bestiary gallery).
 - **Editable PNG creature cards** — Save a whole 5-form family (including imported meshes) inside an ordinary PNG portrait. Drop the PNG back into Studio or a Bevy game and it opens live.
-- **Blender & rigged glTF/GLB exchange** — Export skinned GLBs with Walk and Greet clips without Blender, or drop `.blend`, `.glb`, `.gltf`, `.obj`, and `.fbx` models onto Studio to slice them into reusable parts or editable creatures.
+- **Blender & rigged glTF/GLB exchange** — Slice whole imported models into editable body parts in **Identify parts**, export `.blend` files, or export rigged `.glb` meshes with Walk and Greet clips without installing Blender.
 - **Embeddable, brand-free Bevy 0.18 character creator** — Keep the default smoked-brick kiln look, flip to neutral in one line, or lock players into your game's own palette, icons, starter creature, and approved parts.
 
 ## Try Studio right now
@@ -127,9 +127,14 @@ That spawns Kilnivore. Swap `default()` for `CreatureBlueprintComponent::from_fi
 
 There's also a minimal [host scene example](crates/bevy_ferracotta/examples/host.rs) with camera, lights, and animation driver.
 
-## Round-trip with Blender (or export GLBs without it)
+## Import your own parts & models (Blender, glTF, OBJ, FBX)
 
-Drop a `.blend`, `.glb`, `.gltf`, `.obj`, or `.fbx` file onto Studio. Pick **One part** to turn it into a reusable accessory in your parts tray, or **Whole creature** to paint and clean up the suggested body cuts in **Identify parts**. If an ear grabs a chunk of forehead, paint those triangles back onto the head before confirming.
+Drag a `.blend`, `.glb`, `.gltf`, `.obj`, or `.fbx` onto Studio.
+
+- **One part** saves the mesh as a self-contained `.fpart` in your parts tray with your chosen category, label, and mirroring. Drop that `.fpart` into a host game's `Parts/` folder to give players your own custom art — players never need Blender at runtime.
+- **Whole creature** opens **Identify parts** so you can inspect and repaint the suggested body cuts. If an ear grabs a chunk of forehead, paint those triangles back onto the head before confirming.
+
+Games using `bevy_ferracotta` can also register rigid `.glb` scenes straight from their own `assets/` folder through `CreaturePartRegistry` without converting them first.
 
 ![Reviewing the right ear of an imported Blender model](import.png)
 
