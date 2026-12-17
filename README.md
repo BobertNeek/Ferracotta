@@ -1,6 +1,7 @@
 # Ferracotta
 
 [![CI](https://github.com/BobertNeek/Ferracotta/actions/workflows/ci.yml/badge.svg)](https://github.com/BobertNeek/Ferracotta/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/ferracotta)](https://crates.io/crates/ferracotta)
 [![Release](https://img.shields.io/github/v/release/BobertNeek/Ferracotta)](https://github.com/BobertNeek/Ferracotta/releases/latest)
 [![Bevy 0.18](https://img.shields.io/badge/Bevy-0.18-232326?logo=rust)](crates/bevy_ferracotta/README.md)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-c85a32)](LICENSE-MIT)
@@ -42,10 +43,10 @@ No Rust, Bevy, or Blender needed for the desktop downloads. Each package include
 
 Platform notes and checksums live in [Install Studio](docs/studio.md#install-studio).
 
-Already have Rust and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md)? Install both Studio and the CLI straight from GitHub with Cargo:
+Already have Rust and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md)? Install both Studio and the CLI straight from crates.io with Cargo:
 
 ```sh
-cargo install --locked --git https://github.com/BobertNeek/Ferracotta --tag v0.1.0 ferracotta
+cargo install --locked ferracotta
 ferracotta-studio
 ```
 
@@ -60,7 +61,7 @@ Want to see it running inside a real game before touching your own codebase? [Do
 To add the in-game creator to an existing Bevy 0.18 project:
 
 ```sh
-cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --tag v0.1.0 --features editor
+cargo add bevy_ferracotta --features editor
 ```
 
 Install your template once after `DefaultPlugins`, then open a session whenever your game enters character creation:
@@ -97,7 +98,7 @@ In code, `StudioTemplate::default()` keeps the smoked-brick kiln theme, `StudioT
 If players don't sculpt inside your game — you just want to load cards, render furred/skinned creatures, and drive procedural IK animations — skip the `editor` feature:
 
 ```sh
-cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --tag v0.1.0
+cargo add bevy_ferracotta
 ```
 
 Add `FerracottaRuntimePlugin` after `DefaultPlugins`. Your game brings the 3D camera, lights, movement, and physics:

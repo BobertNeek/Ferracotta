@@ -21,7 +21,7 @@ The [complete game example](../crates/bevy_ferracotta/examples/game.rs) includes
 For Bevy 0.18, run this in your game's directory.
 
 ```sh
-cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --tag v0.1.0 --features editor
+cargo add bevy_ferracotta --features editor
 ```
 
 Copy [tidepool](../templates/tidepool) to `assets/character_creator` or use your own folder.
