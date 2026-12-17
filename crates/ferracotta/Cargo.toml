@@ -1,0 +1,27 @@
+[package]
+name = "ferracotta"
+default-run = "ferracotta"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+description = "3D creature creator and CLI for sculpting, painting, animating and exporting game characters to Blender and glTF"
+keywords = ["creature-creator", "character-editor", "bevy", "blender", "gltf"]
+categories = ["game-development", "graphics", "command-line-utilities"]
+
+[dependencies]
+bevy = { version = "0.18", default-features = false }
+bevy_ferracotta = { version = "0.1.0", path = "../bevy_ferracotta", features = ["editor"] }
+ferracotta_core = { version = "0.1.0", path = "../ferracotta_core" }
+rfd = "0.15.4"
+serde_json = "1"
+
+[[bin]]
+name = "ferracotta"
+path = "src/main.rs"
+
+[[bin]]
+name = "ferracotta-studio"
+path = "src/gui.rs"
+test = false

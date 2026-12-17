@@ -1,0 +1,60 @@
+name: Desktop packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, ubuntu-22.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+    name: Package on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux window and graphics dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxi-dev libxrandr-dev libvulkan1 mesa-vulkan-drivers xvfb xauth
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc -vV
+      - name: Build both launchers
+        run: cargo build --release --locked -p ferracotta --bins
+      - name: Smoke test a window on Linux with software Vulkan
+        if: runner.os == 'Linux'
+        env:
+          WGPU_BACKEND: vulkan
+          WINIT_UNIX_BACKEND: x11
+        run: timeout 150s xvfb-run -a ./target/release/ferracotta-studio --smoke --size 720x480
+      - name: Validate and pack
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = Windows ]; then
+            python scripts/package.py
+          else
+            python3 scripts/package.py
+          fi
+      - name: Upload the native archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.runner }}
+          path: target/packages/Ferracotta-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

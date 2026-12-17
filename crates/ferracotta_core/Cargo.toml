@@ -1,0 +1,20 @@
+[package]
+name = "ferracotta_core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+description = "Procedural creature meshes, inverse kinematics, editable blueprints and rigged glTF export in pure Rust"
+keywords = ["creature", "procedural", "meshing", "gltf", "inverse-kinematics"]
+categories = ["game-development", "graphics"]
+
+[features]
+default = []
+metrics = []
+
+[dependencies]
+blake3 = "1.8"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+thiserror = "2"

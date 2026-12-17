@@ -1,0 +1,51 @@
+# Working on Ferracotta
+
+A useful bug report starts with a specific edit. Tell us which starter you used, what you changed, and what went wrong. Include the operating system, GPU for rendering issues, and the output of `ferracotta --version`. Only attach models or original creature cards you have permission to share. Cards can contain the actual imported meshes.
+
+## Run from source
+
+Install stable Rust and the [platform packages for Bevy](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md). The first build compiles Bevy. The repository includes the art, fonts, shaders and example card.
+
+```sh
+cargo run --locked --release --bin ferracotta
+cargo run --locked --release -p bevy_ferracotta --features window --example host -- kilnivore.png
+```
+
+For a local install, run `cargo install --locked --path crates/ferracotta`. Pass `--library PATH` when testing imports so you can keep test meshes out of your personal collection.
+
+| Directory | What belongs there |
+| --- | --- |
+| [ferracotta](crates/ferracotta) | CLI, desktop launchers and scripted capture |
+| [bevy_ferracotta](crates/bevy_ferracotta) | Bevy components, rendering, optional Studio UI and Blender bridge |
+| [ferracotta_core](crates/ferracotta_core) | File model, meshing, poses and GLB export, independent of Bevy |
+
+## Before a pull request
+
+Run the relevant checks. Include a small regression test for changes to cards, mesh imports or undo. For UI changes, show a screenshot and try both the kiln and neutral presets.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --locked --workspace --all-features
+cargo check --locked -p bevy_ferracotta --no-default-features
+```
+
+The Blender tests are opt-in. With Blender installed, set `BLENDER_BIN` if it is outside the usual locations. Use disposable test inputs.
+
+```sh
+cargo test --locked -p bevy_ferracotta --features editor --lib -- --ignored --test-threads=1
+```
+
+Graphics checks use a hidden desktop window. They require a display and graphics adapter. Pick a new directory for each capture.
+
+```sh
+cargo run --locked --release --bin ferracotta -- --smoke
+cargo run --locked --release --bin ferracotta -- --capture-showcase captures
+cargo run --locked --release -p bevy_ferracotta --features window --example herd
+```
+
+The herd example measures 1, 10, 25 and 50 distinct moving and paused creatures. Set `FERRACOTTA_FRAMES`, `FERRACOTTA_COUNT` or `FERRACOTTA_TIER` (`studio`, `near`, `mid`, `far`) to control the workload. `FERRACOTTA_LAYERS=entities` enables the ordinary shell path for comparison. Timing is hardware and build dependent. Mesh allocator bytes cover Bevy's mesh buffers only. Missing GPU diagnostics are reported as unavailable. Entity counts do not measure GPU draw calls.
+
+## Releases
+
+Build with `cargo build --locked --release -p ferracotta --bins` and run `python scripts/package.py` with Python 3.10 or later. The script tests both launchers and writes a native archive to the Cargo target directory under `packages`. The Desktop packages workflow builds the same archives on hosted runners. It has read-only access and cannot publish a release.

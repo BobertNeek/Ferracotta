@@ -1,0 +1,35 @@
+Ferracotta Studio
+
+{launch}
+
+Kilnivore is yours to edit. Try dragging a horn, then scroll over it
+to change its size. Right-drag to turn the view. Press F to reframe.
+Hover over any icon for its name, or click ? for help in the current mode.
+
+1   Build. Drag a part onto the body. B shows the spine.
+2   Paint. Pick a color, then a brush.
+3   Test Drive. Click to move. Shift runs. Space jumps.
+G   Choose a starter or open a saved creature in the Sculptiary.
+
+Saving your work
+
+Ctrl + S           Save all five forms in a JSON file.
+Ctrl + Shift + S   Save an editable PNG creature card.
+Ctrl + O           Open either of those files.
+Ctrl + Shift + E   Export the current form as a rigged GLB.
+Ctrl + Z           Undo your last change.
+
+On a Mac you can use Command in place of Ctrl.
+Keep the original card. A photo or a resized copy loses the creature data.
+
+Try the supplied files
+
+Drop kilnivore.png into Studio, then drop cinders.fedit onto the creature.
+You'll see Kilnivore with a blue glaze. Undo brings the clay color back.
+
+For 3D model imports and .blend exports, install Blender. Everything else
+above works offline without it. Your library is in the Ferracotta folder
+under your home folder. Back up Parts and Sculptiary along with your work.
+
+Full guide      https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md
+Report a bug    https://github.com/BobertNeek/Ferracotta/issues
