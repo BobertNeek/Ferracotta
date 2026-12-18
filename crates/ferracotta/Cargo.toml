@@ -17,6 +17,12 @@ ferracotta_core = { version = "0.1.0", path = "../ferracotta_core" }
 rfd = "0.15.4"
 serde_json = "1"
 
+[target.'cfg(windows)'.dependencies]
+winit = { version = "0.30", default-features = false }
+
+[build-dependencies]
+find-msvc-tools = "0.1.9"
+
 [[bin]]
 name = "ferracotta"
 path = "src/main.rs"

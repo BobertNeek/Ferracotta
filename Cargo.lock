@@ -2459,8 +2459,10 @@ dependencies = [
  "bevy",
  "bevy_ferracotta",
  "ferracotta_core",
+ "find-msvc-tools",
  "rfd",
  "serde_json",
+ "winit",
 ]
 
 [[package]]

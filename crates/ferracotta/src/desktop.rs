@@ -387,6 +387,11 @@ fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
     let mut app = window(&options, "Ferracotta Studio");
     app.add_plugins(FerracottaEditorPlugin { initial_blueprint, save_path });
     appearance::install(&mut app, &options, desktop, style)?;
+    // Keep the standalone window icon out of embedded/white-label sessions.
+    #[cfg(windows)]
+    if style.icons == bevy_ferracotta::IconSet::Kilnivore && options.icons.is_none() {
+        app.add_systems(Startup, studio_window_icon);
+    }
     app.world_mut().resource_mut::<StudioFormBank>().active_form = form;
 
     {
@@ -412,6 +417,29 @@ fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
         }
     }
     Ok(exit)
+}
+
+#[cfg(windows)]
+fn studio_window_icon(
+    _main_thread: bevy::ecs::system::NonSendMarker,
+    window: Query<Entity, With<bevy::window::PrimaryWindow>>,
+) {
+    use winit::{
+        dpi::PhysicalSize,
+        platform::windows::{IconExtWindows, WindowExtWindows},
+        window::Icon,
+    };
+    let Ok(entity) = window.single() else { return };
+    bevy::winit::WINIT_WINDOWS.with_borrow(|windows| {
+        let Some(window) = windows.get_window(entity) else { return };
+        let icon = |px: f64| {
+            let size = (px * window.scale_factor()).round() as u32;
+            let dims = Some(PhysicalSize::new(size, size));
+            Icon::from_resource(2, dims).or_else(|_| Icon::from_resource(1, dims)).ok()
+        };
+        window.set_window_icon(icon(16.));
+        window.set_taskbar_icon(icon(32.));
+    });
 }
 
 fn window(options: &Options, title: &str) -> App {

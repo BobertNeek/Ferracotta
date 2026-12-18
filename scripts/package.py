@@ -67,7 +67,7 @@ def mac_app(folder, studio, version, tmp):
     iconset.mkdir()
     for size in (16, 32, 128, 256, 512):
         for factor, suffix in [(1, ""), (2, "@2x")]:
-            subprocess.run(["sips", "-z", str(size * factor), str(size * factor), ROOT / "kilnivore.png", "--out",
+            subprocess.run(["sips", "-z", str(size * factor), str(size * factor), ROOT / "art/studio.png", "--out",
                             iconset / f"icon_{size}x{size}{suffix}.png"], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["iconutil", "-c", "icns", iconset, "-o", resources / "Kilnivore.icns"], check=True)
     info = {
@@ -133,7 +133,9 @@ def main():
         folder = tmp / "Ferracotta"
         licenses = folder / "Licenses"
         licenses.mkdir(parents=True)
-        cli = folder / ("ferracotta" + EXE)
+        tools = folder / "Tools" if OS == "Windows" else folder
+        tools.mkdir(exist_ok=True)
+        cli = tools / ("ferracotta" + EXE)
         shutil.copy2(TARGET / "release" / cli.name, cli)
         studio = TARGET / "release" / ("ferracotta-studio" + EXE)
         version = output(cli, "--version").strip()
@@ -142,19 +144,29 @@ def main():
         else:
             entry = folder / ("Ferracotta Studio.exe" if OS == "Windows" else "ferracotta-studio")
             shutil.copy2(studio, entry)
-        for name in ("kilnivore.png", "cinders.fedit", "CLI.md"):
+        shutil.copyfile(ROOT / "CLI.md", tools / "CLI.md")
+        if OS == "Linux":
+            shutil.copyfile(ROOT / "art/studio.png", folder / "ferracotta.png")
+        for name in ("kilnivore.png", "cinders.fedit"):
             shutil.copyfile(ROOT / name, folder / name)
         shutil.copytree(ROOT / "templates" / "tidepool", folder / "tidepool")
         shutil.copytree(ROOT / "examples" / "hearthlings", folder / "hearthlings")
         for name in ("LICENSE-MIT", "LICENSE-APACHE"):
-            shutil.copyfile(ROOT / name, licenses / name)
+            target = name + ".txt" if OS == "Windows" else name
+            shutil.copyfile(ROOT / name, licenses / target)
         shutil.copyfile(ROOT / "crates/bevy_ferracotta/src/editor/fonts/FiraSans-License.txt",
                         licenses / "FiraSans-License.txt")
         notices(licenses)
         guide = (ROOT / "docs/start.txt").read_text(encoding="utf-8")
-        launch = {"Windows": "Double-click Ferracotta Studio.exe.",
+        launch = {"Windows": ("Double-click Ferracotta Studio.exe to open the creature editor.\n"
+                              "For scripts, open PowerShell here and run .\\Tools\\ferracotta.exe --help.\n"
+                              "The command reference is in Tools\\CLI.md."),
                   "macOS": "Drag Ferracotta Studio.app to Applications and open it.",
                   "Linux": "Open a terminal in this folder and run ./ferracotta-studio."}[OS]
+        if OS == "Windows":
+            guide = guide.replace("./ferracotta ", ".\\Tools\\ferracotta.exe ")
+            if list(folder.glob("*.exe")) != [entry] or any(p.suffix != ".txt" for p in licenses.iterdir()):
+                raise RuntimeError("Expected one Windows launcher and plain text licenses")
         (folder / "Start here.txt").write_text(guide.replace("{launch}", launch), encoding="utf-8")
         check(folder, cli, tmp)
         # Both executables parse files and use the same editor. Check the GUI

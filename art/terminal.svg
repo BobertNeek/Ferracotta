@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#ffc379"/><stop offset=".35" stop-color="#f9662a"/><stop offset="1" stop-color="#b22c25"/>
+    </linearGradient>
+    <linearGradient id="plate" x2=".1" y2="1">
+      <stop stop-color="#492634"/><stop offset="1" stop-color="#150f22"/>
+    </linearGradient>
+    <linearGradient id="prompt" x2="0" y2="1">
+      <stop stop-color="#fff8ce"/><stop offset="1" stop-color="#ffb64a"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M58 77 Q63 45 39 23 Q87 23 94 76 M198 77 Q193 45 217 23 Q169 23 162 76" fill="#553443" stroke="#311528" stroke-width="10"/>
+    <path d="M51 28 Q70 31 80 46 M205 28 Q186 31 176 46" fill="none" stroke="#ec9169" stroke-width="5"/>
+    <rect x="11" y="53" width="234" height="172" rx="34" fill="url(#rim)" stroke="#331625" stroke-width="9"/>
+    <rect x="25" y="70" width="206" height="137" rx="23" fill="url(#plate)" stroke="#79252a" stroke-width="4"/>
+    <path d="M36 84 Q41 76 54 76 H203 Q215 76 220 84" fill="none" stroke="#996064" stroke-width="3"/>
+    <path d="M62 105 L106 138 L62 171" fill="none" stroke="url(#prompt)" stroke-width="21"/>
+    <path d="M133 172 H189" stroke="#ff8738" stroke-width="19"/>
+  </g>
+</svg>

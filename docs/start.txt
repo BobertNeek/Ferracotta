@@ -7,7 +7,11 @@ Drag a horn or ear, scroll over it to resize, right-drag to orbit, and
 press F to reframe. Hover any icon for its name, or press F1 / click ?
 for the controls in your current mode.
 
-1   Build. Drag parts onto the body. Press B to bend the spine.
+1   Build. Hover the highlighted category above the parts to choose another.
+    Drag a part onto the body. A ring with a check marks a hand or foot swap.
+    Drag the gold joint to move an elbow or knee. Drag the mint cross to
+    move the hand or foot. Scroll over either to resize it. Drag a shoulder
+    or hip to move the whole limb. Press B to edit the spine.
 2   Paint. Pick a surface (fur, scales, terracotta...), color, and brush.
 3   Test Drive. Click or use WASD to walk. Shift runs. Space jumps.
 G   Open the Sculptiary to switch starters, load cards, or breed creatures.
