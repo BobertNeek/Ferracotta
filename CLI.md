@@ -15,7 +15,7 @@ ferracotta --starter kilnivore --inspect
 ferracotta --open kilnivore.png --form baby --inspect
 ```
 
-The seven starter IDs on `main` are `kilnivore`, `biped` (fox), `quadruped`, `serpent`, `glider`, `blank` and `ripple`. Version 0.1.0 has the first six and the earlier biped. To inspect an imported example from this checkout, run `ferracotta --open examples/hearthlings/Forest.png --inspect`. In a desktop bundle, use `hearthlings/Forest.png`.
+The seven starter IDs on `main` are `kilnivore`, `biped` (fox), `quadruped`, `serpent`, `glider`, `blank` and `ripple`. Version 0.1.0 has the first six and the earlier biped. To inspect an imported example from this checkout, run `ferracotta --open examples/creatures/Forest.png --inspect`. In a desktop bundle, use `creatures/Forest.png`.
 
 For a machine-readable run, check the exit status first, then parse standard output as one JSON document. A failed command exits nonzero and writes an error to standard error. Graphics and build diagnostics may also appear there. Use the console binary on Windows so the shell waits for that exit status.
 

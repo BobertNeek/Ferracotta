@@ -1,4 +1,4 @@
-Hearthlings for Ferracotta
+Ferracotta sample creatures
 
 To try one, drop a PNG from Library/Sculptiary into Studio. Keep the
 original PNG when you share it. A resized image loses the editable model.
@@ -23,6 +23,5 @@ With Rust and the Bevy build dependencies installed, run
 
 https://github.com/BobertNeek/Ferracotta#try-a-creature
 
-The cards and parts are adapted from Qualia's Hearthlings and are
-available under MIT or Apache-2.0, at your option. Both licenses are
-included. The original Blender projects stay with Qualia.
+The cards and parts are available under MIT or Apache-2.0, at your
+option. Both licenses are included.

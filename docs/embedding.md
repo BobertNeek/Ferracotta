@@ -142,7 +142,7 @@ Open the model in Studio, choose **One part**, assign its category, type, name a
 ferracotta --open templates/tidepool/sail.obj --as part --category wings --type Fin --label Sail --pair --export sail.fpart
 ```
 
-The example already includes that fin. You can also copy any [Hearthling part](../examples/hearthlings/Parts/) into the template's `Parts/` folder and restart to see it in the tray. To make another recipe, edit a creature, run `ferracotta my-card.png --inspect` to find an attachment ID, then run `ferracotta my-card.png --part-id 3 --export plume.fpart`. The saved recipe carries the mesh or procedural settings. Players don't need Blender.
+The example already includes that fin. You can also copy any [sample part](../examples/creatures/Parts/) into the template's `Parts/` folder and restart to see it in the tray. To make another recipe, edit a creature, run `ferracotta my-card.png --inspect` to find an attachment ID, then run `ferracotta my-card.png --part-id 3 --export plume.fpart`. The saved recipe carries the mesh or procedural settings. Players don't need Blender.
 
 ## Reskin the menu
 

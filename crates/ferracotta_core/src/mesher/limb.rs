@@ -50,7 +50,7 @@ pub(super) fn shaft(
         (56, 28)
     } else if slip {
         (56, 36)
-    } else if matches!(id, "leg-stubclaw" | "tail-scroll" | "leg-sock" | "arm-mitten") {
+    } else if matches!(id, "leg-stubclaw" | "tail-scroll" | "leg-sock" | "arm-mitten" | "arm-relaxed") {
         (24, 12)
     } else {
         (SIDES, STEPS)
@@ -105,7 +105,7 @@ pub(super) fn shaft(
         let w = if j + 1 == count && chain.end_effector == EndEffectorKind::Hand { 0. } else { w * w * (3. - 2. * w) };
         let fade = ((u - 0.28) / 0.72).clamp(0., 1.);
         let tint = match id {
-            "leg-sock" | "arm-mitten" => super::companions::smoothstep(0.44, 0.73, u),
+            "leg-sock" | "arm-mitten" | "arm-relaxed" => super::companions::smoothstep(0.44, 0.73, u),
             "leg-tide" => 0.74 * u * u,
             "tail-brush" => 0.22 * (PI * u).sin(),
             "tail-tide" => 0.15 * u,

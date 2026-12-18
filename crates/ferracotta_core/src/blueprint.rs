@@ -1002,7 +1002,11 @@ impl CreatureBlueprint {
                             }
                             PartRole::ArmorOrOrnament => 0.42,
                             PartRole::Tail => 0.68,
-                            PartRole::Mouth if matches!(att.part_id.as_str(), "mouth-kit" | "mouth-skipper") => 0.90,
+                            PartRole::Mouth
+                                if matches!(att.part_id.as_str(), "mouth-kit" | "mouth-whisker" | "mouth-skipper") =>
+                            {
+                                0.90
+                            }
                             PartRole::Mouth => 0.78,
                             _ => 0.72,
                         };

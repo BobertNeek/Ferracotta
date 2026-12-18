@@ -22,7 +22,7 @@ Open the **Sculptiary** with **G**. Kilnivore's firebox, Ripple's fan fins and t
 | --- | --- |
 | ![A spotted blue dragon with webbed feet and orange fins](docs/tidepool.png) | ![A red fox with a cream bib and dark paws](docs/neutral-studio.png) |
 
-The **main branch** has 88 built-in parts and seven starters. Ripple and the new fox arrived after 0.1.0. The [Hearthlings](examples/hearthlings/) add [four editable cards and 29 parts](https://bobertneek.github.io/Ferracotta/Hearthlings.zip) from two Blender characters. Open Ochre to see the imported sculpt, then Pip to see the same ears and muzzle on a walking body.
+The **main branch** has 90 built-in parts and seven starters. [Download four editable cards and 29 parts](https://bobertneek.github.io/Ferracotta/Ferracotta-Examples.zip) or [browse the examples](examples/creatures/). Open Pip to try the whisker smile and relaxed paws, then give the same parts to another creature.
 
 With [Rust](https://rustup.rs/) and [Bevy’s build dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md) installed, you can try the latest editor directly from GitHub.
 
@@ -31,7 +31,7 @@ cargo install --locked --git https://github.com/BobertNeek/Ferracotta ferracotta
 ferracotta --starter ripple
 ```
 
-To browse all four Hearthlings, unzip the collection and run `ferracotta --library Library --open Library/Sculptiary/Pip.png` from the **Hearthlings** folder. Press **G** to pick another creature.
+To try the collection, unzip it and run `ferracotta --library Library --open Library/Sculptiary/Pip.png` from the **Creatures** folder. Press **G** to pick another creature.
 
 ## Download Studio 0.1.0
 

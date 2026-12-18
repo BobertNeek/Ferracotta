@@ -6,7 +6,7 @@ type V = [f32; 3];
 const FRONT: V = [0., 0., -1.];
 const SIDE: V = [1., 0., 0.];
 
-pub(crate) fn companion_parts() -> [PartDescriptor; 14] {
+pub(crate) fn companion_parts() -> [PartDescriptor; 16] {
     use PartRole::*;
     use SymmetryMode::*;
     let piece = |id: &str, label: &str, group: &str, role, symmetry, depth, chain| PartDescriptor {
@@ -31,6 +31,7 @@ pub(crate) fn companion_parts() -> [PartDescriptor; 14] {
         piece("ear-brush", "Brush ear", "Ears", HearingOrgan, BilateralX, 0.045, None),
         piece("ear-fan", "Sunset frill", "Ears", HearingOrgan, BilateralX, 0.044, None),
         piece("mouth-kit", "Kit smile", "Mouths", Mouth, Centerline, 0.056, None),
+        piece("mouth-whisker", "Whisker smile", "Mouths", Mouth, Centerline, 0.056, None),
         piece("mouth-skipper", "Skipper smile", "Mouths", Mouth, Centerline, 0.056, None),
         piece("tuft-forelock", "Windswept forelock", "Slime & Extra", ArmorOrOrnament, Centerline, 0.046, None),
         piece("tuft-bib", "Chest ruff", "Slime & Extra", ArmorOrOrnament, Centerline, 0.032, None),
@@ -44,6 +45,15 @@ pub(crate) fn companion_parts() -> [PartDescriptor; 14] {
             BilateralX,
             0.026,
             chain(vec![s(0.157, 0.070, 0.057), s(0.133, 0.059, 0.046)], [0.81, -0.16, 0.94], EndEffectorKind::Hand),
+        ),
+        piece(
+            "arm-relaxed",
+            "Relaxed paws",
+            "Hands",
+            ManipulatorLimb,
+            BilateralX,
+            0.026,
+            chain(vec![s(0.161, 0.071, 0.059), s(0.144, 0.06, 0.048)], [0.81, -0.16, 0.94], EndEffectorKind::Hand),
         ),
         piece(
             "leg-sock",

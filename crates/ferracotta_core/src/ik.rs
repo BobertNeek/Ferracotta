@@ -443,6 +443,14 @@ pub fn solve_creature_pose(
                         AnimationActivity::Afraid => {
                             add(root, [side_sign * total_len * 0.16, total_len * 0.12, -total_len * 0.55])
                         }
+                        _ if att.part_id == "arm-relaxed" => add(
+                            root,
+                            [
+                                side_sign * total_len * (0.229 + 0.052 * (2. * t).sin()),
+                                -total_len * 0.54,
+                                -total_len * 0.51,
+                            ],
+                        ),
                         _ if att.part_id == "arm-mitten" => add(
                             root,
                             [

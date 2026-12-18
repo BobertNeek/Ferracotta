@@ -71,7 +71,7 @@ The converter reads evaluated geometry, vertex colors, simple material colors an
 
 On `main` after 0.1.0, Studio narrows simple hair ribbons using the opacity in their texture. The result is solid geometry. Complex shading networks, strand hair and Blender's lighting still need a new finish in Studio. A fitted body keeps its face in proportion when you generate a baby. You can then resize eyes or ears by hand.
 
-Compare [Ochre and Forest](../examples/hearthlings/) with Pip and Bramble. The first pair keeps the original mesh and the pose at import. The second pair uses parts from those sculpts on procedural bodies with working knees and animated hands.
+Compare [Ochre and Forest](../examples/creatures/) with Pip and Bramble. The first pair keeps the imported shapes and poses. The second pair uses parts from those sculpts on procedural bodies with working knees and animated hands.
 
 ### Keep and exchange meshes
 

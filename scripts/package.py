@@ -123,13 +123,17 @@ def check(folder, exe, tmp):
     demo = cli("tidepool/starter.png", "--attach", "tidepool/Parts/sail.fpart", "--dry-run")
     if demo["name"] != "Ripple" or not any(a["vertices"] for a in demo["attachments"]):
         raise RuntimeError("The game template must load its custom fin")
+    catalog = {row["id"] for row in cli("--list-parts")["parts"] if row["source"] == "catalog"}
     for name in ("Ochre", "Forest", "Pip", "Bramble"):
-        creature = cli(f"hearthlings/{name}.png", "--inspect")
+        creature = cli(f"creatures/{name}.png", "--inspect")
         if creature["name"] != name or not creature["attachments"]:
             raise RuntimeError(f"Could not read the {name} example")
-    parts = sorted((folder / "hearthlings" / "Parts").glob("*.fpart"))
+        for attachment in creature["attachments"]:
+            if not attachment["vertices"] and not attachment["region"] and attachment["part"] not in catalog:
+                raise RuntimeError(f"{name} requires an unknown part: {attachment['part']}")
+    parts = sorted((folder / "creatures" / "Parts").glob("*.fpart"))
     if len(parts) != 29:
-        raise RuntimeError("Expected all 29 Hearthling parts")
+        raise RuntimeError("Expected all 29 sample parts")
     for part in parts:
         trial = cli("--starter", "blank", "--attach", part, "--dry-run")
         attachment, = trial["attachments"]
@@ -170,7 +174,7 @@ def main():
         for name in ("kilnivore.png", "cinders.fedit"):
             shutil.copyfile(ROOT / name, folder / name)
         shutil.copytree(ROOT / "templates" / "tidepool", folder / "tidepool")
-        shutil.copytree(ROOT / "examples" / "hearthlings", folder / "hearthlings")
+        shutil.copytree(ROOT / "examples" / "creatures", folder / "creatures")
         for name in ("LICENSE-MIT", "LICENSE-APACHE"):
             target = name + ".txt" if OS == "Windows" else name
             shutil.copyfile(ROOT / name, licenses / target)

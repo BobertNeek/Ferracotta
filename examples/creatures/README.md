@@ -1,10 +1,10 @@
-# Hearthlings
+# Sample creatures
 
-Two Blender characters, each with a pair of editable cards. **Ochre** and **Forest** keep the shapes and poses of the original sculpts. **Pip** and **Bramble** borrow pieces of those sculpts for new bodies with articulated arms and legs.
+**Pip** and **Bramble** have articulated arms and legs. Open **Ochre** or **Forest** to see the imported sculpts that supplied some of their parts.
 
-[Download all four cards and 29 parts](https://bobertneek.github.io/Ferracotta/Hearthlings.zip) or use the individual card links below. Use Ferracotta from the [main branch](https://github.com/BobertNeek/Ferracotta#try-a-creature) for these examples. The 0.1.0 release predates the eyes, paws and other parts used on the walking bodies.
+[Download all four cards and 29 parts](https://bobertneek.github.io/Ferracotta/Ferracotta-Examples.zip) or use the individual card links below. Use Ferracotta from the [main branch](https://github.com/BobertNeek/Ferracotta#try-a-creature) for these examples. The 0.1.0 release predates the eyes, paws and other parts used on the walking bodies.
 
-To open the collection without mixing it into your own library, unzip the download and run this from the **Hearthlings** folder. Press **G** to switch between the four cards. You can also drop any PNG from `Library/Sculptiary` onto Studio.
+To open the collection without mixing it into your own library, unzip the download and run this from the **Creatures** folder. Press **G** to switch between the four cards. You can also drop any PNG from `Library/Sculptiary` onto Studio.
 
 ```sh
 ferracotta --library Library --open Library/Sculptiary/Pip.png
@@ -13,7 +13,7 @@ ferracotta --library Library --open Library/Sculptiary/Pip.png
 | Whole model | Rebuilt for Test Drive |
 | --- | --- |
 | [![Ochre with a raised hand](https://raw.githubusercontent.com/BobertNeek/Ferracotta/main/docs/ochre.png)](Ochre.png) | [![Pip with a golden tuft and a lifted tail](https://raw.githubusercontent.com/BobertNeek/Ferracotta/main/docs/pip.png)](Pip.png) |
-| [Ochre.png](Ochre.png) has 11 separate pieces. Try adjusting a brow or the fingers on the raised hand. | [Pip.png](Pip.png) uses Ochre’s ears, tuft, muzzle, nose and tail. Try waving in Test Drive. |
+| [Ochre.png](Ochre.png) has 11 separate pieces. Try adjusting a brow or the fingers on the raised hand. | [Pip.png](Pip.png) combines Ochre’s ears, crest and tail with the Whisker smile and Relaxed paws. Try a wave in Test Drive. |
 | [![Forest with a mane and a broad tail](https://raw.githubusercontent.com/BobertNeek/Ferracotta/main/docs/forest.png)](Forest.png) | [![Bramble with a rust-colored mask and a ringed tail](https://raw.githubusercontent.com/BobertNeek/Ferracotta/main/docs/bramble.png)](Bramble.png) |
 | [Forest.png](Forest.png) has five separate pieces and 13 regions cut from a shared skin. Resize a paw to see how the wrist stays joined. | [Bramble.png](Bramble.png) uses Forest’s ears, crown, neck ruff and plume. The coat and tail markings are new. |
 
@@ -23,7 +23,7 @@ ferracotta --library Library --open Library/Sculptiary/Pip.png
 2. Drag a file from [Parts](Parts/) onto the window, then place it on the creature. A left or right piece can supply a mirrored pair.
 3. Press **Ctrl + P** to keep a reshaped part, or **Ctrl + Shift + S** to save a new card. Use **Command** on macOS.
 
-From the source checkout’s `examples/hearthlings` folder, you can inspect a card or place an ear on a bare spine.
+From the source checkout’s `examples/creatures` folder, you can inspect a card or place an ear on a bare spine.
 
 ```sh
 ferracotta --open Forest.png --inspect
@@ -36,4 +36,4 @@ Studio used the visible meshes and fitted a spine. We reviewed the face groups, 
 
 A sculpted foot keeps its shape and pose. A procedural leg supplies joints and a walking cycle. Open either pair to compare the two approaches. You can edit the cards and use their parts in a game without installing Blender.
 
-The Ferracotta cards and part files in this collection are adapted from Qualia’s Hearthlings and offered under [MIT](https://github.com/BobertNeek/Ferracotta/blob/main/LICENSE-MIT) or [Apache-2.0](https://github.com/BobertNeek/Ferracotta/blob/main/LICENSE-APACHE), at your option. The original Blender projects remain with Qualia.
+The cards and parts are available under [MIT](https://github.com/BobertNeek/Ferracotta/blob/main/LICENSE-MIT) or [Apache-2.0](https://github.com/BobertNeek/Ferracotta/blob/main/LICENSE-APACHE), at your option.

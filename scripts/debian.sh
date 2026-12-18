@@ -26,7 +26,7 @@ mkdir -p stage/DEBIAN stage/usr/{bin,share/applications,share/pixmaps} "$doc" de
 for name in ferracotta ferracotta-studio; do
   install -m755 "Ferracotta/$name" stage/usr/bin/
 done
-cp -R Ferracotta/{CLI.md,Licenses,cinders.fedit,kilnivore.png,tidepool,hearthlings} "$doc/"
+cp -R Ferracotta/{CLI.md,Licenses,cinders.fedit,kilnivore.png,tidepool,creatures} "$doc/"
 cp Ferracotta/ferracotta.png stage/usr/share/pixmaps/ferracotta.png
 cat Ferracotta/Licenses/{LICENSE-MIT,LICENSE-APACHE,FiraSans-License.txt} > "$doc/copyright"
 sed -e 's,Open a terminal in this folder and run ./ferracotta-studio.,Open Ferracotta Studio from your applications menu.,' \
