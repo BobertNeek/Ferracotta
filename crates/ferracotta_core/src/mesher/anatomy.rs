@@ -62,6 +62,55 @@ pub(super) fn close_tip(m: &mut BakedMesh, segments: usize) {
 const LID_SECTIONS: usize = 48;
 const LID_ROWS: usize = 9;
 
+// Tessellate only the space between the actual lid edges. Sampling a full
+// eyeball lets it poke through the recessed parts of a heavy clay eyelid.
+fn aperture(lids: &BakedMesh, w: f32, h: f32, color: impl Fn(f32, f32) -> V3) -> BakedMesh {
+    const SUBDIVISIONS: usize = 3;
+    const COLS: usize = LID_SECTIONS / 2 * SUBDIVISIONS;
+    const ROWS: usize = 26;
+    let first = (LID_ROWS - 1) * LID_SECTIONS;
+    let rim = |i: usize| lids.positions[first + i % LID_SECTIONS];
+    let mut m = BakedMesh::empty();
+    let mut prev = 0;
+    for col in 0..=COLS {
+        let i = col / SUBDIVISIONS;
+        let t = (col % SUBDIVISIONS) as f32 / SUBDIVISIONS as f32;
+        let top = lerp3(rim(i), rim(i + 1), t);
+        let bottom = lerp3(rim(LID_SECTIONS - i), rim(LID_SECTIONS - i - 1), t);
+        let start = m.positions.len() as u32;
+        let corner = col == 0 || col == COLS;
+        for row in 0..=if corner { 0 } else { ROWS } {
+            let v = row as f32 / ROWS as f32;
+            let mut p = lerp3(bottom, top, v);
+            // Reconstruct the corneal curve while meeting both edges exactly.
+            p[2] += 0.015 * ((top[1] - bottom[1]) / h).powi(2) * v * (1. - v);
+            let (x, y) = (p[0] / w, p[1] / h);
+            let [r, g, b] = color(x, y);
+            m.positions.push(p);
+            m.normals.push(normalize_or([0.03 * x / w, 0.03 * y / h, 1.], [0., 0., 1.]));
+            m.colors.push([r, g, b, 1.]);
+            m.uvs.push([0.5 * (1. + x), 0.5 * (1. + y)]);
+            m.joint_indices.push([0; 4]);
+            m.joint_weights.push([1., 0., 0., 0.]);
+        }
+        if col > 0 {
+            for j in 0..ROWS as u32 {
+                let (a, b) = (prev + j, start + j);
+                if col == 1 {
+                    m.indices.extend([prev, b + 1, b]);
+                } else if corner {
+                    m.indices.extend([a, a + 1, start]);
+                } else {
+                    m.indices.extend([a, a + 1, b, b, a + 1, b + 1]);
+                }
+            }
+        }
+        prev = start;
+    }
+    m.recompute_bounds();
+    m
+}
+
 /// The moving lid margin and the iris share a single corneal surface. Closure
 /// moves the upper margin farther than the lower one and never squashes the iris.
 pub fn bake_lidded_eye(id: &str, coat: &CoatAppearance, closure: f32) -> Option<BakedMesh> {
@@ -82,6 +131,9 @@ pub fn bake_lidded_eye(id: &str, coat: &CoatAppearance, closure: f32) -> Option<
     let primary = lerp3(primary, secondary, if soft || id == "eye-ember" { 0.04 } else { 0.18 });
     let crease = lerp3(primary, dark, 0.56);
     let closed = closure.clamp(0.0, 1.0);
+    // Narrow the rolled margin as the lids meet. Leave a thin, curved
+    // crease rather than a pupil-sized band of dark material.
+    let seal = smooth(0.55, 1., closed);
     let slope = match id {
         "eye-dewdrop" => -0.078,
         "eye-ember" => -0.196,
@@ -94,7 +146,9 @@ pub fn bake_lidded_eye(id: &str, coat: &CoatAppearance, closure: f32) -> Option<
         let curve = if soft && !top { 0.5 } else { 0.67 };
         let arc = (1.0 - x * x).max(0.0).powf(curve);
         let seam = if soft { 1. - x * x } else { arc };
-        slope * x + lerp(arc * if top { upper } else { -lower }, -0.135 * seam, closed.min(0.91))
+        // Keep enough space around the sharp corners for the folded rim.
+        let limit = lerp(0.91, 0.976, smooth(0.02, 0.38, 1. - x.abs()));
+        slope * x + lerp(arc * if top { upper } else { -lower }, -0.135 * seam, closed.min(limit))
     };
     // The last few millimeters form a rolled, dark waterline. Both folds
     // extend below the face at the outside, even with a shallow socket.
@@ -123,6 +177,11 @@ pub fn bake_lidded_eye(id: &str, coat: &CoatAppearance, closure: f32) -> Option<
             0.046 * t * t
         } else {
             0.
+        };
+        let tint = match row {
+            6 => lerp3(tint, primary, seal * 0.89),
+            7 => lerp3(tint, primary, seal * 0.68),
+            _ => tint,
         };
         let tint = if soft && !top { lerp3(tint, primary, smooth(-0.15, 0.18, t) * 0.87) } else { tint };
         ([x * w, y * h, dome(x, y) + rise - seat], tint)
@@ -165,22 +224,21 @@ pub fn bake_lidded_eye(id: &str, coat: &CoatAppearance, closure: f32) -> Option<
         return Some(mesh);
     }
     mesh.append(&brow());
-    if soft {
-        // Start each spoke exactly on the waterline. Put rings at the
-        // pupil and iris boundaries so a coarse grid can't saw through the
-        // outline. As the lid drops the hub follows it, but the gaze stays put.
-        let height = lerp(0.72, 0.22, smooth(0.36, 0.89, closed));
-        let hub = 0.242_f32.min(lerp(edge(0.205, false), edge(0.205, true), height));
-        let radii =
-            [1.3, 1.05, 0.87, 0.738, 0.684, 0.664, 0.632, 0.604, 0.554, 0.501, 0.452, 0.41, 0.30, 0.19, 0.09, 0.002];
-        let mut lens = rings(LID_SECTIONS, radii.len(), |a, i| {
-            let (s, c) = a.sin_cos();
-            let y_edge = edge(c, s >= 0.);
-            let span = (c - 0.205).hypot(0.935 * (y_edge - hub));
-            // Keep clipped rings distinct even in the last frame of a blink.
-            let r = lerp((radii[i] / span.max(1e-5)).min(1.), 1. - i as f32 / (radii.len() - 1) as f32, 0.027);
-            let x = lerp(0.205, c, r);
-            let y = lerp(hub, y_edge, r);
+    let amber = id == "eye-ember";
+    let gaze = match id {
+        "eye-cyclops" => 0.0,
+        "eye-ember" => 0.215,
+        _ => 0.035,
+    };
+    let pupil = match id {
+        "eye-slit" => [0.115, 0.55],
+        "eye-ember" => [0.288, 0.383],
+        _ => [0.415, 0.456],
+    };
+    // Evaluate the iris at fixed eye coordinates, even as the visible
+    // aperture contracts. There is no globe or glint behind the folds.
+    let lens = aperture(&mesh, w, h, |x, y| {
+        if soft {
             let dx = x - 0.205;
             let dy = 0.935 * (y - 0.242);
             let rad = (dx * dx + dy * dy).sqrt();
@@ -188,83 +246,37 @@ pub fn bake_lidded_eye(id: &str, coat: &CoatAppearance, closure: f32) -> Option<
             let white = scale([1., 0.955, 0.877], 0.69 + 0.31 * shadow);
             let pupil = [0.061, 0.033, 0.041];
             let amber = scale(iris, (0.716 - dy * 1.17).clamp(0.18, 1.));
-            let band = lerp3(pupil, amber, smooth(0.405, 0.453, rad) * (1. - smooth(0.547, 0.613, rad)));
-            let color = lerp3(band, white, smooth(0.631, 0.674, rad));
-            ([x * w, y * h, dome(x, y) + 0.001 * r], color)
-        });
-        for (p, normal) in lens.positions.iter().zip(&mut lens.normals) {
-            *normal = normalize_or([0.03 * p[0] / (w * w), 0.03 * p[1] / (h * h), 1.], [0., 0., 1.]);
+            let band = lerp3(pupil, amber, smooth(0.383, 0.466, rad) * (1. - smooth(0.535, 0.607, rad)));
+            let color = lerp3(band, white, smooth(0.607, 0.694, rad));
+            // Both catchlights belong to the cornea and disappear with it.
+            let highlight = |cx: f32, cy: f32, size: f32| {
+                let d = (x - cx).hypot((y - cy) * h / w);
+                1. - smooth(size - 0.042, size + 0.042, d)
+            };
+            let glint = highlight(0.003, 0.443, 0.126).max(highlight(0.412, 0.123, 0.043));
+            return lerp3(color, [1., 0.99, 0.95], glint);
         }
-        close_tip(&mut lens, LID_SECTIONS);
-        mesh.append(&lens);
-        for (x, y, size) in [(0.003, 0.443, 0.126), (0.412, 0.123, 0.043)] {
-            let r = size * smooth(0., 0.157, edge(x, true) - y);
-            if r > 0.004 {
-                mesh.append(&bake_ellipsoid(
-                    [w * x, h * y, dome(x, y) + 0.0008],
-                    [w * r, w * r, w * r * 0.37],
-                    [1., 0.99, 0.95],
-                    14,
-                    8,
-                ));
-            }
-        }
-        return Some(mesh);
-    }
-    // Concentric colour rings keep the pupil round at all viewing distances.
-    let gaze = match id {
-        "eye-cyclops" => 0.0,
-        "eye-ember" => 0.215,
-        _ => 0.035,
-    };
-    let pupil = if id == "eye-slit" {
-        [0.115, 0.55]
-    } else if id == "eye-ember" {
-        [0.288, 0.383]
-    } else {
-        [0.415, 0.456]
-    };
-    let black = [0.028, 0.035, 0.048];
-    let mut lens = rings(40, 9, |angle, row| {
-        let (s, c) = angle.sin_cos();
-        let shade = (0.72 - 0.29 * s + 0.04 * (angle * 17.0).cos()).clamp(0.32, 1.0);
+        let dx = x - gaze;
+        let dy = y - 0.018;
+        let radius = (dx / if amber { 0.83 } else { 1. }).hypot(dy * 0.91);
+        let iris_angle = dy.atan2(dx);
+        let shade = (0.72 - 0.29 * iris_angle.sin() + 0.04 * (iris_angle * 17.).cos()).clamp(0.32, 1.);
         let pigment = scale(iris, shade);
-        let white = if id == "eye-ember" { [1., 0.82, 0.51] } else { [0.80, 0.74, 0.66] };
-        let (rx, ry, offset, color) = [
-            (1.02, 1.02, 0.0, lerp3(white, dark, 0.44)),
-            (0.745, 0.81, gaze, white),
-            (0.715, 0.785, gaze, lerp3(pigment, black, 0.82)),
-            (0.645, 0.70, gaze, lerp3(pigment, black, 0.36)),
-            (0.54, 0.60, gaze, pigment),
-            (pupil[0] + 0.04, pupil[1] + 0.04, gaze, pigment),
-            (pupil[0], pupil[1], gaze, black),
-            (0.08, 0.09, gaze, black),
-            (0.002, 0.002, gaze, black),
-        ][row];
-        let amber = id == "eye-ember";
-        let x = c * rx * if amber && (1..5).contains(&row) { 0.83 } else { 1. } + offset;
-        let y = s * ry + 0.018;
-        let shadow = if amber {
+        let white = if amber { [1., 0.82, 0.51] } else { [0.80, 0.74, 0.66] };
+        let black = [0.028, 0.035, 0.048];
+        let pupil_r = (dx / pupil[0]).hypot(dy / pupil[1]);
+        let color = lerp3(black, pigment, smooth(0.90, 1.14, pupil_r));
+        let color = lerp3(color, lerp3(pigment, black, 0.85), smooth(0.55, 0.7, radius));
+        let color = lerp3(color, white, smooth(0.672, 0.763, radius));
+        let light = if amber {
             0.68 + 0.32 * smooth(0., 0.28, edge(x, true) - y)
         } else {
-            0.39 + 0.61 * smooth(0.0, 0.45, edge(x, true) - y)
+            0.39 + 0.61 * smooth(0., 0.45, edge(x, true) - y)
         };
-        ([x * w, y * h, dome(x, y)], scale(color, shadow))
+        let dot = (dx + if amber { 0.17 } else { -0.17 }).hypot((y - 0.22) * 0.9);
+        lerp3(scale(color, light), [1., 1., 0.98], 1. - smooth(0.056, 0.134, dot))
     });
-    close_tip(&mut lens, 40);
     mesh.append(&lens);
-    let x = gaze + if id == "eye-ember" { -0.17 } else { 0.17 };
-    let y = 0.22;
-    let glint = smooth(0.0, 0.16, edge(x, true) - y);
-    if glint > 0.02 {
-        mesh.append(&bake_ellipsoid(
-            [w * x, h * y, dome(x, y)],
-            [w * 0.104 * glint, h * 0.115 * glint, 0.002 * glint],
-            [1.0, 1.0, 0.98],
-            10,
-            6,
-        ));
-    }
     Some(mesh)
 }
 
@@ -534,9 +546,9 @@ mod tests {
                 let bottom = top + (LID_SECTIONS / 2) as u32;
                 let sealed = m.indices.as_chunks::<3>().0.iter().any(|t| t.contains(&top) && t.contains(&bottom));
                 let gap = if sealed { 0.0 } else { m.positions[top as usize][1] - m.positions[bottom as usize][1] };
-                // The last tenth holds a small gap until the sealing strip appears.
+                // A narrow rim holds until the sealing strip appears.
                 assert!(gap >= -1.0e-6 && gap <= exposed);
-                if step <= 91 || step == 100 {
+                if step <= 97 || step == 100 {
                     assert!(gap < exposed);
                 }
                 if step == 0 {
@@ -546,6 +558,31 @@ mod tests {
                     assert!(gap.abs() < 1.0e-6);
                 }
                 exposed = gap;
+            }
+        }
+    }
+
+    #[test]
+    fn no_lens_or_highlight_extends_past_the_waterline() {
+        let coat = CoatAppearance::default();
+        for id in ["eye-round", "eye-wide", "eye-slit", "eye-cyclops", "eye-ember", "eye-dewdrop"] {
+            let sealed = bake_lidded_eye(id, &coat, 1.).unwrap();
+            for step in 0..10 {
+                let m = bake_lidded_eye(id, &coat, step as f32 * 0.1).unwrap();
+                // A sealed eye contains just the folds, seam and brow. All
+                // other vertices must lie inside the moving opening, including
+                // the specular dots at half-blink.
+                let lens = &m.positions[sealed.positions.len()..];
+                assert!(!lens.is_empty());
+                let rim = &m.positions[LID_SECTIONS * (LID_ROWS - 1)..LID_SECTIONS * LID_ROWS];
+                for &[x, y, _] in lens {
+                    let edge = |i: usize| rim[i % LID_SECTIONS];
+                    let i = (0..LID_SECTIONS / 2).find(|&i| x >= edge(i + 1)[0] - 1e-7).unwrap();
+                    let t = (x - edge(i)[0]) / (edge(i + 1)[0] - edge(i)[0]);
+                    let upper = lerp(edge(i)[1], edge(i + 1)[1], t);
+                    let lower = lerp(edge(LID_SECTIONS - i)[1], edge(LID_SECTIONS - i - 1)[1], t);
+                    assert!(y <= upper + 1e-6 && y >= lower - 1e-6, "{id}, step {step}, at {x} {y}");
+                }
             }
         }
     }
