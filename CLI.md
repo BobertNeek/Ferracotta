@@ -13,6 +13,8 @@ ferracotta --starter kilnivore --inspect
 ferracotta --open kilnivore.png --form baby --inspect
 ```
 
+The seven starter IDs on `main` are `kilnivore`, `biped` (fox), `quadruped`, `serpent`, `glider`, `blank` and `ripple`. Version 0.1.0 has the first six and the earlier biped. To inspect an imported example from this checkout, run `ferracotta --open examples/hearthlings/Forest.png --inspect`.
+
 For a machine-readable run, check the exit status first, then parse standard output as one JSON document. A failed command exits nonzero and writes an error to standard error. Graphics and build diagnostics may also appear there. Use the console binary on Windows so the shell waits for that exit status.
 
 Inspection includes the family digest, selected form, spine, coat and stable attachment IDs. The digest covers **all** forms. The base is `adult_female`. The other forms are `baby`, `adult_male`, `pregnant` and `elder`. A loaded blueprint without variants gets the same initial family as Studio.
@@ -80,6 +82,7 @@ For model import, install Blender locally or set `BLENDER_BIN` to its executable
 
 ```sh
 ferracotta --capture standing.png --view three-quarter --size 1440x900
+ferracotta --starter ripple --view 27 --capture ripple.png
 ferracotta --capture palms.png --view front --pose inspecting --time 0.3 --clean
 ferracotta --open critter.blend --as creature --review --capture review.png
 ```
@@ -93,7 +96,7 @@ ferracotta --template tidepool
 ferracotta --template tidepool --capture preview.png --size 1280x760
 ```
 
-The preview reads only the template. Combine it with `--size`, `--smoke` or `--capture`. Use the [game integration guide](https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md) to set the starter, menu, icons, tools and allowed parts.
+The preview reads only the template. Combine it with `--size`, `--smoke` or `--capture`. On `main` after 0.1.0, pass `--view 34` with `--capture` to override the opening angle in degrees from the front. Use the [game integration guide](https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md) to set the starter, menu, icons, tools and allowed parts.
 
 ## Change the studio design
 

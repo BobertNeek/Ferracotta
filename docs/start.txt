@@ -28,6 +28,10 @@ Try the sample files in this folder
 Drop kilnivore.png into Studio, then drop cinders.fedit onto him for a
 blue-glazed makeover with bigger horns. Ctrl + Z brings the raw clay back.
 
+Try the hearthlings folder. Ochre and Forest show whole-model imports.
+Pip and Bramble reuse their parts on new bodies. Drop a PNG into Studio
+or drag a .fpart from hearthlings/Parts onto your own creature.
+
 Model import (.blend, .glb, .obj, .fbx) and .blend export require a local
 Blender install. Everything else works offline without it. Your library lives
 in the Ferracotta folder inside your home directory — back up Parts/ and
@@ -35,10 +39,10 @@ Sculptiary/ along with your work.
 
 For Bevy game developers
 
-The tidepool folder is a white-label character creator with four approved
+The tidepool folder is a white-label character creator with six approved
 parts and zero Ferracotta branding. From this folder, run
 ./ferracotta --template tidepool to preview it. Tweak theme.json or drop
-another .fpart into tidepool/Parts to see live reskinning. Previews never
+another .fpart into tidepool/Parts and reopen the preview. Previews never
 save drafts or touch your personal library.
 
 Embed in Bevy   https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md

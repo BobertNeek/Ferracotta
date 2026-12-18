@@ -3,3 +3,5 @@
 *.ttf binary
 *.glb binary
 *.blend binary
+*.gif binary
+*.fpart -diff

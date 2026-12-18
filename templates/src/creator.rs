@@ -17,6 +17,7 @@ pub fn menu() -> Result<StudioTemplate, String> {
     let mut menu = StudioTemplate::unbranded();
     menu.rules.builtin_parts = false;
     menu.rules.forms = false;
+    menu.rules.initial_view_degrees = Some(27.0);
     menu.rules.lighting = false;
     menu.rules.palette = Some(vec![[36, 94, 138], [38, 180, 136], [241, 180, 83]]);
     menu.theme.accent = [85, 238, 193];

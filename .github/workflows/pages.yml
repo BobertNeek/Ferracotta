@@ -5,9 +5,15 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'examples/hearthlings/**'
+      - 'LICENSE-MIT'
+      - 'LICENSE-APACHE'
       - 'docs/social-preview.png'
       - 'docs/demo.gif'
       - 'docs/neutral-studio.png'
+      - 'docs/tidepool.png'
+      - 'docs/hearthling.png'
+      - 'docs/hearthlings.txt'
       - 'studio.png'
       - 'import.png'
       - 'kilnivore.png'
@@ -35,9 +41,15 @@ jobs:
           mkdir -p _site/fonts
           cp -R site/. _site/
           cp studio.png import.png kilnivore.png _site/
-          cp docs/social-preview.png docs/demo.gif docs/neutral-studio.png _site/
+          cp docs/social-preview.png docs/demo.gif docs/neutral-studio.png docs/tidepool.png docs/hearthling.png _site/
           cp crates/bevy_ferracotta/src/editor/fonts/FiraSans-Regular.ttf _site/fonts/
           cp crates/bevy_ferracotta/src/editor/fonts/FiraSans-Bold.ttf _site/fonts/
+          mkdir -p Hearthlings/Library/Sculptiary Hearthlings/Parts
+          cp LICENSE-MIT LICENSE-APACHE Hearthlings/
+          cp docs/hearthlings.txt 'Hearthlings/Start here.txt'
+          cp examples/hearthlings/{Ochre,Forest,Pip,Bramble}.png Hearthlings/Library/Sculptiary/
+          cp examples/hearthlings/Parts/*.fpart Hearthlings/Parts/
+          python3 -m zipfile -c _site/Hearthlings.zip Hearthlings
           touch _site/.nojekyll
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

@@ -1,4 +1,4 @@
-"""Package a complete, pinned Bevy host project once the release tag exists."""
+"""Package a complete, pinned Bevy host project from a public revision."""
 import os
 from pathlib import Path
 import shutil
@@ -31,7 +31,7 @@ def main():
         (app / ".gitignore").write_text("/target\n", encoding="utf-8")
 
         # Start with the tested Bevy versions. Resolve the editor against the
-        # public tag and exercise each feature set outside the source workspace.
+        # public revision and exercise each feature set outside the source workspace.
         env = {**os.environ, "CARGO_TARGET_DIR": str(TARGET)}
         build = ["cargo", "build", "--release"]
         for options in ([], ["--locked"], ["--locked", "--features", "fixed"]):

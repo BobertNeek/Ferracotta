@@ -2,5 +2,6 @@
   "branding": false,
   "builtin_parts": false,
   "forms": false,
+  "initial_view_degrees": 27,
   "lighting": false
 }

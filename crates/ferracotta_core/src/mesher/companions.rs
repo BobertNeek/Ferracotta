@@ -550,7 +550,7 @@ pub(super) fn mitten(tip: V, dir: V, r: f32, secondary: V) -> BakedMesh {
         *n = local(*n);
     }
     if dot(cross(thumb, palm), dir) < 0. {
-        for tri in m.indices.chunks_exact_mut(3) {
+        for tri in m.indices.as_chunks_mut::<3>().0 {
             tri.swap(0, 2);
         }
     }

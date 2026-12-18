@@ -1,10 +1,13 @@
 # Tidepool
 
-A small **Bevy 0.18** starter showing Ferracotta running as an unbranded, in-game character creator. The player is already standing in the scene when the menu opens. Accept an edit to watch Ripple update in place; press **E** any time to reopen the editor; hit Cancel to keep the previous look untouched. This starter keeps edits in memory until you quit.
+This **Bevy 0.18** sample opens a character creator inside a game. Give Ripple a new fin and accept the change. The player keeps the same entity and position. Press **E** to reopen the editor, or cancel to keep the previous look. Edits last until you quit.
 
 ## Run it
 
-Install Rust and [the build dependencies for Bevy](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md). Unzip the [Bevy starter](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip) and open a terminal beside `Cargo.toml`. If you copied this directory from GitHub, make a copy of `Cargo.toml.in` named `Cargo.toml` first and omit `--locked` on your first build.
+Install Rust and [Bevy's build dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md).
+
+- From a [release ZIP](https://github.com/BobertNeek/Ferracotta/releases/latest), extract the Bevy starter and open a terminal beside `Cargo.toml`. Version 0.1.0 includes the earlier Ripple.
+- From GitHub, copy this folder and rename `Cargo.toml.in` to `Cargo.toml`. Leave off `--locked` for the first run. The manifest pins a version of the plugin that understands the included parts and camera settings.
 
 ```sh
 cargo run --locked --release
@@ -12,7 +15,7 @@ cargo run --locked --release
 
 The first build fetches Bevy and Ferracotta. To use the default kiln style and Kilnivore, replace the directory loader in `src/creator.rs` with `Ok(StudioTemplate::default())`. To start from a blank body, use `Ok(StudioTemplate::unbranded())`.
 
-With the Tidepool loader in place, change the accent in `tidepool/theme.json`, drop a new `.fpart` into `tidepool/Parts/` or replace `tidepool/starter.png` with an editable card from Studio. Restart from the same directory to see the changes. The sail in the tray came from `tidepool/sail.obj`.
+With the Tidepool loader in place, change the accent in `tidepool/theme.json`, drop a new `.fpart` into `tidepool/Parts/` or replace `tidepool/starter.png` with an editable card from Studio. Restart from the same directory to see the changes. The sail in the tray came from `tidepool/sail.obj`. Set `initial_view_degrees` in `studio.json` to choose the first view of your character. Use `0` for the front or `90` for a profile.
 
 ## Ship a fixed menu
 

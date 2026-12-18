@@ -1,0 +1,28 @@
+Hearthlings for Ferracotta
+
+To try one, drop a PNG from Library/Sculptiary into Studio. Keep the
+original PNG when you share it. A resized image loses the editable model.
+
+To browse all four together, open a terminal here and run
+
+    ferracotta --library Library --open Library/Sculptiary/Pip.png
+
+Press G to pick a creature. This keeps your samples and edits in the
+Library folder. Drag a .fpart file from Parts onto a creature to try it.
+Studio keeps imported shapes in My Parts.
+
+Ochre and Forest keep the imported shapes and poses. Pip and Bramble
+use pieces of those sculpts on bodies that can walk and wave. Try 3 for
+Test Drive or F1 to see the controls.
+
+Use a build from the main branch for these examples. Studio 0.1.0
+predates several of the paws, eyes and other parts used here.
+With Rust and the Bevy build dependencies installed, run
+
+    cargo install --locked --git https://github.com/BobertNeek/Ferracotta ferracotta
+
+https://github.com/BobertNeek/Ferracotta#try-a-creature
+
+The cards and parts are adapted from Qualia's Hearthlings and are
+available under MIT or Apache-2.0, at your option. Both licenses are
+included. The original Blender projects stay with Qualia.

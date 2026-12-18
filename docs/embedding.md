@@ -24,7 +24,7 @@ For Bevy 0.18, run this in your game's directory.
 cargo add bevy_ferracotta --features editor
 ```
 
-Copy [tidepool](../templates/tidepool) to `assets/character_creator` or use your own folder.
+Use your own folder or copy the `tidepool` folder from [the matching release](https://github.com/BobertNeek/Ferracotta/releases) to `assets/character_creator`. The [current template](../templates/tidepool) uses new parts and a camera setting that require the plugin from the same revision. With the latest source, use `cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --features editor`.
 
 ```rust
 use bevy::prelude::*;
@@ -100,6 +100,7 @@ For a game about collecting horns, keep Build enabled and set `"part_ids": ["hor
 | `palette` | unrestricted | Offer 1 to 32 RGB swatches for the four pigment channels. This replaces free color picking, brushes and material changes. It leaves existing colors alone until the player chooses a replacement. |
 | `forms` | true | Allow changing life stages. When off, a single-form input stays single-form and an existing family's other forms are preserved. |
 | `lighting` | true | Allow cycling the studio lights. |
+| `initial_view_degrees` | Studio default | Opening camera angle measured from the front. Set it to `0` for a portrait or `90` for a side view. Players can still orbit the model. Available on `main` after 0.1.0. |
 | `layer`, `camera_order` | 31, 100 | Reserve a nonzero render layer from 1 to 31 for this scene, with a camera above the game view. |
 
 The toolbar and shortcuts share the same restrictions. A part list controls additions. The game can still supply an existing character with other parts, and Build lets the player change or duplicate what's already attached. Disable Build for a fixed silhouette. A template governs the local editing UI. For multiplayer or unlocks, validate incoming saves on the server against your game rules.
@@ -108,7 +109,7 @@ The toolbar and shortcuts share the same restrictions. A part list controls addi
 
 A folder is useful while artists iterate. To ship a game with no user-editable menu settings, keep the template in the binary. This example gives players one new fin and three paint colors. The starter keeps its original parts.
 
-Run `cargo add serde_json`, put the [Tidepool folder](../templates/tidepool) in `assets/`, and place this function in `src/main.rs` or `src/creator.rs`. Call it once after `DefaultPlugins` in place of the directory loader. Use the same `StudioSession` controls as above.
+Run `cargo add serde_json`, put your matching `tidepool` folder in `assets/`, and place this function in `src/main.rs` or `src/creator.rs`. Call it once after `DefaultPlugins` in place of the directory loader. Use the same `StudioSession` controls as above.
 
 ```rust
 use bevy::prelude::*;
@@ -141,7 +142,7 @@ Open the model in Studio, choose **One part**, assign its category, type, name a
 ferracotta --open templates/tidepool/sail.obj --as part --category wings --type Fin --label Sail --pair --export sail.fpart
 ```
 
-The example already includes that fin. To make another recipe, edit a creature, run `ferracotta my-card.png --inspect` to find an attachment ID, then run `ferracotta my-card.png --part-id 3 --export plume.fpart`. The saved recipe carries the mesh or procedural settings. Players don't need Blender.
+The example already includes that fin. You can also copy any [Hearthling part](../examples/hearthlings/Parts/) into the template's `Parts/` folder and restart to see it in the tray. To make another recipe, edit a creature, run `ferracotta my-card.png --inspect` to find an attachment ID, then run `ferracotta my-card.png --part-id 3 --export plume.fpart`. The saved recipe carries the mesh or procedural settings. Players don't need Blender.
 
 ## Reskin the menu
 

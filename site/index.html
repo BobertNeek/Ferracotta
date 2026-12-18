@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ferracotta — Free Spore-Style 3D Creature Creator &amp; Rust Bevy Plugin</title>
-  <meta name="description" content="Free, open-source Spore-style 3D creature creator and Bevy 0.18 game dev plugin written in Rust. Sculpt smooth-min SDF spines, import your own 3D parts (.blend, .glb, .obj, .fbx) or use 74 built-in parts, paint volumetric fur shells, animate with IK, export rigged glTF/Blender, or embed as a white-label in-game character creator.">
+  <meta name="description" content="Free, open-source Spore-style 3D creature creator and Bevy 0.18 game dev plugin written in Rust. Sculpt smooth-min SDF spines, import your own 3D parts (.blend, .glb, .obj, .fbx) or use the built-in catalog, paint volumetric fur shells, animate with IK, export rigged glTF/Blender, or embed as a white-label in-game character creator.">
   <meta name="keywords" content="creature creator, Spore-style creature creator, Rust, Bevy, Bevy plugin, 3D character creator, SDF, Surface Nets, procedural animation, inverse kinematics, shell fur, Blender, glTF, GLB, open source game dev tools">
   <link rel="canonical" href="https://bobertneek.github.io/Ferracotta/">
   <link rel="icon" type="image/png" href="kilnivore.png">
@@ -12,7 +12,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Ferracotta">
   <meta property="og:title" content="Ferracotta — Free Spore-Style 3D Creature Creator &amp; Rust Bevy Plugin">
-  <meta property="og:description" content="Sculpt SDF spines, import your own 3D parts or use 74 built-in ones, paint coats &amp; fur shells, walk with procedural IK, export rigged glTF/Blender, or embed in your Bevy 0.18 game.">
+  <meta property="og:description" content="Sculpt SDF spines, import your own 3D parts, paint coats &amp; fur shells, walk with procedural IK, export rigged glTF/Blender, or embed in your Bevy 0.18 game.">
   <meta property="og:url" content="https://bobertneek.github.io/Ferracotta/">
   <meta property="og:image" content="https://bobertneek.github.io/Ferracotta/social-preview.png">
   <meta property="og:image:width" content="1280">
@@ -34,7 +34,7 @@
     "applicationSubCategory": "3D Creature Creator & Game Development Tool",
     "operatingSystem": "Windows, macOS, Linux",
     "softwareVersion": "0.1.0",
-    "description": "Free, open-source Spore-style 3D creature creator, CLI, and Bevy 0.18 plugin written in Rust. Features smooth-min SDF spines, Surface Nets meshing, custom 3D part import (.blend, .glb, .obj, .fbx) plus 74 built-in procedural parts, volumetric fur shells, 5 linked life stages, procedural IK animation, rigged glTF/GLB export, and white-label in-game embedding.",
+    "description": "Free, open-source Spore-style 3D creature creator, CLI, and Bevy 0.18 plugin written in Rust. Features smooth-min SDF spines, Surface Nets meshing, custom 3D part import (.blend, .glb, .obj, .fbx) plus a procedural part library, volumetric fur shells, 5 linked life stages, procedural IK animation, rigged glTF/GLB export, and white-label in-game embedding.",
     "url": "https://bobertneek.github.io/Ferracotta/",
     "downloadUrl": "https://github.com/BobertNeek/Ferracotta/releases/latest",
     "codeRepository": "https://github.com/BobertNeek/Ferracotta",
@@ -461,9 +461,8 @@
         <span class="eyebrow">Open Source · Rust &amp; Bevy 0.18 · MIT / Apache-2.0</span>
         <h1>Spore-style 3D creature creator built for Rust &amp; Bevy.</h1>
         <p class="lead">
-          Pull out a spine, snap on built-in parts or import your own 3D models (<code>.blend</code>, <code>.glb</code>, <code>.obj</code>, <code>.fbx</code>), brush on volumetric fur shells, and hit Test Drive.
-          The IK solver figures out how to walk on whatever anatomy you just built.
-          Run Studio standalone, export rigged glTF/GLB and Blender files, or drop <code>bevy_ferracotta</code> into a Bevy 0.18 game as a white-label character creator.
+          Shape a spine, fit a pair of ears and try your creature out on a ramp. Save a PNG you can open and edit again.
+          Run Studio on its own, export a rigged GLB, or give your Bevy game a character creator with your own menus and parts.
         </p>
         <div class="cta-row">
           <a class="btn btn-primary" href="#download">Download Studio v0.1.0</a>
@@ -485,9 +484,9 @@
       </div>
 
       <figure class="stage-frame" style="margin: 0;">
-        <img src="demo.gif" alt="Ferracotta Studio animated tour showing Kilnivore sculpting, ceramic glaze makeover, baby life-stage form, volumetric shell fur, live procedural IK walk, and the unbranded neutral theme">
+        <img src="demo.gif" alt="Ferracotta Studio tour with Kilnivore, the fox and Ripple in Tidepool">
         <figcaption class="stage-caption">
-          <span>Real Bevy 0.18 renders — no pre-baked animations.</span>
+          <span>Captured in Bevy 0.18 from the main branch.</span>
           <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md">Controls &amp; shortcuts →</a>
         </figcaption>
       </figure>
@@ -496,34 +495,49 @@
     <section id="features">
       <h2>What it does</h2>
       <p class="section-sub">
-        Spore's creature creator shipped in 2008, stays locked in a proprietary binary, and never handled fur.
-        Ferracotta keeps the same spine-and-parts loop and builds it as an open, embeddable Rust toolset.
+        Use the same creature file in Studio, your Bevy game and the command line. The host game controls what the creature can do.
       </p>
       <div class="grid-3">
         <article class="card">
-          <h3>Smooth-min SDF &amp; Surface Nets</h3>
-          <p>Bend, stretch, and thicken vertebrae on the fly. <code>ferracotta_core</code> meshes smooth organic torsos in pure Rust with zero engine lock-in.</p>
+          <h3>Shape a spine</h3>
+          <p>Drag a vertebra to bend the body or scroll to thicken it. The Rust core uses Surface Nets to rebuild the skin around the spine.</p>
         </article>
         <article class="card">
-          <h3>Import Your Own Parts (+74 Built-In)</h3>
-          <p>Drop <code>.blend</code>, <code>.glb</code>, <code>.obj</code>, or <code>.fbx</code> models onto Studio to save mirrored <code>.fpart</code> pieces, register external Bevy glTF scenes, or disable built-ins to ship 100% your own art.</p>
+          <h3>Bring your own parts</h3>
+          <p>Import a model, select an ear and save it as a <code>.fpart</code>. Drop the file onto another creature or into your game’s parts folder.</p>
         </article>
         <article class="card">
-          <h3>Volumetric Shell Fur &amp; 11 Coats</h3>
-          <p>Paint with multi-layer fur shells, woolly, feathery, scales, smooth skin, slime, chitin, pebbled, bark, crystal, and terracotta plus 8 coat patterns.</p>
+          <h3>Paint the coat</h3>
+          <p>Choose from 11 surfaces and eight patterns. Comb the fur, trim it around the eyes and give the nose a wet finish.</p>
         </article>
         <article class="card">
-          <h3>GPU-Skinned Procedural IK</h3>
-          <p>Drag on two legs, four legs, or a coiled tail and the solver rigs the joints and walks over ramps and uneven ground with terrain-aware foot placement.</p>
+          <h3>Try the walk</h3>
+          <p>Add a pair of articulated legs and try a slope. Inverse kinematics finds a foothold for each foot as the creature walks.</p>
         </article>
         <article class="card">
-          <h3>5 Life Stages &amp; Sculptiary Breeding</h3>
+          <h3>Edit five forms</h3>
           <p>Auto-generate and hand-edit baby, adult female, adult male, pregnant, and elder variants from one blueprint, then cross-breed any two creatures.</p>
         </article>
         <article class="card">
-          <h3>PNG Cards, Blender &amp; Rigged GLB</h3>
+          <h3>Share a card or rig</h3>
           <p>Save a whole 5-form family inside a PNG portrait, export rigged GLBs with Walk &amp; Greet clips without Blender, or import <code>.blend</code>/<code>.glb</code>/<code>.obj</code>/<code>.fbx</code>.</p>
         </article>
+      </div>
+
+      <h2>New on the main branch</h2>
+      <p class="section-sub">
+        The new fox and Ripple bring the catalog to 88 parts and seven starters. The Hearthlings come with four editable cards and 29 more parts.
+        <a href="https://github.com/BobertNeek/Ferracotta#try-a-creature">Build from source</a> to try them before the next release.
+      </p>
+      <div class="grid-2" style="margin-bottom: 24px;">
+        <figure class="media-card" style="margin: 0;">
+          <img loading="lazy" src="tidepool.png" alt="Ripple, a small dragon with a spotted coat and orange fan fins, inside a blue character editor">
+          <figcaption><strong>Ripple</strong> wears the same fan fins you can give another creature from the tray. Try the <a href="https://github.com/BobertNeek/Ferracotta/tree/main/templates">Tidepool game template</a>.</figcaption>
+        </figure>
+        <figure class="media-card" style="margin: 0;">
+          <img loading="lazy" src="hearthling.png" alt="Pip with Ochre’s large ears, tuft and muzzle on a new walking body">
+          <figcaption><strong>Pip</strong> borrows ears, a tuft, a muzzle, a nose and a tail from an imported sculpt. <a href="https://github.com/BobertNeek/Ferracotta/tree/main/examples/hearthlings">See both pairs</a> or <a href="Hearthlings.zip" download>download the cards and parts</a>.</figcaption>
+        </figure>
       </div>
 
       <div class="crates-row">
@@ -543,7 +557,7 @@
     </section>
 
     <section id="embed">
-      <h2>Drop a white-label character creator into your Bevy game</h2>
+      <h2>Use the editor in a Bevy game</h2>
       <p class="section-sub">
         Keep the smoked-brick kiln default, switch to unbranded neutral in one line, or lock players into your own starter creature,
         custom <code>.fpart</code> catalog, replacement PNG icons, and fixed paint swatches. Your game keeps ownership of the camera, physics, and saves.
@@ -563,26 +577,25 @@ fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
     Ok(())
 }</code></pre>
           <p style="margin-top: 16px; color: var(--muted);">
-            Run it inside a standalone project before touching your own code:
-            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip">download the Bevy 0.18 starter</a>
+            Try it in a small game. <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip">Download the Bevy 0.18 starter</a>
             and run <code>cargo run --locked --release</code>, or read the
             <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md">full embedding guide</a>.
           </p>
         </div>
         <figure class="media-card" style="margin: 0;">
           <img src="neutral-studio.png" alt="Unbranded neutral Studio theme with generic icons and volumetric shell fur">
-          <figcaption><strong>Zero-branding mode:</strong> swap to the neutral graphite preset in one line, or load custom colors, replacement PNG icons, imported <code>.fpart</code> catalogs, and locked paint swatches.</figcaption>
+          <figcaption><strong>The neutral theme</strong> gives the fox a plain backdrop and generic icons. Replace the palette, icons and parts folder to match your game.</figcaption>
         </figure>
       </div>
 
       <div class="grid-2" style="margin-top: 24px;">
         <figure class="media-card" style="margin: 0;">
           <img src="studio.png" alt="Ferracotta Studio default kiln theme with Kilnivore and the parts tray">
-          <figcaption><strong>Standalone Studio:</strong> sculpt smooth-min SDF spines, swap 74 built-in parts, paint coats and fur, and export editable PNG cards or rigged GLBs.</figcaption>
+          <figcaption><strong>Kilnivore</strong> opens in the kiln by default. Try transplanting the horns or the firebox onto another body.</figcaption>
         </figure>
         <figure class="media-card" style="margin: 0;">
           <img src="import.png" alt="Identify parts review screen slicing an imported Blender model">
-          <figcaption><strong>Import your own parts &amp; models:</strong> drop a <code>.blend</code>, <code>.glb</code>, <code>.obj</code>, or <code>.fbx</code> onto Studio to turn it into a reusable <code>.fpart</code> in your tray or slice a whole creature.</figcaption>
+          <figcaption><strong>Identify parts</strong> lets you adjust the proposed cuts before you save a whole creature. Studio uses local Blender for model conversion.</figcaption>
         </figure>
       </div>
     </section>
@@ -591,7 +604,7 @@ fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
       <h2>Download Ferracotta Studio v0.1.0</h2>
       <p class="section-sub">
         Desktop packages require no Rust, Bevy, or Blender. Each includes Studio, the <code>ferracotta</code> CLI,
-        Kilnivore's editable PNG card, a JSON edit example, and the Tidepool menu template.
+        Kilnivore's editable PNG card, a JSON edit example, and the original Tidepool menu template.
         <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/SHA256SUMS">SHA-256 checksums</a> ·
         <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md#install-studio">Install notes</a>.
       </p>
