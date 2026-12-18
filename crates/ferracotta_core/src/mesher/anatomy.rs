@@ -441,8 +441,8 @@ pub(super) fn muzzle(primary: V3, accent: V3) -> BakedMesh {
 pub fn bake_jaw(id: &str, coat: &CoatAppearance) -> Option<BakedMesh> {
     let accent = rgb_u8_to_srgb_f32(coat.accent_rgb);
     let shade = rgb_u8_to_srgb_f32(coat.secondary_rgb);
-    if matches!(id, "mouth-kit" | "mouth-skipper") {
-        return Some(super::companions::jaw(id, accent, shade));
+    if let Some(profile) = super::companions::Smile::for_part(id) {
+        return Some(super::companions::jaw(profile, accent, shade));
     }
     if id == "mouth-underbite" {
         return Some(imp::jaw(rgb_u8_to_srgb_f32(coat.primary_rgb), shade, accent));

@@ -76,7 +76,7 @@ fn stroke(
 
 pub(super) fn paint(
     SculptPicking { mut mesh_cast, parts, bodies, subject }: SculptPicking,
-    ViewportControls { mut state, mut history, mouse_buttons, windows, .. }: ViewportControls,
+    ViewportControls { mut state, mut history, mouse_buttons, windows, keys }: ViewportControls,
     camera: Query<(&Camera, &GlobalTransform), With<StudioCamera>>,
     surfaces: Query<(&GlobalTransform, &Mesh3d)>,
     mut actor: Query<&mut CreatureBlueprintComponent, With<StudioCreatureRoot>>,
@@ -88,9 +88,15 @@ pub(super) fn paint(
         && !state.tools.hidden
         && !state.tools.gallery
         && state.tools.import.is_none();
+    if state.tools.dropper && (mouse_buttons.just_pressed(MouseButton::Right) || keys.just_pressed(KeyCode::Escape)) {
+        state.tools.dropper = false;
+    }
     let brush = canvas && state.tools.brush.is_some() && !state.tools.part_paint && !state.tools.dropper;
-    gesture.update(mouse_buttons.pressed(MouseButton::Left), mouse_buttons.just_pressed(MouseButton::Left), brush);
-    if !gesture.active || !brush {
+    let left = state.left(&mouse_buttons);
+    gesture.update(left.held || left.released, left.press, brush);
+    // Two clicks can arrive without an idle frame. Never join a new
+    // stroke to the end of the previous one or swallow a repeated dab.
+    if left.press || !gesture.active || !brush {
         state.tools.last_stamp = None;
     }
     if !canvas {
@@ -99,7 +105,7 @@ pub(super) fn paint(
     let (Ok(window), Ok((camera, view)), Ok(mut bp)) = (windows.single(), camera.single(), actor.single_mut()) else {
         return;
     };
-    let Some(cursor) = window.cursor_position() else { return };
+    let Some(cursor) = state.cursor(window) else { return };
     let Ok(ray) = camera.viewport_to_world(view, cursor) else { return };
     let filter = |e| subject.contains(e) && (parts.contains(e) || bodies.contains(e));
     let settings = MeshRayCastSettings::default().with_filter(&filter);
@@ -110,17 +116,20 @@ pub(super) fn paint(
     let Ok((tf, mesh)) = surfaces.get(entity) else { return };
     let local = tf.affine().inverse().transform_point3(hit.point);
     if state.tools.dropper {
-        if mouse_buttons.just_pressed(MouseButton::Left) {
+        if left.press {
             if let Some(rgb) = mesh_cast.meshes.get(&mesh.0).and_then(|m| sample(m, local)) {
-                state.tools.paint = rgb;
-                state.tools.dropper = false;
-                state.tools.notice = Some(format!("Picked #{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]));
+                paint_color(&mut state, &mut bp, &mut history, rgb, true);
+                if paint_target(&state, &bp.blueprint).is_some() {
+                    state.tools.notice = Some(format!("Picked #{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]));
+                }
+            } else {
+                state.tools.notice = Some("No vertex color here • Pick another spot".into());
             }
         }
         return;
     }
     if state.tools.part_paint {
-        if mouse_buttons.just_pressed(MouseButton::Left) {
+        if left.press {
             state.selected_attachment = parts.get(entity).ok().map(|a| a.attachment_id);
             state.selected_mirrored = parts.get(entity).is_ok_and(|p| p.mirrored);
         }
@@ -180,4 +189,60 @@ fn a_whole_stroke_uses_one_undo_and_mirrors_only_when_requested() {
     assert!(masks[0].wetness > 0.9 && masks[1].wetness > 0.9 && masks[2].wetness == 0.);
     assert_eq!(history.undo_stack.len(), 1);
     assert!(history.undo(bp.blueprint).unwrap().design.paint.is_empty());
+}
+
+#[test]
+fn paint_and_sample_the_subject_mesh_through_the_viewport() {
+    use super::tests::{pointer, pointer_fixture};
+    use bevy::{
+        camera::visibility::{SetViewVisibility, ViewVisibility},
+        mesh::skinning::SkinnedMeshInverseBindposes,
+    };
+    let (mut app, win, actor, _) = pointer_fixture();
+    app.add_plugins(TransformPlugin)
+        .init_asset::<SkinnedMeshInverseBindposes>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<Image>()
+        .init_resource::<Time>();
+    let w = app.world_mut();
+    w.resource_mut::<StudioState>().active_tab = StudioTab::Paint;
+    w.run_schedule(PreStartup);
+    w.run_schedule(PostUpdate);
+    let body = w.get::<crate::CreatureVisualRig>(actor).unwrap().body_entity;
+    // Simulate only the visibility pass. Rays hit the real Studio body.
+    w.get_mut::<ViewVisibility>(body).unwrap().set_visible();
+    let input = w.register_system(paint);
+    let click = |w: &mut World, pos| {
+        for down in [true, false] {
+            pointer(w, win, pos, down);
+            w.run_system(input).unwrap();
+        }
+    };
+    let center = Vec2::new(640., 380.);
+    for (i, kind) in
+        [BrushKind::Color, BrushKind::Wet, BrushKind::Dry, BrushKind::Trim, BrushKind::Grow, BrushKind::Comb]
+            .into_iter()
+            .enumerate()
+    {
+        w.resource_mut::<StudioState>().tools.brush = Some(kind);
+        // Start some strokes on the prior spot, others a few pixels away.
+        // Each is a single dab, even if there is no intervening hover.
+        click(w, center + Vec2::X * (i / 2) as f32 * 12.);
+        let strokes = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.design.paint;
+        assert_eq!(strokes.len(), i + 1, "{kind:?}");
+        assert_eq!(strokes[i].kind, kind);
+        assert_eq!(w.resource::<StudioHistory>().undo_stack.len(), i + 1);
+    }
+    let original = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    let mut s = w.resource_mut::<StudioState>();
+    s.tools.dropper = true;
+    s.tools.paint = [0, 255, 0];
+    click(w, center);
+    let s = w.resource::<StudioState>();
+    assert!(!s.tools.dropper);
+    assert_ne!(s.tools.paint, [0, 255, 0]);
+    assert_eq!(s.tools.brush, Some(BrushKind::Color));
+    assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, original);
+    click(w, Vec2::splat(20.));
+    assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, original);
 }

@@ -123,17 +123,39 @@ def check(folder, exe, tmp):
     demo = cli("tidepool/starter.png", "--attach", "tidepool/Parts/sail.fpart", "--dry-run")
     if demo["name"] != "Ripple" or not any(a["vertices"] for a in demo["attachments"]):
         raise RuntimeError("The game template must load its custom fin")
+    available = cli("--list-parts")["parts"]
+    catalog = {row["id"] for row in available if row["source"] == "catalog"}
+    samples = {row["id"] for row in available if row["source"] == "sample"}
     for name in ("Ochre", "Forest", "Pip", "Bramble"):
-        creature = cli(f"hearthlings/{name}.png", "--inspect")
+        creature = cli(f"creatures/{name}.png", "--inspect")
+        selected = cli("--starter", name.lower(), "--inspect")
+        if selected["digest"] != creature["digest"]:
+            raise RuntimeError(f"The bundled {name} differs from its editable card")
         if creature["name"] != name or not creature["attachments"]:
             raise RuntimeError(f"Could not read the {name} example")
-    parts = sorted((folder / "hearthlings" / "Parts").glob("*.fpart"))
-    if len(parts) != 29:
-        raise RuntimeError("Expected all 29 Hearthling parts")
+        for attachment in creature["attachments"]:
+            if not attachment["vertices"] and not attachment["region"] and attachment["part"] not in catalog:
+                raise RuntimeError(f"{name} requires an unknown part: {attachment['part']}")
+    parts = sorted((folder / "creatures" / "Parts").glob("*.fpart"))
+    tidepool = sorted((folder / "tidepool" / "Parts").glob("*.fpart"))
+    expected = {"sample-" + part.stem for part in parts}
+    expected.update("sample-tidepool-" + part.stem for part in tidepool)
+    if len(parts) < 48 or len(tidepool) < 6 or samples != expected:
+        raise RuntimeError("The Studio tray must include every example and template part")
+    for part in tidepool:
+        trial = cli("--starter", "blank", "--attach", part, "--dry-run")
+        embedded = cli("--starter", "blank", "--attach", "sample-tidepool-" + part.stem, "--dry-run")
+        if embedded["digest"] != trial["digest"]:
+            raise RuntimeError(f"The bundled Tidepool {part.stem} differs from its .fpart")
     for part in parts:
         trial = cli("--starter", "blank", "--attach", part, "--dry-run")
         attachment, = trial["attachments"]
-        if not attachment["vertices"] or attachment["tag"]["label"].lower().replace(" ", "-") != part.stem:
+        embedded = cli("--starter", "blank", "--attach", "sample-" + part.stem, "--dry-run")
+        if embedded["digest"] != trial["digest"]:
+            raise RuntimeError(f"The bundled {part.stem} differs from its .fpart")
+        if not attachment["vertices"] and attachment["part"] not in catalog:
+            raise RuntimeError(f"Missing geometry in {part.name}")
+        if attachment["tag"]["label"].lower().replace(" ", "-") != part.stem:
             raise RuntimeError(f"Could not place {part.name}")
     print("Verified bundled cards, edits, PNG, JSON, GLB and custom parts", card["digest"])
 
@@ -170,7 +192,7 @@ def main():
         for name in ("kilnivore.png", "cinders.fedit"):
             shutil.copyfile(ROOT / name, folder / name)
         shutil.copytree(ROOT / "templates" / "tidepool", folder / "tidepool")
-        shutil.copytree(ROOT / "examples" / "hearthlings", folder / "hearthlings")
+        shutil.copytree(ROOT / "examples" / "creatures", folder / "creatures")
         for name in ("LICENSE-MIT", "LICENSE-APACHE"):
             target = name + ".txt" if OS == "Windows" else name
             shutil.copyfile(ROOT / name, licenses / target)

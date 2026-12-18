@@ -28,18 +28,8 @@ impl DraggingLimbJoint {
     ) -> Option<Self> {
         // Fix the drag plane at the grabbed joint, even when changing leg
         // length causes the entire creature to be regrounded.
-        let joint = visual.transform_point(Vec3::from_array(pose.joints[joint_index]));
-        let at = |p| {
-            let ray = camera.viewport_to_world(view, p).ok()?;
-            let distance = ray.intersect_plane(joint, InfinitePlane3d::new(view.forward()))?;
-            Some(ray.get_point(distance))
-        };
-        let origin = at(cursor)?;
-        let step = |axis| {
-            // Use a wider baseline to keep subpixel precision at high zoom.
-            let delta = at(cursor + axis * 16.)? - origin;
-            Some(visual.rotation.inverse() * delta / (16. * visual.scale))
-        };
+        let (x_step, y_step) =
+            gizmo::drag_steps(camera, view, visual, Vec3::from_array(pose.joints[joint_index]), cursor)?;
         Some(Self {
             attachment_id: part.id,
             mirrored: pose.mirrored,
@@ -48,8 +38,8 @@ impl DraggingLimbJoint {
             height: visual.translation.y,
             before: part.clone(),
             pose: pose.clone(),
-            x_step: step(Vec2::X)?,
-            y_step: step(Vec2::Y)?,
+            x_step,
+            y_step,
             changed: false,
         })
     }
@@ -101,18 +91,23 @@ pub(super) fn hold_pose(
     }
 }
 
-/// The runtime grounds the lowest foot every frame. Cancel just that motion
-/// on the editor's parent while dragging, even during an async rebuild.
-/// Drive resets the studio parent on release. Game characters are untouched.
+/// Keep the torso under the pointer while moving a joint or trying a
+/// different limb. The stand follows the posed surface during this hold.
+/// Drive restores the studio parent on release.
 pub(super) fn hold_height(
     state: Res<StudioState>,
     mut subjects: Query<(&crate::CreatureVisualRig, &mut Transform), With<StudioCreatureRoot>>,
     transforms: Query<&Transform, Without<StudioCreatureRoot>>,
 ) {
-    let Some(drag) = &state.dragging_limb_joint else { return };
+    let height = state
+        .dragging_limb_joint
+        .as_ref()
+        .map(|d| d.height)
+        .or_else(|| state.tools.placement.as_ref().map(|(_, y)| *y));
+    let Some(height) = height else { return };
     let Ok((rig, mut parent)) = subjects.single_mut() else { return };
     if let Ok(child) = transforms.get(rig.root) {
-        parent.translation.y = drag.height - child.translation.y;
+        parent.translation.y = height - child.translation.y;
     }
 }
 
@@ -205,7 +200,7 @@ impl Handles<'_> {
     }
 
     pub fn draw(&self, state: &StudioState, g: &mut Gizmos<game::Guides>) {
-        if state.tools.edit != Tool::Move || state.placing_part_id.is_some() {
+        if state.tools.edit != Tool::Body || state.placing_part_id.is_some() {
             return;
         }
         let active = state
@@ -269,11 +264,7 @@ impl Handles<'_> {
 }
 
 impl Handles<'_> {
-    fn sockets(
-        &self,
-        desc: &ferracotta_core::PartDescriptor,
-        direct: Option<u32>,
-    ) -> impl Iterator<Item = (&SolvedLimbPose, Vec2)> {
+    fn sockets(&self, desc: &ferracotta_core::PartDescriptor) -> impl Iterator<Item = (&SolvedLimbPose, Vec2)> {
         let role = topology::tip_for(desc).map(|_| {
             if desc.default_role == PartRole::ManipulatorLimb {
                 PartRole::ManipulatorLimb
@@ -282,7 +273,7 @@ impl Handles<'_> {
             }
         });
         self.pose.limbs.iter().filter_map(move |l| {
-            if Some(l.role) != role && Some(l.attachment_id) != direct {
+            if Some(l.role) != role {
                 return None;
             }
             Some((l, self.center(*l.joints.last()?)?))
@@ -291,7 +282,7 @@ impl Handles<'_> {
 
     pub fn snap(&self, desc: &ferracotta_core::PartDescriptor, cursor: Vec2) -> Option<HoverSnapTarget> {
         let (limb, _) = self
-            .sockets(desc, None)
+            .sockets(desc)
             .map(|(l, p)| (l, p.distance(cursor)))
             .filter(|&(_, d)| d <= self.scale() * 26.)
             .min_by(|a, b| a.1.total_cmp(&b.1))?;
@@ -305,51 +296,21 @@ impl Handles<'_> {
         })
     }
 
-    // A direct drop can deliberately put a hoof on an arm, for example.
-    // Keep that freedom while magnetizing only matching wrists and ankles.
-    fn swap(&self, desc: &ferracotta_core::PartDescriptor, state: &StudioState) -> Option<u32> {
-        topology::tip_for(desc)?;
-        let HoverSnapTarget::Limb { parent_attachment_id, parent_mirrored, segment_index, t, .. } =
-            state.hover_snap.as_ref()?
-        else {
-            return None;
-        };
-        let parent = limb(self.pose, *parent_attachment_id, *parent_mirrored)?;
-        (*segment_index as usize + 2 == parent.joints.len() && *t >= 0.52).then_some(*parent_attachment_id)
-    }
-
-    pub fn draw_sockets(
-        &self,
-        desc: &ferracotta_core::PartDescriptor,
-        state: &StudioState,
-        single: bool,
-        g: &mut Gizmos<game::Guides>,
-    ) -> bool {
+    // Unoccupied matching wrists and ankles are targets. Once the part
+    // snaps, the renderer shows the actual replacement instead of guides.
+    pub fn draw_sockets(&self, desc: &ferracotta_core::PartDescriptor, g: &mut Gizmos<game::Guides>) {
         let s = self.scale();
-        let swap = self.swap(desc, state);
-        for (l, p) in self.sockets(desc, swap) {
-            let active = swap == Some(l.attachment_id)
-                && (!single
-                    || matches!(state.hover_snap,
-                Some(HoverSnapTarget::Limb { parent_mirrored, .. }) if parent_mirrored == l.mirrored));
+        for (_, p) in self.sockets(desc) {
             let at = |pos| gizmo::plane(self.camera, self.view, pos);
             let (Some(center), Some(edge)) = (at(p), at(p + Vec2::X * s)) else { continue };
             let unit = center.distance(edge);
             let iso = Isometry3d::new(center, self.view.rotation());
-            let r = if active { 18. } else { 13. };
-            let c = if active { Color::srgb(0.34, 1., 0.65) } else { Color::srgb(1., 0.75, 0.36) };
+            let c = Color::srgb(1., 0.75, 0.36);
             let dark = Color::srgb(0.075, 0.04, 0.03);
-            for (rad, col) in [(r + 1.5, dark), (r, c), (r - 1.5, c), (r - 3., dark)] {
+            for (rad, col) in [(14.5, dark), (13., c), (11.5, c), (10., dark), (3., c)] {
                 g.circle(iso, rad * unit, col);
             }
-            if active {
-                let check = [Vec2::new(-8., 0.), Vec2::new(-2., 6.), Vec2::new(9., -7.)];
-                g.linestrip(check.into_iter().filter_map(|v| at(p + v * s)), c);
-            } else {
-                g.circle(iso, 3. * unit, c);
-            }
         }
-        swap.is_some()
     }
 }
 
@@ -379,6 +340,7 @@ mod tests {
                 for side in [false, true] {
                     let (mut app, win, actor, _) = pointer_fixture();
                     let w = app.world_mut();
+                    w.resource_mut::<StudioState>().select_tool(Tool::Body);
                     let sys = w.register_system(handle_viewport_sculpt_and_snap);
                     let (id, origin) = handle_at(w, actor, role, i, side);
                     let before = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
@@ -419,6 +381,7 @@ mod tests {
     fn a_drag_holds_the_pose_and_respects_an_existing_pause() {
         let (mut app, win, actor, _) = pointer_fixture();
         let w = app.world_mut();
+        w.resource_mut::<StudioState>().select_tool(Tool::Body);
         let pick = w.register_system(handle_viewport_sculpt_and_snap);
         let hold = w.register_system(hold_pose);
         let (_, origin) = handle_at(w, actor, PartRole::LocomotionLimb, 2, false);
@@ -453,9 +416,12 @@ mod tests {
         assert!(matches!(w.resource::<StudioState>().hover_snap,Some(HoverSnapTarget::Limb {
             parent_attachment_id, parent_mirrored:true, ..
         }) if parent_attachment_id==id));
+        assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, before);
+        let preview = w.resource::<StudioState>().tools.placement.as_ref().unwrap().0.clone();
         pointer(w, win, near, false);
         w.run_system(sys).unwrap();
         let edited = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
+        assert_eq!(edited, preview.as_ref());
         edited.validate().unwrap();
         assert_eq!(
             edited

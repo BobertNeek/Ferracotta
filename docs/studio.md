@@ -17,39 +17,48 @@ This guide follows the current source. The original 0.1.0 download has a fixed c
 
 ## First creature
 
-1. Meet **Kilnivore** on the turntable, or press **G** to open the **Sculptiary** and pick another starter (or a bare spine).
-2. Hover or click the highlighted icon above the parts tray to choose a category. Drag an ear or horn onto the head. Scroll over it to resize, and right-drag the viewport to inspect both sides.
-3. Press **2** to paint. Pick a coat surface (try **Fur** or **Terracotta**), grab a swatch, and brush right onto the mesh. **Ctrl + Z** undoes anything you regret.
-4. Press **3** for **Test Drive** to walk, sprint, and jump around with live IK, then **1** to jump back to sculpting. **F** reframes the camera.
-5. Save an editable PNG creature card with **Ctrl + Shift + S** and reopen it with **Ctrl + O**. Send the original PNG file when sharing — apps that resize or recompress images strip out the embedded creature.
+1. Start with **Kilnivore** or click the framed face at the top to open the **Sculptiary**. The six featured creatures share the front shelf. The spine at the far left starts a blank body. The cube below it shows the older body plans.
+2. Open the category above the tray and choose **Ears**. Drag an ear over the head to see it in place. With the mirror on, you’ll see both ears. Release to keep them or right-click to cancel. Scroll over an ear to resize it.
+3. Click the curved arrows on the right to **Rotate**. Drag a colored ring or click an arrow to turn the ear 15°. The undo arrow at the top takes you back one step.
+4. Click the **brush** at the top to paint. Try **Fur** or **Terracotta**. To paint a patch, choose the small brush on the right, then a color, and drag across the body.
+5. Click the **running creature** for Test Drive. Choose the mountain, then click the ground to walk. Click the **hand** at the top to return to Build.
+6. Open **Sculptiary**, click the pencil, type a name and click the check mark. Use the disk inside Sculptiary to keep a card there, or the export arrow to save a PNG somewhere else. Send the original file when sharing. A resized or recompressed image can lose its editable data.
+
+When you close the desktop window with unsaved changes, you can save all five forms to the Sculptiary, discard the changes or keep editing. A photo, a single part or a rigged mesh does not save the editable creature.
+
+You can use the mouse for every editing tool. Use the keyboard to type names or labels.
 
 ## Build, paint and try a creature
 
 | Task | Controls |
 | --- | --- |
-| Orbit, pan, zoom | Right drag, middle drag, wheel over empty space. Ctrl + wheel always zooms. F frames the creature. |
-| Switch modes | 1 builds, 2 paints and 3 opens the movement preview. Esc returns to the previous editing context. |
-| Add a part | Hover or click the current category. Pick a group in the bubble, then drag a thumbnail onto the body. You can also click a thumbnail and then a socket. Right-click cancels placement. |
-| Reshape the body | Drag the torso in Move mode. B exposes individual vertebrae and two growth arrows. Drag between the nodes to lift the body and extend its legs. Hold Shift to sculpt off the center plane. Insert adds a node. |
-| Reuse parts | The stack icon opens My Parts. Choose a category in the bubble to filter. Pick it again to clear the filter. The back arrow returns to the catalog. Ctrl + P saves the selection, or the sculpted body if nothing is selected. |
-| Resize | Wheel over a part or vertebra. Press S for Size. Drag the center grip for uniform scale or a colored grip for one axis. On a limb, the blue grips adjust thickness at the shoulder, elbow, hand, hip, knee or foot. |
-| Rotate and reshape | Tab or R shows rotation rings. Hold Shift for 15° steps. M shows part-specific shape handles. Select a vertebra for twist or blend. |
-| Symmetry | A during placement creates one side. A-drag a mirrored part to separate the two sides. X cycles the selected part through single, centered and paired modes. Ctrl + F flips handedness or bend. |
-| Pose a limb | In Move mode, drag a hand or foot directly, or grab its mint cross. Drag the gold elbow or knee to bend the limb while keeping its tip in place. Orbit and drag again to adjust depth. Scroll over a joint to change its thickness. |
-| Move a limb | Drag the shoulder or hip, or hold Shift and drag the whole limb. Ctrl-drag a joint to split or reattach a section. Shift-drag a body accessory to offset it from the surface. |
-| Swap hands or feet | Pick an arm or foot in the tray. Aim for the wrist or ankle rings. A green check previews the swap. Hold A to replace only one side. |
-| Copy or remove | Alt-drag or Ctrl + D copies a part with its attached ornaments. Drag it clear of the model or back to the palette to remove it. Delete removes the selection. |
-| Paint | Select a coat, pattern, material and pigment channel. Use the palette, color field or eyedropper. Paint the body with color, wetness, drying, trimming, growth and directional comb tools. Brackets resize the brush. Select a part for its own finish and pigment. |
-| Preview | Select an activity or expression. Walk with WASD or the arrow keys, Shift to run, Space to jump. Click a destination in the arena. Try the ramp or enable the juvenile companion. P pauses. |
-| History | Ctrl + Z undoes. Ctrl + Y or Ctrl + Shift + Z redoes. History stays in memory. |
-| Save | Ctrl + S writes a JSON blueprint. Ctrl + Shift + S writes a PNG card with embedded data. Ctrl + O opens either. F12 saves a photo without editing controls. |
-| Exchange | Ctrl + I converts a model. Ctrl + E exports the selected form to Blender. Ctrl + Shift + E writes a rigged GLB without Blender. |
+| Orbit, pan, zoom | Right drag to orbit and middle drag to pan. Zoom with the lower right −/+ buttons or scroll over empty space. Ctrl + wheel always zooms. The frame button (F) fits the creature. |
+| Switch modes | The hand (1), brush (2) and running creature (3) along the top switch between Build, Paint and Test Drive. Hover any control to see its name. Click ? for help. |
+| Find a part | Each category includes the built-in parts, pieces from the examples and your saved shapes. Choose the grid icon for **All parts** to browse everything. Scroll over the tray or click the arrows below it to change pages. |
+| Add a part | Drag a thumbnail onto the creature, or click it and move the pointer over the surface. The preview follows the pointer. Release or click to place. Right-click cancels. |
+| Move an accessory | Choose the four arrows on the right. Drag ears, eyes and other accessories on the surface. The body and limbs stay put. |
+| Reshape the body | Select the spine on the right (B). Pull an end arrow to extend, drag a vertebra to shape it, or drag the torso between nodes to lift it. Use +/− to insert or remove a vertebra. Enable free dragging to move off the center plane (Shift). |
+| Reuse parts | Click the stack to see only **My Parts**. Pick any category to return to the full collection. The arrow into the tray (Ctrl + P) saves the selection, or the sculpted body with nothing selected. |
+| Resize | Scroll over the target or choose Size (S). Drag the mint grip for uniform scale or a colored grip for one axis. Blue grips change joint thickness. |
+| Rotate and reshape | Select Rotate (R or Tab) and a part. Drag the rings, enable the target for 15° snapping (Shift), or click the six arrows for precise steps. Reshape (M) shows the part’s shape handles. Select a vertebra in Body before switching tools to twist or blend it. |
+| Symmetry | Toggle the mirror before placement, or click it on a selection to cycle symmetry (X). Under the spark, choose separate and drag one side of a pair (A). The flip button reverses handedness or bend (Ctrl + F). |
+| Pose a limb | In Body, drag a hand or foot directly or grab its mint cross. Drag a gold elbow or knee to bend the limb while keeping the tip in place. Orbit and drag again to adjust depth. Scroll over a joint to resize it. |
+| Move a limb | In Body, drag the shoulder or hip. Under the spark, choose free dragging to move an entire limb (Shift), or the chain to split and reattach a section (Ctrl). The same free drag option in Move offsets accessories from the surface. Click the active option again to turn it off. |
+| Swap hands or feet | Pick an arm or foot in the tray and aim at a wrist or ankle ring. The new tip appears on the limb before you let go. Turn off the mirror first to replace only one side. |
+| Copy or remove | Click the overlapping squares (Ctrl + D) to duplicate the selection with its ornaments. For a drag copy, open the spark and click the copy option (Alt). Drag a part clear of the model or back to the tray, or click the trash can to remove it. |
+| Paint the coat | Choose the cube on the right for the whole coat. Select a theme, surface, pattern or color channel. Click a swatch or open the palette to mix a color. The eyedropper copies color from the creature to the active target. |
+| Paint a patch | Choose the brush, then the color. Use +/− to resize it. The droplet, sun, shears, fur and comb change wetness or grooming. The mirror paints both sides. The eraser clears the body’s brush strokes. |
+| Recolor one part | Choose the target on the right for Part Finish. Click the part, then pick its surface or color. In this mode the eraser resets only the selected part. |
+| Preview | Click the mountain and choose a destination in the arena. Use the run, jump and pause buttons. Keyboard controls are WASD or arrows, Shift, Space and P. |
+| History | The top arrows undo (Ctrl + Z) or redo (Ctrl + Y or Ctrl + Shift + Z). History stays in memory. |
+| Save | The disk (Ctrl + S) saves JSON. The export arrow (Ctrl + Shift + S) saves an editable PNG. The folder (Ctrl + O) opens either. The camera (F12) saves a clean photo. |
+| Exchange | The top import arrow (Ctrl + I) converts a model. The rig (Ctrl + E) exports the selected form to Blender. The cube (Ctrl + Shift + E) writes a rigged GLB. |
 
 ### Sculptiary and families
 
 The five bottom icons switch between baby, adult female, adult male, pregnant and elder. Each form has its own editable geometry and coat. The DNA tool regenerates the four alternatives from the adult female. Undo recovers overrides replaced by regeneration.
 
-Open **Sculptiary** with **G**. Its disk saves an editable PNG card in `Sculptiary/`. Existing cards in the older `creature_gallery/` directory remain readable. Choose two parents from starters, saved cards or files and click the heart to create an editable offspring. The host game controls health, intelligence, movement speed, perception and action outcomes.
+Open **Sculptiary** with the framed face (**G**). Click the pencil (**F2**) to change the name on all five forms. The check mark keeps the name in the editor. The disk saves an editable PNG card in `Sculptiary/`. Previous cards keep their original names. Existing cards in the older `creature_gallery/` directory remain readable. Choose two parents from starters, saved cards or files and click the heart to create an editable offspring. The host game controls health, intelligence, movement speed, perception and action outcomes.
 
 A JSON blueprint or **original PNG card** preserves all five forms and embedded converted meshes. Resizing or recompressing a card in an image editor can remove the embedded data. A photo is a picture only. Keep the original JSON for further work.
 
@@ -71,11 +80,11 @@ The converter reads evaluated geometry, vertex colors, simple material colors an
 
 On `main` after 0.1.0, Studio narrows simple hair ribbons using the opacity in their texture. The result is solid geometry. Complex shading networks, strand hair and Blender's lighting still need a new finish in Studio. A fitted body keeps its face in proportion when you generate a baby. You can then resize eyes or ears by hand.
 
-Compare [Ochre and Forest](../examples/hearthlings/) with Pip and Bramble. The first pair keeps the original mesh and the pose at import. The second pair uses parts from those sculpts on procedural bodies with working knees and animated hands.
+Compare [Ochre and Forest](../examples/creatures/) with Pip and Bramble. The first pair keeps the imported shapes and poses. The second pair uses parts from those sculpts on procedural bodies with working knees and animated hands.
 
 ### Keep and exchange meshes
 
-My Parts keeps each new shape as a self-contained `.fpart` recipe. Removing or undoing a placement leaves the library intact. Identical recipes share one shelf entry. An explicit classification on reimport updates the matching entry. Use **Ctrl + P** to keep a reshaped version. A game can also [send indexed triangles directly to review](../crates/bevy_ferracotta/README.md#review-meshes-from-a-host).
+My Parts keeps each new shape as a self-contained `.fpart` recipe. Removing or undoing a placement leaves the library intact. Identical recipes share one shelf entry. An explicit classification on reimport updates the matching entry. Use the tray’s save button (**Ctrl + P**) to keep a reshaped version. When a saved shape is identical to a bundled one, the category shows it once and **My Parts** keeps the saved entry. A game can also [send indexed triangles directly to review](../crates/bevy_ferracotta/README.md#review-meshes-from-a-host).
 
 The active form exports as a new skeleton with weighted meshes, vertex colors and sampled Walk and Greet clips. Blender opens the project in bind pose. To play a clip, select the armature and choose the action in Blender's Action Editor. GLB export also works from the engine-independent crate.
 

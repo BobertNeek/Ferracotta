@@ -485,11 +485,13 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
     let accent = rgb_u8_to_srgb_f32(coat.accent_rgb);
     let iris = rgb_u8_to_srgb_f32(coat.iris_rgb);
 
+    if let Some(profile) = companions::Smile::for_part(part_id) {
+        return companions::smile(profile, primary, secondary, accent);
+    }
     match part_id {
         "mark-pearls" => companions::pearls(primary, accent),
         "ear-brush" => companions::ear(primary, secondary, accent),
         "ear-fan" => companions::fan(primary, secondary, iris),
-        "mouth-kit" | "mouth-skipper" => companions::smile(part_id, primary, secondary, accent),
         "tuft-forelock" => companions::forelock(primary, secondary),
         "tuft-bib" => companions::bib(primary, accent),
         "fin-sunset" => companions::sail(primary, iris),
@@ -1311,7 +1313,9 @@ pub fn bake_limb_with_tip(
             EndEffectorKind::Paw if matches!(id, "leg-tide" | "leg-sock") => {
                 companions::paw(id, tip, r, primary, secondary)
             }
-            EndEffectorKind::Hand if id == "arm-mitten" => companions::mitten(tip, tip_dir, r, secondary),
+            EndEffectorKind::Hand if matches!(id, "arm-mitten" | "arm-relaxed") => {
+                companions::mitten(tip, tip_dir, r, secondary)
+            }
             EndEffectorKind::Tip if id == "tail-tide" => {
                 companions::fluke(tip, tip_dir, r, primary, rgb_u8_to_srgb_f32(coat.iris_rgb))
             }
@@ -1457,7 +1461,7 @@ pub fn bake_limb_with_tip(
         };
         // Keep hands, paws, toes, claws, hooves, pincers, clubs, and flippers crisp & fur-free
         // while keeping fluffy tail tips furry!
-        if matches!(id, "arm-mitten" | "leg-sock") {
+        if matches!(id, "arm-mitten" | "arm-relaxed" | "leg-sock") {
             for uv in &mut end_mesh.uvs {
                 uv[1] = -0.80;
             }

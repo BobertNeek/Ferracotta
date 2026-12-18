@@ -77,26 +77,46 @@ pub(super) fn brow(primary: V, secondary: V, accent: V) -> BakedMesh {
     m
 }
 
-fn lips(kit: bool, t: f32) -> V {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Smile {
+    Kit,
+    Whisker,
+    Skipper,
+}
+
+impl Smile {
+    pub(super) fn for_part(id: &str) -> Option<Self> {
+        match id {
+            "mouth-kit" => Some(Self::Kit),
+            "mouth-whisker" => Some(Self::Whisker),
+            "mouth-skipper" => Some(Self::Skipper),
+            _ => None,
+        }
+    }
+}
+
+fn lips(profile: Smile, t: f32) -> V {
+    let kit = profile != Smile::Skipper;
     let a = t.abs();
     let x = t * if kit { 0.253 } else { 0.257 };
-    let y = if kit {
-        -0.009 - 0.016 * (a * 7.49).sin() + 0.066 * a * a
-    } else {
-        -0.004 - 0.011 * (a * 8.18).sin() + 0.037 * a * a
+    let y = match profile {
+        Smile::Kit => -0.009 - 0.016 * (a * 7.49).sin() + 0.066 * a * a,
+        Smile::Whisker => -0.009 - 0.014 * (a * 7.31).sin() + 0.053 * a * a,
+        Smile::Skipper => -0.004 - 0.011 * (a * 8.18).sin() + 0.037 * a * a,
     };
     let z = if kit { 0.18 - 0.23 * a * a - 0.042 * smoothstep(0.0, 0.6, a) } else { 0.116 - 0.205 * a * a };
     [x, y, z]
 }
 
-fn pad(kit: bool, lower: bool, coat: V, dark: V, bridge: V) -> BakedMesh {
+fn pad(profile: Smile, lower: bool, coat: V, dark: V, bridge: V) -> BakedMesh {
+    let kit = profile != Smile::Skipper;
     // Walk a section around the lip. The upper and lower strips meet at
     // the same recessed crease and roll outwards on either side of it.
     // Both ends are buried in the cheeks.
     let mut mesh = rings(16, 65, |angle, i| {
         let t = i as f32 / 32. - 1.;
         let w = t.abs();
-        let [x, y, z] = lips(kit, t);
+        let [x, y, z] = lips(profile, t);
         let rim = 1. - smoothstep(0.414, 0.573, w);
         let line = lerp3(coat, dark, rim);
         let inside = lerp3(coat, dark, rim * 0.54);
@@ -121,8 +141,11 @@ fn pad(kit: bool, lower: bool, coat: V, dark: V, bridge: V) -> BakedMesh {
             (-0.001, -0.149, coat),
         ][k];
         let width = 1. - smoothstep(0.57, 1.01, w);
-        let rise = if lower { 1.07 - 0.16 * w } else { -1.428 + 0.962 * smoothstep(0.05, 0.45, w) };
-        let cheek_height = if lower { lerp(y, 0.04 * w * w - 0.012, smoothstep(0.016, 0.071, -h)) } else { y };
+        let (rise, cheek_height) = match (lower, profile) {
+            (false, _) => (-1.428 + 0.962 * smoothstep(0.05, 0.45, w), y),
+            (true, Smile::Whisker) => (1.18 - 0.21 * w, y),
+            (true, _) => (1.07 - 0.16 * w, lerp(y, 0.04 * w * w - 0.012, smoothstep(0.016, 0.071, -h))),
+        };
         let height = lerp(cheek_height, cheek_height * rim, smoothstep(0.6, 1., w)) + h * rise * width;
         let dip = if !lower && !kit && k >= 5 {
             // A pair of tapered depressions under the nostril rims.
@@ -150,10 +173,10 @@ fn pad(kit: bool, lower: bool, coat: V, dark: V, bridge: V) -> BakedMesh {
     mesh
 }
 
-pub(super) fn jaw(id: &str, accent: V, secondary: V) -> BakedMesh {
+pub(super) fn jaw(profile: Smile, accent: V, secondary: V) -> BakedMesh {
     let dark = lerp3(secondary, [0.105, 0.039, 0.032], 0.82);
-    let kit = id == "mouth-kit";
-    let mut chin = pad(kit, true, accent, dark, accent);
+    let kit = profile != Smile::Skipper;
+    let mut chin = pad(profile, true, accent, dark, accent);
     let mut tongue = bake_ellipsoid(
         [0., -0.026, if kit { 0.097 } else { 0.052 }],
         [0.060, 0.014, if kit { 0.041 } else { 0.033 }],
@@ -166,10 +189,10 @@ pub(super) fn jaw(id: &str, accent: V, secondary: V) -> BakedMesh {
     chin
 }
 
-pub(super) fn smile(id: &str, primary: V, secondary: V, accent: V) -> BakedMesh {
-    let kit = id == "mouth-kit";
+pub(super) fn smile(profile: Smile, primary: V, secondary: V, accent: V) -> BakedMesh {
+    let kit = profile != Smile::Skipper;
     let dark = lerp3(secondary, [0.09, 0.04, 0.032], 0.88);
-    let mut m = pad(kit, false, accent, dark, primary);
+    let mut m = pad(profile, false, accent, dark, primary);
     if kit {
         let mut nose = rings(36, 20, |a, i| {
             let u = (i as f32 / 19. - 0.5) * 3.119;
@@ -186,44 +209,86 @@ pub(super) fn smile(id: &str, primary: V, secondary: V, accent: V) -> BakedMesh 
         m.append(&bake_ellipsoid([0., 0.01, 0.181], [0.0027, 0.015, 0.0029], dark, 12, 6));
         mark_fur_free(&mut m);
         let warm = lerp3(accent, primary, 0.14);
-        for (base, first, middle, end, root, tip) in [
-            (
-                [0.095, 0.009, -0.011, 0.038, 0.028],
-                [0.159, 0.035, 0.054, 0.048, 0.064],
-                [0.261, 0.015, -0.022, 0.037, 0.083],
-                [0.351, 0.085, -0.174, 0.001, 0.001],
-                primary,
-                lerp3(primary, accent, 0.61),
-            ),
-            (
-                [0.074, -0.018, 0.009, 0.031, 0.034],
-                [0.15, 0.031, 0.081, 0.057, 0.071],
-                [0.246, 0.034, -0.046, 0.046, 0.083],
-                [0.36, 0.004, -0.199, 0.001, 0.001],
-                accent,
-                warm,
-            ),
-            (
-                [0.057, -0.05, -0.009, 0.046, 0.036],
-                [0.123, -0.042, 0.096, 0.072, 0.078],
-                [0.253, 0.019, -0.03, 0.047, 0.079],
-                [0.319, -0.073, -0.178, 0.001, 0.001],
-                accent,
-                warm,
-            ),
-            (
-                [0.052, -0.055, -0.028, 0.032, 0.022],
-                [0.113, -0.073, 0.059, 0.044, 0.088],
-                [0.204, -0.017, -0.052, 0.038, 0.074],
-                [0.27, -0.114, -0.132, 0.001, 0.001],
-                accent,
-                warm,
-            ),
-        ] {
+        let locks = if profile == Smile::Whisker {
+            [
+                (
+                    [0.096, 0.018, -0.018, 0.021, 0.016],
+                    [0.172, 0.035, 0.046, 0.048, 0.057],
+                    [0.269, 0.021, -0.046, 0.031, 0.058],
+                    [0.36, 0.064, -0.158, 0.001, 0.001],
+                    primary,
+                    lerp3(primary, accent, 0.51),
+                ),
+                (
+                    [0.095, -0.023, 0.012, 0.036, 0.021],
+                    [0.148, 0.029, 0.072, 0.055, 0.064],
+                    [0.258, -0.011, -0.002, 0.045, 0.067],
+                    [0.365, 0.008, -0.164, 0.001, 0.001],
+                    accent,
+                    warm,
+                ),
+                (
+                    [0.079, -0.049, 0.013, 0.026, 0.019],
+                    [0.158, -0.011, 0.06, 0.064, 0.074],
+                    [0.244, -0.071, -0.018, 0.042, 0.062],
+                    [0.313, -0.071, -0.138, 0.001, 0.001],
+                    accent,
+                    warm,
+                ),
+                (
+                    [0.084, -0.059, -0.028, 0.019, 0.015],
+                    [0.128, -0.052, 0.026, 0.052, 0.063],
+                    [0.201, -0.061, -0.021, 0.032, 0.041],
+                    [0.227, -0.121, -0.10, 0.001, 0.001],
+                    accent,
+                    warm,
+                ),
+            ]
+        } else {
+            [
+                (
+                    [0.095, 0.009, -0.011, 0.038, 0.028],
+                    [0.159, 0.035, 0.054, 0.048, 0.064],
+                    [0.261, 0.015, -0.022, 0.037, 0.083],
+                    [0.351, 0.085, -0.174, 0.001, 0.001],
+                    primary,
+                    lerp3(primary, accent, 0.61),
+                ),
+                (
+                    [0.074, -0.018, 0.009, 0.031, 0.034],
+                    [0.15, 0.031, 0.081, 0.057, 0.071],
+                    [0.246, 0.034, -0.046, 0.046, 0.083],
+                    [0.36, 0.004, -0.199, 0.001, 0.001],
+                    accent,
+                    warm,
+                ),
+                (
+                    [0.057, -0.05, -0.009, 0.046, 0.036],
+                    [0.123, -0.042, 0.096, 0.072, 0.078],
+                    [0.253, 0.019, -0.03, 0.047, 0.079],
+                    [0.319, -0.073, -0.178, 0.001, 0.001],
+                    accent,
+                    warm,
+                ),
+                (
+                    [0.052, -0.055, -0.028, 0.032, 0.022],
+                    [0.113, -0.073, 0.059, 0.044, 0.088],
+                    [0.204, -0.017, -0.052, 0.038, 0.074],
+                    [0.27, -0.114, -0.132, 0.001, 0.001],
+                    accent,
+                    warm,
+                ),
+            ]
+        };
+        for (base, first, middle, end, root, tip) in locks {
             let mut cheek = lock([base, first, middle, end], UP, root, tip);
-            // Keep the short hairs directed away from the smile.
-            for (uv, p) in cheek.uvs.iter_mut().zip(&cheek.positions) {
-                uv[1] = -1. + 0.52 * smoothstep(0.067, 0.287, p[0]);
+            if profile == Smile::Whisker {
+                trim(&mut cheek, 0.24);
+            } else {
+                // Keep the short hairs directed away from the smile.
+                for (uv, p) in cheek.uvs.iter_mut().zip(&cheek.positions) {
+                    uv[1] = -1. + 0.52 * smoothstep(0.067, 0.287, p[0]);
+                }
             }
             mirrored(&mut m, cheek);
         }

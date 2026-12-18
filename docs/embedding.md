@@ -132,7 +132,7 @@ pub fn install_locked_creator(app: &mut App) -> Result<(), String> {
 }
 ```
 
-Changing a local `studio.json` or personal library has no effect on this setup. Rebuild the game to change the included assets. For a game with unlocks or shared saves, check the accepted blueprint against the player's permissions before applying it.
+The desktop Studio combines its own catalog, examples and personal library. A game using `StudioTemplate` only sees the parts its rules allow, plus any recipes you explicitly include. Changing a local `studio.json` or personal library has no effect on this setup. Rebuild the game to change the included assets. For a game with unlocks or shared saves, check the accepted blueprint against the player's permissions before applying it.
 
 ## Add a mesh
 
@@ -142,7 +142,7 @@ Open the model in Studio, choose **One part**, assign its category, type, name a
 ferracotta --open templates/tidepool/sail.obj --as part --category wings --type Fin --label Sail --pair --export sail.fpart
 ```
 
-The example already includes that fin. You can also copy any [Hearthling part](../examples/hearthlings/Parts/) into the template's `Parts/` folder and restart to see it in the tray. To make another recipe, edit a creature, run `ferracotta my-card.png --inspect` to find an attachment ID, then run `ferracotta my-card.png --part-id 3 --export plume.fpart`. The saved recipe carries the mesh or procedural settings. Players don't need Blender.
+The example already includes that fin. You can also copy any [sample part](../examples/creatures/Parts/) into the template's `Parts/` folder and restart to see it in the tray. To make another recipe, edit a creature, run `ferracotta my-card.png --inspect` to find an attachment ID, then run `ferracotta my-card.png --part-id 3 --export plume.fpart`. The saved recipe carries the mesh or procedural settings. Players don't need Blender.
 
 ## Reskin the menu
 

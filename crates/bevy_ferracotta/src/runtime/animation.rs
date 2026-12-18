@@ -63,6 +63,7 @@ type AnimatedRoot<'a> = (
     &'a mut CreatureVisualRig,
     Ref<'a, GlobalTransform>,
     Option<Ref<'a, CreatureGround>>,
+    Option<&'a PlacementPreview>,
 );
 
 pub(super) fn animate_creatures(
@@ -71,7 +72,7 @@ pub(super) fn animate_creatures(
     mut transforms: Query<&mut Transform>,
 ) {
     let dt = time.delta_secs().min(0.08);
-    for (bp, mut driver, mut rig, world, ground) in &mut roots {
+    for (bp, mut driver, mut rig, world, ground, preview) in &mut roots {
         if !driver.paused {
             driver.time_sec += dt;
             if driver.turntable_spin_rad_per_sec != 0. {
@@ -97,7 +98,7 @@ pub(super) fn animate_creatures(
             continue;
         }
         rig.since_pose = (rig.since_pose - rig.tier.period()).clamp(0., rig.tier.period());
-        let bp = &bp.blueprint;
+        let bp = preview.map_or(&bp.blueprint, |p| p.0.as_ref());
         let mut pose = solve_creature_pose(bp, driver.activity, driver.time_sec, driver.speed, driver.ground_y);
         reach(bp, &mut pose, &driver);
         let feet = ground

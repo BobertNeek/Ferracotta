@@ -310,12 +310,12 @@ impl Menu {
             SetActivity(..) => self.rules.test_drive,
             AutoGenAllForms | MutateSlight => false,
             Tool(cmd) => match cmd {
-                C::Finish(_) | C::Frame | C::QuickHelp => true,
+                C::Finish(_) | C::Frame | C::Zoom(_) | C::QuickHelp => true,
                 C::Light => self.rules.lighting,
                 C::Edit(_)
                 | C::TogglePair
                 | C::ToggleExtras
-                | C::Shape(_)
+                | C::Drag(_)
                 | C::Flip
                 | C::MirrorAcross
                 | C::Categories
@@ -329,7 +329,7 @@ impl Menu {
                 | C::ClearPaint
                 | C::StampPair => self.rules.paint && self.rules.palette.is_none(),
                 C::Companion => self.rules.test_drive && self.rules.forms,
-                C::Emotion(_) | C::Arena | C::Jump | C::Dance | C::Sing | C::Home => self.rules.test_drive,
+                C::Emotion(_) | C::Sprint | C::Arena | C::Jump | C::Dance | C::Sing | C::Home => self.rules.test_drive,
                 _ => false,
             },
         }

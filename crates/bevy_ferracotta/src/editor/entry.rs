@@ -1,0 +1,87 @@
+//! Shared, single-line keyboard entry for artwork labels and creature names.
+use bevy::input::keyboard::{KeyCode, KeyboardInput};
+
+pub(super) struct TextEntry<F = ()> {
+    pub field: F,
+    pub buffer: String,
+    cursor: usize,
+    pub replace: bool,
+}
+
+impl<F> TextEntry<F> {
+    pub fn selected(field: F, buffer: String) -> Self {
+        Self { field, cursor: buffer.chars().count(), buffer, replace: true }
+    }
+
+    pub fn display(&self, width: usize) -> String {
+        let mut text = self.buffer.clone();
+        if !self.replace {
+            text.insert(text.char_indices().nth(self.cursor).map_or(text.len(), |s| s.0), '|');
+        }
+        let len = text.chars().count();
+        if len <= width {
+            return text;
+        }
+        // Keep the caret visible when editing either end of a long name.
+        let start = self.cursor.saturating_sub(width / 2).min(len - (width - 2));
+        let mut out = String::new();
+        if start > 0 {
+            out.push('…');
+        }
+        out.extend(text.chars().skip(start).take(width - 2));
+        if start + width - 2 < len {
+            out.push('…');
+        }
+        out
+    }
+
+    pub fn key(&mut self, event: &KeyboardInput, ctrl: bool, limit: usize) {
+        let len = self.buffer.chars().count();
+        match event.key_code {
+            KeyCode::KeyA if ctrl => {
+                self.replace = true;
+                self.cursor = len;
+                return;
+            }
+            KeyCode::ArrowLeft => self.cursor = if self.replace { 0 } else { self.cursor.saturating_sub(1) },
+            KeyCode::ArrowRight => self.cursor = if self.replace { len } else { (self.cursor + 1).min(len) },
+            KeyCode::Home => self.cursor = 0,
+            KeyCode::End => self.cursor = len,
+            KeyCode::Backspace | KeyCode::Delete => {
+                if self.replace {
+                    self.buffer.clear();
+                    self.cursor = 0;
+                } else {
+                    let before = event.key_code == KeyCode::Backspace;
+                    if before && self.cursor == 0 {
+                        return;
+                    }
+                    self.cursor -= usize::from(before);
+                    if let Some((index, _)) = self.buffer.char_indices().nth(self.cursor) {
+                        self.buffer.remove(index);
+                    }
+                }
+            }
+            _ if !ctrl => {
+                let Some(text) = &event.text else {
+                    return;
+                };
+                for c in text.chars().filter(|c| !c.is_control()) {
+                    if self.replace {
+                        self.buffer.clear();
+                        self.cursor = 0;
+                        self.replace = false;
+                    }
+                    if self.buffer.chars().count() >= limit {
+                        break;
+                    }
+                    let index = self.buffer.char_indices().nth(self.cursor).map_or(self.buffer.len(), |v| v.0);
+                    self.buffer.insert(index, c);
+                    self.cursor += 1;
+                }
+            }
+            _ => return,
+        }
+        self.replace = false;
+    }
+}

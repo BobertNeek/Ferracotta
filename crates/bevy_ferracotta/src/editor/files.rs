@@ -1,12 +1,14 @@
 //! Native file dialogs and bounded card IO. A card is an ordinary RGBA PNG
 //! with one compressed UTF-8 record before IDAT. No files are referenced by
 //! the record, including for converted Blender meshes.
+mod close;
 use super::*;
 use bevy::{
     render::view::screenshot::{Screenshot, ScreenshotCaptured},
     tasks::{block_on, poll_once, IoTaskPool, Task},
     window::FileDragAndDrop,
 };
+pub use close::StudioCloseGuard;
 use std::{
     fs,
     io::{self, Read, Write},
@@ -185,7 +187,7 @@ enum Outcome {
     Program([u8; 32], Box<ferracotta_core::edit::Edited>),
     Shelf(library::Page, Option<(String, bool)>),
     Open(Box<CreatureBlueprint>, Option<usize>),
-    Wrote(PathBuf, bool),
+    Wrote(PathBuf, bool, Option<[u8; 32]>),
     Gallery(Vec<Preview>, usize),
     Photo(PathBuf),
     Cancelled,
@@ -195,6 +197,7 @@ enum Outcome {
 pub(super) struct Io {
     task: Option<Task<Result<Outcome, String>>>,
     review_parent: Option<usize>,
+    saved: Option<[u8; 32]>,
     photo: Option<(PathBuf, u8)>,
 }
 
@@ -233,7 +236,7 @@ fn shelf_item(base: &Path, item: &ferracotta_core::PartBlueprint, place: bool) -
 }
 
 fn show_item(base: &Path, key: String, place: bool) -> Result<Outcome, String> {
-    let page = library::page(base, 0, Some(&key), None)?;
+    let page = library::page(base, 0, Some(&key))?;
     Ok(Outcome::Shelf(page, Some((key, place))))
 }
 
@@ -243,6 +246,7 @@ fn open_input(
     parent: Option<usize>,
     action: FileAction,
     bp: &CreatureBlueprint,
+    samples: Option<&StudioSamples>,
 ) -> Result<Outcome, String> {
     let ext = ext(path);
     let model = matches!(ext.as_str(), "blend" | "glb" | "gltf" | "obj" | "fbx");
@@ -257,10 +261,16 @@ fn open_input(
             .take(ferracotta_core::edit::MAX_PROGRAM_BYTES as u64 + 1)
             .read_to_end(&mut data)
             .map_err(err)?;
-        let change = ferracotta_core::edit::apply(bp, &data, |key| lib.open(key)).map_err(err)?;
+        let change = ferracotta_core::edit::apply(bp, &data, |key| {
+            samples.map_or_else(|| lib.open(key), |s| s.resolve(key, &lib))
+        })
+        .map_err(err)?;
         return Ok(Outcome::Program(bp.digest(), Box::new(change)));
     }
     if ext == "fpart" {
+        if parent.is_some() {
+            return Err("Choose a whole creature as the parent".into());
+        }
         return shelf_item(base, &library::read(path)?, true);
     }
     if model {
@@ -286,15 +296,23 @@ async fn request(
     bp: CreatureBlueprint,
     parent: Option<usize>,
     style: StudioTheme,
+    samples: Option<StudioSamples>,
 ) -> Result<Outcome, String> {
     use FileAction::*;
     if let Some(p) = path {
-        return open_input(&p, &base, parent, action, &bp);
+        return open_input(&p, &base, parent, action, &bp, samples.as_ref());
     }
     match action {
+        Example(id) => {
+            let bp = samples.ok_or("No examples are installed")?.open(id)?;
+            if parent.is_none() {
+                library::collect(&base, &bp)?;
+            }
+            Ok(Outcome::Open(Box::new(bp), parent))
+        }
         Choose(i) if i < STARTERS.len() => Ok(Outcome::Open(Box::new(starter(i)), parent)),
         Choose(_) => Err("Sculptiary entry no longer available".into()),
-        Stash => Ok(Outcome::Wrote(stash(&base, &bp, &style)?, true)),
+        Stash => Ok(Outcome::Wrote(stash(&base, &bp, &style)?, true, Some(bp.digest()))),
         AsPart | AsCreature => Err("Select a model before converting".into()),
         SavePart(selected) => {
             use ferracotta_core::PartBlueprint;
@@ -315,20 +333,22 @@ async fn request(
                 file.add_filter("Ferracotta", &["json", "png", "fpart", "fedit", "blend", "glb", "gltf", "obj", "fbx"])
             };
             let Some(file) = file.pick_file().await else { return Ok(Outcome::Cancelled) };
-            open_input(file.path(), &base, parent, action, &bp)
+            open_input(file.path(), &base, parent, action, &bp, samples.as_ref())
         }
         Save | Card | Photo | Glb | ExportBlend => {
-            let suffix = match action {
-                Save => "json",
-                Glb => "glb",
-                ExportBlend => "blend",
-                _ => "png",
+            // A photo and a card are both PNGs. Keep their suggested names
+            // distinct so taking a picture cannot silently replace the model.
+            let (suffix, label) = match action {
+                Save => ("json", "Editable creature"),
+                Glb => ("glb", "Rigged glTF model"),
+                ExportBlend => ("blend", "Blender project"),
+                Photo => ("png", "Photo only"),
+                _ => ("png", "Editable creature card"),
             };
-            let dialog = rfd::AsyncFileDialog::new().add_filter("Ferracotta", &[suffix]).set_file_name(format!(
-                "{}.{}",
-                safe_name(&bp.name),
-                suffix
-            ));
+            let name = safe_name(&bp.name);
+            let stem = if action == Photo { format!("{name}-photo") } else { name };
+            let dialog =
+                rfd::AsyncFileDialog::new().add_filter(label, &[suffix]).set_file_name(format!("{stem}.{suffix}"));
             let Some(file) = dialog.save_file().await else { return Ok(Outcome::Cancelled) };
             let mut path = file.path().to_owned();
             if path.extension().is_none() {
@@ -344,7 +364,7 @@ async fn request(
                 return Ok(Outcome::Photo(path));
             }
             write_with_theme(&bp, &path, &style)?;
-            Ok(Outcome::Wrote(path, false))
+            Ok(Outcome::Wrote(path, false, matches!(action, Save | Card).then(|| bp.digest())))
         }
     }
 }
@@ -375,6 +395,7 @@ fn capture(path: PathBuf) -> impl FnMut(On<ScreenshotCaptured>, ResMut<StudioSta
 pub(super) fn update(
     mut commands: Commands,
     mut io: ResMut<Io>,
+    samples: Option<Res<StudioSamples>>,
     mut review: ResMut<ImportReview>,
     style: Res<StudioTheme>,
     mut state: ResMut<StudioState>,
@@ -421,6 +442,7 @@ pub(super) fn update(
     if let Some(job) = io.task.as_mut() {
         let Some(result) = block_on(poll_once(job)) else { return };
         io.task = None;
+        state.tools.loading_gallery = false;
         if review.active() {
             if let Err(error) = result {
                 review.finish(Some(error));
@@ -483,9 +505,12 @@ pub(super) fn update(
                     state.active_tab = StudioTab::Sculpt;
                     state.tools.gallery = false;
                     state.tools.parent = None;
-                    state.tools.edit = Tool::Move;
+                    if place {
+                        state.select_tool(Tool::Move);
+                        state.selected_node = None;
+                        state.selected_attachment = None;
+                    }
                     state.active_part_category = library::CATEGORY.into();
-                    state.tools.shelf.filter = None;
                     state.tools.shelf.refresh = false;
                     state.placing_part_id = place.then_some(key);
                     state.tools.notice = Some(
@@ -512,6 +537,8 @@ pub(super) fn update(
                 history.sync(&bank);
                 history.push(bp.blueprint.clone());
                 bank.load_from_blueprint(*data);
+                // Reviewed imports are already archived in the Sculptiary.
+                io.saved = Some(bank.pack_for_save().digest());
                 history.sync(&bank);
                 bp.blueprint = bank.female.clone();
                 bp.mark_dirty();
@@ -525,10 +552,15 @@ pub(super) fn update(
                 state.tools.refresh_gallery = true;
                 state.tools.shelf.refresh = true;
                 state.tools.gallery = false;
-                state.tools.edit = Tool::Move;
+                state.select_tool(if bp.blueprint.attachments.is_empty() { Tool::Body } else { Tool::Move });
                 state.tools.notice = Some(format!("Opened {}", bp.blueprint.name));
             }
-            Ok(Outcome::Wrote(path, stash)) => {
+            Ok(Outcome::Wrote(path, stash, digest)) => {
+                if let Some(digest) = digest {
+                    // Use the snapshot dispatched to the IO worker. The user
+                    // can keep editing while the file dialog is open.
+                    io.saved = Some(digest);
+                }
                 state.tools.notice = Some(format!("Saved {}", path.file_name().unwrap_or_default().to_string_lossy()));
                 if stash {
                     state.tools.page = 0;
@@ -579,7 +611,10 @@ pub(super) fn update(
         };
         let mut snapshot = bank.clone();
         snapshot.store_current(&bp.blueprint);
-        let parent = if matches!(action, FileAction::Choose(_) | FileAction::Open | FileAction::Blend) {
+        let parent = if matches!(
+            action,
+            FileAction::Choose(_) | FileAction::Example(_) | FileAction::Open | FileAction::Blend
+        ) {
             state.tools.parent
         } else {
             None
@@ -596,16 +631,18 @@ pub(super) fn update(
         if export {
             state.tools.notice = Some("Preparing the selected form and its skeleton…".into());
         }
-        io.task = Some(IoTaskPool::get().spawn(request(action, path, base, document, parent, style)));
-    } else if state.active_part_category == library::CATEGORY && state.tools.shelf.refresh && !state.tools.gallery {
-        state.tools.shelf.refresh = false;
-        let page = state.tools.parts_page;
-        let filter = state.tools.shelf.filter;
-        io.task = Some(
-            IoTaskPool::get().spawn(async move { Ok(Outcome::Shelf(library::page(&base, page, None, filter)?, None)) }),
-        );
+        io.task = Some(IoTaskPool::get().spawn(request(
+            action,
+            path,
+            base,
+            document,
+            parent,
+            style,
+            samples.as_deref().cloned(),
+        )));
     } else if state.tools.gallery && state.tools.refresh_gallery {
         state.tools.refresh_gallery = false;
+        state.tools.loading_gallery = true;
         io.task = Some(IoTaskPool::get().spawn(async move {
             let (items, skipped) = list(&base)?;
             Ok(Outcome::Gallery(items, skipped))

@@ -34,13 +34,70 @@ pub(super) struct Hud {
     items: Vec<Cell>,
     hover: Option<usize>,
     flyout_until: f32,
+    wheel: f32,
     suppress_hover: bool,
     color_drag: Option<Art>,
+    color_source: [u8; 3],
     changed: f32,
-    carried: Option<(Entity, String, bool)>,
+    carried: Option<(Entity, String)>,
     tip: Option<Entity>,
     tip_text: String,
     message: Option<(String, f32)>,
+}
+
+pub(super) fn scroll(
+    mut hud: ResMut<Hud>,
+    mut state: ResMut<StudioState>,
+    mouse_buttons: Res<ButtonInput<MouseButton>>,
+    mut wheel: MessageReader<MouseWheel>,
+) {
+    let scroll = scaling::wheel_lines(wheel.read());
+    if state.active_tab == StudioTab::Sculpt
+        && !state.tools.gallery
+        && !state.tools.quick_help
+        && !state.tools.hidden
+        && state.tools.import.is_none()
+        && !state.left(&mouse_buttons).held
+    {
+        if let Some(page) = hud.scroll_parts(scroll) {
+            state.browse_parts(page);
+        }
+    }
+}
+
+impl Hud {
+    /// Only intercept a wheel gesture within the paged tray. Accumulate
+    /// fractional trackpad scroll, using the same destinations as the buttons.
+    pub(super) fn scroll_parts(&mut self, lines: f32) -> Option<usize> {
+        let inside = self.hover.and_then(|i| self.items.get(i)).is_some_and(|c| {
+            matches!(c.action, Some(Act::SelectPart(_) | Act::Tool(Cmd::Browse(_))))
+                || c.shape == Shape::Panel
+                    && self
+                        .items
+                        .iter()
+                        .any(|p| matches!(p.action, Some(Act::SelectPart(_))) && c.rect.contains(p.rect.center()))
+        });
+        if !inside {
+            self.wheel = 0.;
+            return None;
+        }
+        if lines == 0. {
+            return None;
+        }
+        if self.wheel.signum() != lines.signum() {
+            self.wheel = 0.;
+        }
+        self.wheel += lines;
+        if self.wheel.abs() < 0.9 {
+            return None;
+        }
+        self.wheel = 0.;
+        let arrow = if lines < 0. { "next" } else { "back" };
+        self.items.iter().find_map(|c| match c.action {
+            Some(Act::Tool(Cmd::Browse(page))) if c.art == Some(Art::Glyph(arrow)) => Some(page),
+            _ => None,
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -55,6 +112,7 @@ enum Art {
     Spectrum,
     Value,
     Portrait(Handle<Image>),
+    Name(String),
 }
 #[derive(Default, Resource)]
 pub(super) struct Artwork(HashMap<Art, Handle<Image>>);
@@ -215,11 +273,11 @@ impl Artwork {
 
 fn shortcuts(tab: StudioTab, game: Option<&game::Menu>) -> String {
     let mode = match tab {
-        StudioTab::Sculpt => "BUILD\nHover the category to switch parts.\nDrag a part onto the creature.\nGold joint  Bend an elbow or knee\nMint cross  Move a hand or foot\nScroll over a grip to resize it.\nB  Spine    S  Size    R  Rotate    M  Shape\nAlt + drag  Copy a part",
+        StudioTab::Sculpt => "BUILD\nDrag from the tray to add a part.\nMove   Accessories only\nBody   Spine, limbs and joints  (B)\nRotate   Drag a ring or click arrows  (R)\nSpark   Copy, separate or join by dragging\nScroll over a grip to resize.",
         StudioTab::Paint if game.is_some_and(|m| m.rules.palette.is_some()) =>
             "PAINT\nChoose which color to change in the top row.\nPick a replacement from the tray below.",
-        StudioTab::Paint => "PAINT\nPick a swatch, then a brush.\nDrag over the creature to paint.\n[  Smaller brush      ]  Larger brush\nSelect a part to color it separately.",
-        StudioTab::TestDrive => "TEST DRIVE\nClick a destination or use WASD.\nShift  Run     Space  Jump\nP  Pause or resume",
+        StudioTab::Paint => "PAINT\nChoose a brush, then a swatch.\nDrag over the body to paint.\n[  Smaller brush      ]  Larger brush\nUse Part Finish to recolor a part.",
+        StudioTab::TestDrive => "TEST DRIVE\nClick a destination or use WASD.\nRunning figure  Run     Jump icon  Jump\nPause or resume with the playback button",
     };
     if let Some(menu) = game {
         let tabs =
@@ -229,9 +287,53 @@ fn shortcuts(tab: StudioTab, game: Option<&game::Menu>) -> String {
                 .map(|(_, s)| s)
                 .collect::<Vec<_>>()
                 .join("     ");
-        return format!("{mode}\n\nRight drag  Orbit     F  Frame\nScroll on empty space to zoom.\n{tabs}\n\nEnter  Use this creature\nF1, Esc or click to close");
+        return format!("{mode}\n\nRight drag to orbit. Middle drag to pan.\nScroll on empty space to zoom. F to frame.\n{tabs}\n\nEnter  Use this creature\nF1, Esc or click to close");
     }
-    format!("{mode}\n\nRight drag  Orbit     F  Frame\nScroll on empty space to zoom.\n1  Build     2  Paint     3  Test Drive\nG  Starters and saved creatures\n\nCtrl Z  Undo     Ctrl S  Save JSON\nCtrl Shift S  Save an editable card\n\nF1, Esc or click to close")
+    format!("{mode}\n\nRight drag to orbit. Middle drag to pan.\nScroll on empty space to zoom. F to frame.\n1  Build     2  Paint     3  Test Drive\nG  Starters and saved creatures\n\nCtrl Z  Undo     Ctrl S  Save JSON\nCtrl Shift S  Save an editable card\n\nF1, Esc or click to close")
+}
+
+// Prefer the nearby clear space. Clamping a tooltip to the right edge
+// used to cover the very next tool in the column.
+fn tip_origin(size: Vec2, pos: Vec2, tip: Vec2, items: &[Cell]) -> Vec2 {
+    let pad = Vec2::splat(6.);
+    let limit = (size - tip - pad).max(pad);
+    let at = |x, y| Vec2::new(x, y).clamp(pad, limit);
+    let left = pos.x - tip.x - 20.;
+    let right = pos.x + 20.;
+    let below = pos.y + 24.;
+    let above = pos.y - tip.y - 22.;
+    let mut best = (f32::INFINITY, Vec2::ZERO);
+    for p in [
+        at(right, below),
+        at(left, below),
+        at(right, above),
+        at(left, above),
+        at(size.x - 180. * scale(size) - tip.x, below),
+        at(310. * scale(size), below),
+        at(pos.x - tip.x * 0.5, 96. * scale(size)),
+        at(pos.x - tip.x * 0.5, size.y - 96. * scale(size) - tip.y),
+    ] {
+        let bounds = Rect::from_corners(p - pad, p + tip + pad);
+        if bounds.contains(pos) {
+            continue;
+        }
+        let mut area = 0.;
+        for item in items.iter().filter(|cell| cell.action.is_some()) {
+            let overlap = bounds.intersect(item.rect).size();
+            area += overlap.x * overlap.y;
+        }
+        if area == 0. {
+            return p;
+        }
+        if area < best.0 {
+            best = (area, p);
+        }
+    }
+    if best.0.is_finite() {
+        best.1
+    } else {
+        at(right, below)
+    }
 }
 
 pub(super) fn scale(size: Vec2) -> f32 {
@@ -249,14 +351,15 @@ pub(super) fn input(
     if bank.is_changed() || history.context.is_none() {
         history.sync(&bank);
     }
-    let Some(cursor) = window.cursor_position() else {
+    let Some(cursor) = state.cursor(window) else {
         state.tools.over_ui = false;
         hud.hover = None;
         hud.suppress_hover = false;
         state.tools.category_open = false;
         return;
     };
-    if state.tools.quick_help && buttons.just_pressed(MouseButton::Left) {
+    let pointer::Left { press: click, held, released } = state.left(&buttons);
+    if state.tools.quick_help && click {
         // Closing help must not place, delete, or select whatever is behind it.
         state.tools.quick_help = false;
         state.tools.over_ui = true;
@@ -266,15 +369,15 @@ pub(super) fn input(
         hud.suppress_hover = true;
     }
     let hover = hud.items.iter().rposition(|item| item.rect.contains(cursor));
-    if !buttons.pressed(MouseButton::Left) {
+    if !held && !released {
         hud.color_drag = None;
     }
-    if buttons.just_pressed(MouseButton::Left) {
+    if click {
+        hud.color_source = paint_target(&state, &bp.blueprint).unwrap_or(state.tools.paint);
         hud.color_drag =
             hover.and_then(|i| hud.items[i].art.clone()).filter(|a| matches!(a, Art::Spectrum | Art::Value));
     }
     let modal = state.tools.gallery || state.tools.import.is_some() || state.tools.quick_help;
-    let click = buttons.just_pressed(MouseButton::Left);
     let trigger = hover.is_some_and(|i| hud.items[i].action == Some(Act::Tool(Cmd::Categories)));
     let now = time.elapsed_secs();
     if !trigger {
@@ -291,7 +394,7 @@ pub(super) fn input(
     });
     if modal || state.tools.hidden || state.active_tab != StudioTab::Sculpt {
         state.tools.category_open = false;
-    } else if trigger && !hud.suppress_hover && !buttons.pressed(MouseButton::Left) && state.placing_part_id.is_none() {
+    } else if trigger && !hud.suppress_hover && !held && state.placing_part_id.is_none() {
         state.tools.category_open = true;
         hud.flyout_until = now + 0.18;
     } else if state.tools.category_open {
@@ -310,11 +413,21 @@ pub(super) fn input(
         hud.hover = hover;
         hud.changed = time.elapsed_secs();
     }
-    let Some(item) = hover.and_then(|i| hud.items.get(i)) else { return };
+    // Hold the slider that received the press. A quick drag can end past
+    // either edge or over the other strip without ever landing on the edge.
+    let slider = hud.color_drag.is_some() && (held || released) && !modal;
+    let item = if slider {
+        state.tools.over_ui = true;
+        hud.items.iter().find(|c| c.art == hud.color_drag)
+    } else {
+        hover.and_then(|i| hud.items.get(i))
+    };
+    let Some(item) = item else { return };
     let Some(mut action) = item.action.clone() else { return };
-    if hud.color_drag.is_some() && item.art == hud.color_drag && buttons.pressed(MouseButton::Left) {
-        let uv = (cursor - item.rect.min) / item.rect.size();
-        let rgb = state.tools.paint;
+    if slider {
+        let uv = ((cursor - item.rect.min) / item.rect.size()).clamp(Vec2::ZERO, Vec2::ONE);
+        // Preserve hue even if a brightness drag passes through black.
+        let rgb = hud.color_source;
         let rgb = if item.art == Some(Art::Value) {
             let peak = rgb.into_iter().max().unwrap_or(255);
             if peak == 0 {
@@ -325,15 +438,14 @@ pub(super) fn input(
         } else {
             palette(uv.x, 1. - uv.y, 1.)
         };
-        if !buttons.just_pressed(MouseButton::Left) {
-            state.tools.paint = rgb;
-            if state.tools.brush.is_none() {
-                paint_color(&state, &mut bp, rgb);
+        if !click {
+            if paint_target(&state, &bp.blueprint).is_some_and(|current| current != rgb) {
+                paint_color(&mut state, &mut bp, &mut history, rgb, false);
             }
             return;
         }
         action = Act::Tool(Cmd::SetColor(rgb));
-    } else if !buttons.just_pressed(MouseButton::Left) {
+    } else if !click {
         return;
     }
     state.tools.category_open = false;
@@ -412,7 +524,7 @@ pub(super) fn render(
         if state.tools.hidden { Vec::new() } else { layout(size, &state, &bank, &registry, &bp.blueprint, driver) };
     let theme = *skin.theme;
     if hud.items != items || skin.changed() {
-        hud.hover = window.cursor_position().and_then(|p| items.iter().rposition(|c| c.rect.contains(p)));
+        hud.hover = state.cursor(window).and_then(|p| items.iter().rposition(|c| c.rect.contains(p)));
         *prev_hover = hud.hover;
         hud.cells.clear();
         if let Some(e) = hud.root.take() {
@@ -464,7 +576,15 @@ pub(super) fn render(
             }
             let parent = e.id();
             hud.cells.push(parent);
-            if let Some(key) = &cell.art {
+            if let Some(Art::Name(value)) = &cell.art {
+                commands.spawn((
+                    Text::new(value.clone()),
+                    TextFont { font: fonts.regular.clone(), font_size: 21. * s, ..default() },
+                    TextColor(rgb(theme.text)),
+                    Pickable::IGNORE,
+                    ChildOf(parent),
+                ));
+            } else if let Some(key) = &cell.art {
                 let art = match key {
                     Art::Glyph(name) => skin.node(name, rgb(theme.text), &mut images),
                     Art::Part(id) if state.tools.shelf.item(id).is_none() && registry.catalog.get(id).is_none() => {
@@ -518,23 +638,23 @@ pub(super) fn render(
     // The preview is a separate entity. Moving it never rebuilds the tray
     // or rerasterizes a saved mesh, and it cannot intercept a drop.
     let carried = state.placing_part_id.as_ref().filter(|_| {
-        !state.tools.hidden
+        state.hover_snap.is_none()
+            && !state.tools.hidden
             && !state.tools.over_ui
             && state.active_tab == StudioTab::Sculpt
-            && window.cursor_position().is_some()
+            && state.cursor(window).is_some()
     });
-    let snapped = state.hover_snap.is_some();
-    if let Some((e, id, prev)) = &hud.carried {
-        if carried != Some(id) || *prev != snapped {
+    if let Some((e, id)) = &hud.carried {
+        if carried != Some(id) {
             commands.entity(*e).try_despawn();
             hud.carried = None;
         }
     }
-    if let (Some(id), Some(pos)) = (carried, window.cursor_position()) {
+    if let (Some(id), Some(pos)) = (carried, state.cursor(window)) {
         let side = 60. * s.clamp(0.74, 1.6);
         let x = if pos.x + side + 30. < size.x { pos.x + 22. } else { pos.x - side - 22. };
         let y = (pos.y - side - 12.).max(4.);
-        if let Some((e, _, _)) = &hud.carried {
+        if let Some((e, _)) = &hud.carried {
             if let Ok(mut n) = tooltip.get_mut(*e) {
                 n.left = px(x);
                 n.top = px(y);
@@ -558,16 +678,16 @@ pub(super) fn render(
                         border_radius: BorderRadius::all(px(12. * s)),
                         ..default()
                     },
-                    ImageNode::new(handle).with_color(Color::WHITE.with_alpha(if snapped { 1. } else { 0.76 })),
+                    ImageNode::new(handle).with_color(Color::WHITE.with_alpha(0.76)),
                     BackgroundColor(rgb(theme.ink).with_alpha(0.81)),
-                    BorderColor::all(if snapped { Color::srgb(0.33, 1., 0.71) } else { rgb(theme.rim) }),
+                    BorderColor::all(rgb(theme.rim)),
                     Pickable::IGNORE,
                     UiTargetCamera(camera),
                     GlobalZIndex(42),
                     game::Owned,
                 ))
                 .id();
-            hud.carried = Some((entity, id.clone(), snapped));
+            hud.carried = Some((entity, id.clone()));
         }
     }
     let now = time.elapsed_secs();
@@ -608,11 +728,13 @@ pub(super) fn render(
     #[cfg(target_os = "macos")]
     let text = text.replace("Ctrl", "Cmd");
     let f = (14.5 * s).clamp(12., 22.);
-    let pos = window.cursor_position().unwrap_or(size * 0.5);
+    let pos = state.cursor(window).unwrap_or(size * 0.5);
     let width =
         (text.chars().count() as f32 * f * 0.61 + 22.).clamp(88., (size.x * 0.52).max(88.).min(350. * s.max(1.)));
-    let x = (pos.x + 17.).min(size.x - width - 7.).max(4.);
-    let y = if pos.y < size.y - 112. { pos.y + 24. } else { (pos.y - 92.).max(4.) };
+    let lines = (text.chars().count() as f32 * f * 0.58 / (width - 22.)).ceil().max(1.);
+    let tip_size = Vec2::new(width, lines * f * 1.4 + 18.);
+    let Vec2 { x, y } =
+        if text.is_empty() || pinned { Vec2::ZERO } else { tip_origin(size, pos, tip_size, &hud.items) };
     let (x, y, width) = if pinned {
         let w = (f * 19. + 24.).min((size.x - 12.).max(80.));
         ((size.x - w - 16. * s).max(6.), (84. * s).min((size.y - 19. * f).max(4.)), w)

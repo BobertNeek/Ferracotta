@@ -173,3 +173,70 @@ fn confirming_a_part_and_a_creature_routes_them_to_the_right_shelves() {
         }
     }
 }
+
+#[test]
+fn quick_drag_assigns_faces_at_both_ends_and_undo_restores_the_whole_region() {
+    use bevy::ecs::system::RunSystemOnce;
+    let (mut app, win, _, _) = super::super::tests::pointer_fixture();
+    let w = app.world_mut();
+    w.init_resource::<Assets<Image>>();
+    w.init_resource::<Messages<KeyboardInput>>();
+    w.init_resource::<Messages<MouseWheel>>();
+    let draft = draft(ImportMode::Creature);
+    let mut plan = draft.plan().clone();
+    while plan.groups.len() > 1 {
+        plan.remove(1);
+    }
+    let mut review = w.resource_mut::<ImportReview>();
+    review.open(draft, Some(plan.clone())).unwrap();
+    let s = review.current.as_mut().unwrap();
+    s.act(Action::New);
+    s.act(Action::Brush(Brush::Assign));
+    w.run_system_once(update).unwrap();
+    let view = &w.resource::<ImportReview>().current.as_ref().unwrap().view;
+    let viewport = Layout::new(w.get::<Window>(win).unwrap().size()).viewport;
+    let endpoints = [Vec2::new(0.42, 0.5), Vec2::new(0.58, 0.5)];
+    let faces = endpoints.map(|p| view.pick(p).expect("sample on the body"));
+    assert_ne!(faces[0], faces[1]);
+    for (uv, down) in endpoints.into_iter().zip([true, false]) {
+        super::super::tests::pointer(w, win, viewport.min + uv * viewport.size(), down);
+        w.run_system_once(update).unwrap();
+    }
+    let mut review = w.resource_mut::<ImportReview>();
+    let s = review.current.as_mut().unwrap();
+    for index in faces {
+        assert_eq!(s.plan.assignments[index], 1);
+    }
+    assert!(s.last_paint.is_none());
+    s.act(Action::Undo);
+    assert_eq!(s.plan.assignments, plan.assignments);
+}
+
+#[test]
+fn both_import_modes_offer_every_category_and_type_inside_the_view() {
+    let theme = StudioTheme::default();
+    for mode in [ImportMode::Part, ImportMode::Creature] {
+        let source = draft(mode);
+        let plan = source.plan().clone();
+        let mut s = Session::new(source, plan);
+        for size in [Vec2::new(480., 320.), Vec2::new(960., 600.), Vec2::new(1280., 760.)] {
+            let layout = Layout::new(size);
+            let verify = |s: &Session, options: Vec<Action>| {
+                let controls = panel::build(&layout, &theme, s, default(), None, None);
+                for action in options {
+                    let rect = controls.iter().find(|c| c.action == Some(action)).expect("menu option").rect;
+                    let hit = controls.iter().rfind(|c| c.action.is_some() && c.rect.contains(rect.center())).unwrap();
+                    assert!(hit.action == Some(action));
+                    assert!(rect.min.y >= layout.viewport.min.y && rect.max.cmple(size).all());
+                }
+            };
+            s.menu = Some(Menu::Category);
+            verify(&s, PartCategory::ALL.map(Action::Category).to_vec());
+            for cat in PartCategory::ALL {
+                s.act(Action::Category(cat));
+                s.act(Action::Toggle(Menu::Types));
+                verify(&s, cat.types().iter().copied().map(Action::Kind).collect());
+            }
+        }
+    }
+}

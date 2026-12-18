@@ -2,19 +2,35 @@ Ferracotta Studio — Start here
 
 {launch}
 
-Kilnivore is the default starter, and every piece on him is editable.
-Drag a horn or ear, scroll over it to resize, right-drag to orbit, and
-press F to reframe. Hover any icon for its name, or press F1 / click ?
-for the controls in your current mode.
+Hover an icon for a hint or click ? for help. Use the mouse to edit
+and the keyboard to type custom names. Shortcuts are optional.
 
-1   Build. Hover the highlighted category above the parts to choose another.
-    Drag a part onto the body. A ring with a check marks a hand or foot swap.
-    Drag the gold joint to move an elbow or knee. Drag the mint cross to
-    move the hand or foot. Scroll over either to resize it. Drag a shoulder
-    or hip to move the whole limb. Press B to edit the spine.
-2   Paint. Pick a surface (fur, scales, terracotta...), color, and brush.
-3   Test Drive. Click or use WASD to walk. Shift runs. Space jumps.
-G   Open the Sculptiary to switch starters, load cards, or breed creatures.
+The framed face opens the Sculptiary (G). Pick a creature or click the
+spine at the far left to start from scratch. The cube below it shows
+the older body plans. Use the pencil to name the creature. Click the
+check mark, then the disk in Sculptiary to save it there.
+
+The tray includes 90 catalog parts, 48 pieces from the examples and
+six Tidepool recipes. Your saved shapes appear alongside them.
+Pick the grid icon for All parts to see everything.
+Scroll over the tray or click the arrows below it to turn the page.
+Click the stack to see your own parts. Pick any category to return.
+
+Hand (1)    Build. Drag a piece over the body to see it in place.
+            Release to keep it or right-click to cancel.
+            Move edits accessories. Body (B) edits the spine and limbs.
+            Drag a shoulder or hip to relocate a limb, a gold joint to
+            bend it or a mint cross to place a hand or foot.
+            Choose Rotate (R), then drag a ring or click a 15° arrow.
+            Use the spark for free dragging, copies or splitting a pair.
+Brush (2)   Paint. Pick a surface for the whole coat. To paint a patch,
+            choose a brush first, then a color. To recolor one part,
+            click the target, the part and a swatch.
+Runner (3)  Test Drive. Choose the mountain and click a destination.
+            Use the buttons to sprint, jump and pause.
+
+Right drag to orbit, middle drag to pan. Scroll over a part to resize.
+Zoom with the lower right buttons or scroll over empty space.
 
 Saving & exporting
 
@@ -32,9 +48,9 @@ Try the sample files in this folder
 Drop kilnivore.png into Studio, then drop cinders.fedit onto him for a
 blue-glazed makeover with bigger horns. Ctrl + Z brings the raw clay back.
 
-Try the hearthlings folder. Ochre and Forest show whole-model imports.
+Try the creatures folder. Ochre and Forest show whole-model imports.
 Pip and Bramble reuse their parts on new bodies. Drop a PNG into Studio
-or drag a .fpart from hearthlings/Parts onto your own creature.
+or drag a .fpart from creatures/Parts onto your own creature.
 
 Model import (.blend, .glb, .obj, .fbx) and .blend export require a local
 Blender install. Everything else works offline without it. Your library lives

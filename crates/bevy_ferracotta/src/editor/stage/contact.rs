@@ -23,7 +23,7 @@ pub(super) fn setup(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: 
     }
     commands.spawn((
         game::Owned,
-        Stage,
+        Stage(0.),
         Transform::IDENTITY,
         Visibility::Inherited,
         Contacts {
@@ -34,29 +34,36 @@ pub(super) fn setup(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: 
     ));
 }
 
+type Subject<'a> = (
+    &'a CreatureBlueprintComponent,
+    &'a crate::runtime::CreatureVisualRig,
+    &'a CreatureAnimationDriver,
+    &'a Transform,
+    Option<&'a crate::runtime::PlacementPreview>,
+);
+
 pub(in crate::editor) fn update(
     mut commands: Commands,
-    mut stage: Query<(Entity, &mut Contacts, &Visibility), Without<Spot>>,
+    mut stage: Query<(Entity, &mut Contacts, &Visibility, &Transform), Without<Spot>>,
     mut spots: Query<(&mut Transform, &MeshMaterial3d<StandardMaterial>, &mut Visibility), With<Spot>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    subject: Query<
-        (&CreatureBlueprintComponent, &crate::runtime::CreatureVisualRig, &CreatureAnimationDriver, &GlobalTransform),
-        With<StudioCreatureRoot>,
-    >,
+    subject: Query<Subject, (With<StudioCreatureRoot>, Without<Spot>)>,
 ) {
-    let Ok((root, mut pool, visible)) = stage.single_mut() else { return };
+    let Ok((root, mut pool, visible, platform)) = stage.single_mut() else { return };
     if *visible == Visibility::Hidden {
         return;
     }
-    let Ok((bp, rig, driver, world)) = subject.single() else { return };
+    let Ok((bp, rig, driver, world, preview)) = subject.single() else { return };
     let Some(pose) = &rig.last_pose else { return };
-    let model = world.affine() * crate::runtime::visual_transform(driver, pose).compute_affine();
+    let bp = preview.map_or(&bp.blueprint, |p| p.0.as_ref());
+    let mut model = world.compute_affine() * crate::runtime::visual_transform(driver, pose).compute_affine();
+    model.translation.y -= platform.translation.y;
     let mut used = 0;
     for limb in &pose.limbs {
         if limb.role != ferracotta_core::PartRole::LocomotionLimb {
             continue;
         }
-        let Some(a) = bp.blueprint.attachments.iter().find(|a| a.id == limb.attachment_id) else { continue };
+        let Some(a) = bp.attachments.iter().find(|a| a.id == limb.attachment_id) else { continue };
         let Some(end) = a.limb_chain.as_ref().and_then(|c| c.segments.last()) else { continue };
         let Some(tip) = limb.joints.last() else { continue };
         let radius = end.end_radius * a.scale.iter().sum::<f32>() / 3.;

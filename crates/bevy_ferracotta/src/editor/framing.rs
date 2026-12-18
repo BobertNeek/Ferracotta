@@ -1,7 +1,12 @@
-//! Measure the actual posed surface once on Open or Frame. Static Bevy
+//! Measure the posed surface on Open, Frame or a completed edit. Static Bevy
 //! culling bounds include every possible limb swing and are too large here.
 use super::*;
 use bevy::mesh::{skinning::SkinnedMesh, VertexAttributeValues};
+
+// The tray ends at 292 and the widest tool strip starts at width - 166.
+// Leave equal padding on both sides of that clear area in every tool mode.
+pub(super) const CENTER_SHIFT: f32 = (292. - 166.) / 2.;
+const SIDE_MARGIN: f32 = (292. + 166.) / 2. + 10.;
 
 struct Frame {
     lo: Vec3,
@@ -14,7 +19,7 @@ struct Frame {
 
 impl Frame {
     fn new(window: Vec2, hidden: bool) -> Self {
-        let margin = if hidden { window * 0.07 } else { Vec2::new(205., 102.) * ui::scale(window) };
+        let margin = if hidden { window * 0.07 } else { Vec2::new(SIDE_MARGIN, 102.) * ui::scale(window) };
         let room = (window * 0.5 - margin).max(window * 0.13);
         let focal = window.y * 0.5 / std::f32::consts::FRAC_PI_8.tan();
         Self { lo: Vec3::INFINITY, hi: Vec3::NEG_INFINITY, edges: Vec4::NEG_INFINITY, factor: focal / room }
@@ -29,6 +34,11 @@ impl Frame {
         self.lo = self.lo.min(p);
         self.hi = self.hi.max(p);
         self.edges = self.edges.max(self.slopes(p));
+    }
+
+    fn fits(&self, camera: &StudioOrbitCamera, basis: Quat) -> bool {
+        let target = basis.inverse() * camera.target;
+        (self.edges - self.slopes(target)).max_element() <= camera.distance
     }
 
     fn finish(&self, basis: Quat) -> Option<StudioOrbitCamera> {
@@ -47,19 +57,49 @@ pub(super) const MAX_DISTANCE: f32 = 32.;
 type CreatureSurface = Or<(With<CreatureBodyMesh>, With<CreatureAttachmentMesh>)>;
 type Surface<'a> = (&'a Mesh3d, &'a ChildOf, &'a GlobalTransform, Option<&'a SkinnedMesh>);
 
+#[derive(Default)]
+struct Fit {
+    pending: bool,
+    viewport: Vec2,
+}
+
+#[derive(SystemParam)]
+pub(super) struct Framing<'w, 's> {
+    fit: Local<'s, Fit>,
+    orbit: ResMut<'w, StudioOrbitCamera>,
+    window: Query<'w, 's, &'static Window>,
+}
+
 pub(super) fn frame_subject(
+    Framing { mut fit, mut orbit, window }: Framing,
     mut state: ResMut<StudioState>,
-    mut orbit: ResMut<StudioOrbitCamera>,
-    window: Query<&Window>,
-    subject: Query<(&crate::CreatureVisualRig, &CreatureBlueprintComponent), With<StudioCreatureRoot>>,
+    subject: Query<(&crate::CreatureVisualRig, Ref<CreatureBlueprintComponent>), With<StudioCreatureRoot>>,
     meshes: Res<Assets<Mesh>>,
     pieces: Query<Surface, CreatureSurface>,
     transforms: Query<&GlobalTransform>,
 ) {
-    if !state.tools.frame {
-        return;
-    }
     let (Ok(window), Ok((rig, bp))) = (window.single(), subject.single()) else { return };
+    let resized = fit.viewport != window.size();
+    fit.viewport = window.size();
+    // Give a newly lengthened limb room without shifting the picking ray
+    // under a held handle. A deliberate pan or zoom lasts until Frame/Open.
+    if !state.tools.frame {
+        if state.tools.manual_view || state.active_tab != StudioTab::Sculpt || state.tools.hidden {
+            fit.pending = false;
+            return;
+        }
+        fit.pending |= bp.is_changed() || resized;
+        if !fit.pending
+            || state.tools.placement.is_some()
+            || state.dragging_limb_joint.is_some()
+            || state.dragging_node.is_some()
+            || state.dragging_attachment.is_some()
+            || state.scale_drag.is_some()
+            || state.tools.drag.is_some()
+        {
+            return;
+        }
+    }
     // A file drop can leave the previous rig on screen until the new
     // procedural mesh is ready. Keep the request pending during that bake.
     if bp.dirty || window.size().min_element() <= 0. {
@@ -103,7 +143,12 @@ pub(super) fn frame_subject(
             }
         }
     }
+    fit.pending = false;
+    if !state.tools.frame && frame.fits(&view, basis) {
+        return;
+    }
     if let Some(camera) = frame.finish(basis) {
+        state.tools.manual_view = false;
         *orbit = StudioOrbitCamera { yaw: view.yaw, pitch: view.pitch, ..camera };
         state.tools.frame = false;
     }
@@ -124,5 +169,9 @@ fn wide_and_near_features_stay_in_the_clear_viewport() {
             assert!(screen.max_element() < 1.);
         }
         assert_eq!(c.target.x, -0.5);
+        assert!(f.fits(&c, Quat::IDENTITY));
+        f.include(Vec3::Y * 12.);
+        assert!(!f.fits(&c, Quat::IDENTITY));
+        assert!(f.fits(&f.finish(Quat::IDENTITY).unwrap(), Quat::IDENTITY));
     }
 }

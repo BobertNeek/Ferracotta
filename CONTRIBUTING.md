@@ -32,6 +32,14 @@ cargo test --locked --workspace --all-features
 cargo check --locked -p bevy_ferracotta --no-default-features
 ```
 
+To check the example cards, their reusable parts and the compact copies built into Studio, run the following from the repository root. After changing a source card or a Tidepool part, append `-- --write` to rebuild the copies. Review the diff and run the check again.
+
+```sh
+cargo run --locked --release -p ferracotta --example prepare_samples
+```
+
+For a quick mouse test, launch `cargo run --locked --release --bin ferracotta -- --library target/studio-test --size 960x600`. Open a starter, drag a pair of ears onto its head, then cancel a second pair. Switch to Body and pull a foot below the stand. Check the view from the side. Change the finish on one part and reset it. Rename the creature in Sculptiary, save a card and reopen it. Check all five forms.
+
 The Blender tests are opt-in. With Blender installed, set `BLENDER_BIN` if it is outside the usual locations. Use disposable test inputs.
 
 ```sh

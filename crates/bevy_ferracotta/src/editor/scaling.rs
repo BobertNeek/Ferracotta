@@ -92,6 +92,81 @@ impl Grip {
     }
 }
 
+// High-resolution touchpads report physical pixels instead of line steps.
+// Integrate fractional motion, with a cap for a single batched frame.
+pub(super) fn wheel_lines<'a>(events: impl Iterator<Item = &'a MouseWheel>) -> f32 {
+    use bevy::input::mouse::MouseScrollUnit;
+    events
+        .filter(|ev| ev.y.is_finite())
+        .map(|ev| match ev.unit {
+            MouseScrollUnit::Pixel => ev.y / 40.,
+            MouseScrollUnit::Line => ev.y,
+        })
+        .sum::<f32>()
+        .clamp(-5., 5.)
+}
+
+pub(super) struct WheelStroke {
+    target: Target,
+    axis: Option<usize>,
+    when: std::time::Duration,
+}
+
+pub(super) fn scroll(
+    state: &mut StudioState,
+    history: &mut StudioHistory,
+    bp: &mut CreatureBlueprintComponent,
+    lines: f32,
+    now: std::time::Duration,
+) -> bool {
+    // Use the same per-axis limits as dragging the corresponding handle.
+    let grip = if let Some(grip) = state.hover_grip {
+        grip
+    } else {
+        let target = if let Some((id, _, joint)) = state.tools.hover_joint {
+            Target::Joint(id, joint)
+        } else if let Some(id) = state.hovered_attachment {
+            Target::Part(id)
+        } else if let Some(i) = state.hovered_node {
+            Target::Node(i)
+        } else {
+            return false;
+        };
+        Grip { target, axis: None, origin: Vec2::ZERO, end: Vec2::ZERO }
+    };
+    let before = bp.blueprint.clone();
+    let Some(_) = grip.apply(&before, &mut bp.blueprint, (lines * 0.10).exp()) else { return false };
+    if before == bp.blueprint {
+        return true;
+    }
+
+    // A scroll burst edits one target. Other edits, undo and form changes
+    // invalidate the burst so the next scroll always gets a fresh snapshot.
+    if !history.wheel.as_ref().is_some_and(|last| {
+        last.target == grip.target
+            && last.axis == grip.axis
+            && now.saturating_sub(last.when) < std::time::Duration::from_millis(350)
+    }) {
+        history.push(before);
+    }
+    history.wheel = Some(WheelStroke { target: grip.target, axis: grip.axis, when: now });
+    match grip.target {
+        Target::Node(index) => {
+            state.selected_node = Some(index);
+            state.selected_attachment = None;
+        }
+        Target::Part(id) | Target::Joint(id, _) => {
+            if state.hover_grip.is_none() {
+                state.selected_mirrored = state.tools.hover_joint.map_or(state.hovered_mirrored, |(_, side, _)| side);
+            }
+            state.selected_attachment = Some(id);
+            state.selected_node = None;
+        }
+    }
+    bp.mark_dirty();
+    true
+}
+
 pub(super) struct ScaleDrag {
     grip: Grip,
     start: Vec2,
@@ -137,7 +212,7 @@ pub(super) fn grips(
     camera: &Camera,
     view: &GlobalTransform,
 ) -> Vec<Grip> {
-    if state.placing_part_id.is_some() || !matches!(state.tools.edit, Tool::Move | Tool::Size) {
+    if state.placing_part_id.is_some() || !matches!(state.tools.edit, Tool::Move | Tool::Size | Tool::Body) {
         return Vec::new();
     }
     let mut result = Vec::new();
@@ -183,7 +258,9 @@ pub(super) fn grips(
         }
     };
     if let Some(id) = state.selected_attachment {
-        let Some(att) = bp.attachments.iter().find(|a| a.id == id) else { return result };
+        let Some(att) = bp.attachments.iter().find(|a| a.id == id && tools::pickable(state.tools.edit, a)) else {
+            return result;
+        };
         if att.limb_chain.is_some() {
             // Separate posing from sizing so small elbows and ankles never
             // sit underneath a second row of thickness grips.

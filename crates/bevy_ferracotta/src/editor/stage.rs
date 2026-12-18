@@ -6,7 +6,7 @@ use bevy::{
 };
 
 #[derive(Component)]
-pub(super) struct Stage;
+pub(super) struct Stage(f32);
 #[derive(Component)]
 pub(super) struct Key;
 #[derive(Component)]
@@ -43,6 +43,7 @@ pub(super) struct Backdrop(pub [Handle<StandardMaterial>; 3]);
 
 pub(super) mod contact;
 mod finish;
+pub(super) mod floor;
 pub(super) use finish::{apply, Tint};
 
 pub(super) fn setup(
@@ -113,7 +114,7 @@ pub(super) fn setup(
     ] {
         let mut platform = commands.spawn((
             game::Owned,
-            Stage,
+            Stage(y),
             tint,
             NotShadowReceiver,
             Mesh3d(meshes.add(Cylinder::new(radius, h).mesh().resolution(128))),
@@ -132,7 +133,7 @@ pub(super) fn setup(
     }
     commands.spawn((
         game::Owned,
-        Stage,
+        Stage(-0.001),
         Tint(|t| theme::mix(t.plinth, t.rim, 0.48)),
         NotShadowCaster,
         NotShadowReceiver,

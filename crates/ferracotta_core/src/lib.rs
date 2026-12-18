@@ -309,7 +309,7 @@ mod tests {
     #[test]
     fn all_starter_catalog_parts_bake_non_empty_procedural_meshes() {
         let catalog = PartCatalog::starter_library();
-        assert_eq!(catalog.len(), 88);
+        assert_eq!(catalog.len(), 90);
         for cat in STARTER_PART_CATEGORIES {
             let count = catalog.iter_category(cat).count();
             assert!(count >= 6, "category '{cat}' has only {count} starter parts");

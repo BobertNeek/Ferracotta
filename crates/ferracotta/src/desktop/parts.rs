@@ -65,11 +65,12 @@ pub(super) fn apply(
         data = serde_json::to_vec(&json!({"version":1,"form":options.form,"operations":ops}))
             .map_err(|e| e.to_string())?;
     }
+    let examples = samples();
     ferracotta_core::edit::apply(bp, &data, |id| {
         if options.apply.is_none() && suffix(Path::new(id)) == "fpart" {
             bevy_ferracotta::open_part(Path::new(id))
         } else {
-            lib.open(id).map_err(|e| format!("Unknown part '{id}' • {e} • use --list-parts"))
+            examples.resolve(id, lib).map_err(|e| format!("Unknown part '{id}' • {e} • use --list-parts"))
         }
     })
     .map_err(|e| e.message)
@@ -111,6 +112,9 @@ pub(super) fn list(lib: &PartLibrary, query: &str) -> Result<Value, String> {
     };
     for d in PartCatalog::starter_library().iter() {
         add(d, "catalog", &d.display_name);
+    }
+    for (id, item) in samples().parts()? {
+        add(&item.descriptor(id), "sample", item.part.design.tag.as_ref().map_or("Sample", |t| t.kind.as_str()));
     }
     lib.visit(|result| match result {
         Ok(item) => add(
@@ -228,7 +232,7 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
     }
     if options.schema {
         let mut guide = ferracotta_core::edit::guide();
-        guide["starters"] = json!(ferracotta_core::STARTERS.map(|s| s.id));
+        guide["starters"] = json!(starter_ids());
         guide["commands"] = json!(HELP);
         guide["model_import"] = import::guide();
         println!("{guide}");
@@ -320,8 +324,13 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         }
     } else {
         let id = options.starter.as_deref().unwrap_or("kilnivore");
-        CreatureBlueprint::starter(id)
-            .ok_or_else(|| format!("Choose a starter from {}", ferracotta_core::STARTERS.map(|s| s.id).join(", ")))?
+        if let Some(bp) = CreatureBlueprint::starter(id) {
+            bp
+        } else if samples().ids().any(|name| name == id) {
+            samples().open(id)?
+        } else {
+            return Err(format!("Choose a starter from {}", starter_ids().join(", ")));
+        }
     };
     // Studio materializes the four additional forms before opening a
     // document. Use the same snapshot for inspection, dry runs and writes

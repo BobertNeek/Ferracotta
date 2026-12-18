@@ -47,7 +47,7 @@ pub(super) fn pointer_fixture() -> (App, Entity, Entity, Vec2) {
     let p = crate::runtime::visual_transform(&driver, &pose).transform_point(Vec3::from_array(pose.limbs[0].joints[1]));
     let joint = camera.world_to_viewport(&view, p).unwrap();
     let window = world.spawn(Window { resolution: (1280, 760).into(), ..default() }).id();
-    world.spawn((camera, view, StudioCamera));
+    world.spawn((camera, view.compute_transform(), view, StudioCamera));
     let actor = world.spawn((StudioCreatureRoot, CreatureBlueprintComponent::new(bp), driver)).id();
     (app, window, actor, joint)
 }
@@ -91,6 +91,7 @@ fn palette_release_on_body_places_exactly_one_part_and_honors_single_side() {
 fn alt_drag_copies_an_arm_and_drag_back_to_catalog_deletes_just_the_copy() {
     let (mut app, win, actor, joint) = pointer_fixture();
     let w = app.world_mut();
+    w.resource_mut::<StudioState>().select_tool(Tool::Body);
     let sys = w.register_system(handle_viewport_sculpt_and_snap);
     let before = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
     w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::AltLeft);
@@ -165,6 +166,7 @@ fn undo_across_form_switch_restores_every_form() {
 fn drag_one_side_preserves_the_other_arm_and_follows_its_ornaments() {
     let (mut app, win, actor, joint) = pointer_fixture();
     let w = app.world_mut();
+    w.resource_mut::<StudioState>().select_tool(Tool::Body);
     let sys = w.register_system(handle_viewport_sculpt_and_snap);
     let mut original = CreatureBlueprint::preset_biped();
     let mut horn = original.attachments[1].clone();
@@ -219,6 +221,7 @@ fn drag_one_side_preserves_the_other_arm_and_follows_its_ornaments() {
 fn pulling_a_part_far_off_the_model_deletes_in_one_undo() {
     let (mut app, win, actor, joint) = pointer_fixture();
     let w = app.world_mut();
+    w.resource_mut::<StudioState>().select_tool(Tool::Body);
     // Shift picks up the whole assembly even when grabbing the elbow.
     w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::ShiftLeft);
     let sys = w.register_system(handle_viewport_sculpt_and_snap);
@@ -237,16 +240,131 @@ fn pulling_a_part_far_off_the_model_deletes_in_one_undo() {
 }
 
 #[test]
+fn a_quick_drag_uses_the_release_position_even_without_an_intermediate_frame() {
+    let (mut app, win, actor, joint) = pointer_fixture();
+    let w = app.world_mut();
+    w.resource_mut::<StudioState>().select_tool(Tool::Body);
+    let pick = w.register_system(handle_viewport_sculpt_and_snap);
+    let initial = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::ShiftLeft);
+    pointer(w, win, joint, true);
+    w.run_system(pick).unwrap();
+    assert_eq!(w.resource::<StudioState>().dragging_attachment, Some(4));
+    pointer(w, win, Vec2::new(673., 379.), false);
+    w.run_system(pick).unwrap();
+    assert!(w.resource::<StudioState>().dragging_attachment.is_none());
+    let edited = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    assert_ne!(edited.attachments, initial.attachments);
+    edited.validate().unwrap();
+    assert_eq!(w.resource_mut::<StudioHistory>().undo(edited).unwrap(), initial);
+}
+
+#[test]
+fn accurate_scrolling_resizes_only_the_current_joint_and_undo_groups_a_burst() {
+    use bevy::input::mouse::MouseScrollUnit::{Line, Pixel};
+    let (mut app, win, actor, joint) = pointer_fixture();
+    let w = app.world_mut();
+    w.resource_mut::<StudioState>().select_tool(Tool::Body);
+    w.init_resource::<Time<Real>>();
+    w.init_resource::<Messages<MouseMotion>>();
+    w.init_resource::<Messages<MouseWheel>>();
+    let input = w.register_system(handle_viewport_sculpt_and_snap.pipe(update_orbit_camera_and_wheel_sculpt));
+    let baseline = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    let dist = w.resource::<StudioOrbitCamera>().distance;
+    let event = |w: &mut World, unit, y, p| {
+        pointer(w, win, p, false);
+        w.write_message(MouseWheel { unit, y, x: 0., window: win });
+        w.run_system(input).unwrap();
+    };
+    for _ in 0..8 {
+        event(w, Pixel, 5., joint);
+    }
+    let edited = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    edited.validate().unwrap();
+    let radius = |b: &CreatureBlueprint| {
+        b.attachments.iter().find(|a| a.id == 4).unwrap().limb_chain.as_ref().unwrap().segments[0].end_radius
+    };
+    assert!((radius(&edited) / radius(&baseline) - 0.1f32.exp()).abs() < 0.00001);
+    assert_eq!(w.resource::<StudioHistory>().undo_stack.len(), 1);
+    assert_eq!(dist, w.resource::<StudioOrbitCamera>().distance);
+    event(w, Line, 1., Vec2::new(1120., 420.));
+    assert!(w.resource::<StudioOrbitCamera>().distance < dist);
+    assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, edited);
+    assert_eq!(w.resource_mut::<StudioHistory>().undo(edited).unwrap(), baseline);
+}
+
+#[test]
+fn zoom_modifier_and_help_leave_the_creature_and_history_alone() {
+    use bevy::input::mouse::MouseScrollUnit;
+    let (mut app, win, actor, joint) = pointer_fixture();
+    let w = app.world_mut();
+    w.resource_mut::<StudioState>().select_tool(Tool::Body);
+    w.init_resource::<Time<Real>>();
+    w.init_resource::<Messages<MouseMotion>>();
+    w.init_resource::<Messages<MouseWheel>>();
+    let input = w.register_system(handle_viewport_sculpt_and_snap.pipe(update_orbit_camera_and_wheel_sculpt));
+    let baseline = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    pointer(w, win, joint, false);
+    let scroll = |w: &mut World| {
+        w.write_message(MouseWheel { unit: MouseScrollUnit::Pixel, x: 0., y: 40., window: win });
+        w.run_system(input).unwrap();
+        w.resource::<StudioOrbitCamera>().distance
+    };
+    let initial = w.resource::<StudioOrbitCamera>().distance;
+    w.resource_mut::<StudioState>().show_shortcuts(true);
+    assert_eq!(scroll(w), initial);
+    w.resource_mut::<StudioState>().show_shortcuts(false);
+    w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::ControlLeft);
+    let next = scroll(w);
+    assert!(next < initial && next > initial * 0.8);
+    assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, baseline);
+    assert!(w.resource::<StudioHistory>().undo_stack.is_empty());
+}
+
+#[test]
+fn move_never_grabs_or_resizes_torso_and_limbs() {
+    let (mut app, win, actor, joint) = pointer_fixture();
+    let w = app.world_mut();
+    w.init_resource::<Time<Real>>();
+    w.init_resource::<Messages<MouseMotion>>();
+    w.init_resource::<Messages<MouseWheel>>();
+    let input = w.register_system(handle_viewport_sculpt_and_snap.pipe(update_orbit_camera_and_wheel_sculpt));
+    let baseline = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    for p in [joint, Vec2::new(673., 379.), Vec2::new(655., 361.)] {
+        pointer(w, win, p, false);
+        let dist = w.resource::<StudioOrbitCamera>().distance;
+        w.write_message(MouseWheel { unit: bevy::input::mouse::MouseScrollUnit::Line, y: 1., x: 0., window: win });
+        w.run_system(input).unwrap();
+        assert!(w.resource::<StudioOrbitCamera>().distance < dist);
+        for (delta, held) in [(0., true), (16., true), (30., false)] {
+            pointer(w, win, p + Vec2::Y * delta, held);
+            w.run_system(input).unwrap();
+            let s = w.resource::<StudioState>();
+            assert!(s.hovered_node.is_none() && s.dragging_node.is_none() && s.dragging_limb_joint.is_none());
+            assert!(s.selected_attachment.is_none() && s.selected_node.is_none());
+        }
+    }
+    assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, baseline);
+    assert!(w.resource::<StudioHistory>().undo_stack.is_empty());
+}
+
+#[test]
 fn torso_lift_extends_supporting_legs_and_preserves_the_floor() {
     let (mut app, win, actor, _) = pointer_fixture();
     let w = app.world_mut();
     let sys = w.register_system(handle_viewport_sculpt_and_snap);
     w.resource_mut::<StudioState>().select_tool(StudioTool::Body);
     let bp = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
-    let p = Vec2::new(673., 379.);
+    let p = Vec2::new(655., 361.);
     pointer(w, win, p, true);
     w.run_system(sys).unwrap();
-    assert!(w.resource::<StudioState>().tools.drag.is_some(), "could not grab the torso");
+    let state = w.resource::<StudioState>();
+    assert!(
+        state.tools.drag.is_some(),
+        "could not grab the torso at {p:?}: {:?} {:?}",
+        state.tools.help,
+        state.hovered_attachment
+    );
     for dy in [-16., -32., -53.] {
         pointer(w, win, p + Vec2::Y * dy, true);
         w.run_system(sys).unwrap();
@@ -277,4 +395,146 @@ fn every_gallery_start_has_a_sculptable_spine_and_valid_derived_forms() {
         topology::spine(&mut sculpt, None, true, true).unwrap();
         sculpt.validate().unwrap();
     }
+}
+
+#[test]
+fn previews_show_the_final_part_without_saving_stale_or_cancelled_edits() {
+    use crate::runtime::PlacementPreview;
+    for (part, pair) in [("ear-fennec", true), ("leg-stout", true), ("eye-round", false)] {
+        let (mut app, win, actor, _) = pointer_fixture();
+        let w = app.world_mut();
+        let before = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+        let viewport = w.register_system(handle_viewport_sculpt_and_snap);
+        let render = w.register_system(placement::present);
+        let move_to = |w: &mut World, p: Vec2, left: bool| {
+            pointer(w, win, p, left);
+            w.run_system(viewport).unwrap();
+            w.run_system(render).unwrap();
+        };
+        let start = |w: &mut World| {
+            let mut state = w.resource_mut::<StudioState>();
+            state.placing_part_id = Some(part.into());
+            state.tools.pair = pair;
+        };
+        let p = Vec2::new(665., 260.);
+        start(w);
+        move_to(w, p, false);
+        let preview = w.get::<PlacementPreview>(actor).unwrap().0.clone();
+        let item = preview.attachments.last().unwrap();
+        assert_eq!(item.part_id, part);
+        assert_eq!(item.symmetry, if pair { SymmetryMode::BilateralX } else { SymmetryMode::Single });
+        move_to(w, Vec2::new(1040., 380.), false);
+        assert!(w.get::<PlacementPreview>(actor).is_none());
+        move_to(w, p, false);
+        w.resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
+        w.run_system(viewport).unwrap();
+        w.run_system(render).unwrap();
+        assert!(w.get::<PlacementPreview>(actor).is_none());
+        assert!(w.resource::<StudioState>().placing_part_id.is_none());
+        assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, before);
+        assert!(w.resource::<StudioHistory>().undo_stack.is_empty());
+        assert!(!w.resource::<StudioState>().save_path.with_file_name("Parts").exists());
+        w.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Right);
+        start(w);
+        move_to(w, p, false);
+        move_to(w, p, true);
+        assert!(w.get::<PlacementPreview>(actor).is_none());
+        assert_eq!(&w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, preview.as_ref());
+        assert_eq!(w.resource::<StudioHistory>().undo_stack.len(), 1);
+        assert!(w.resource::<StudioState>().save_path.with_file_name("Parts").is_dir());
+    }
+}
+
+#[test]
+fn quick_single_side_release_needs_a_deliberate_removal_and_preserves_the_other_side() {
+    let (mut app, win, actor, joint) = pointer_fixture();
+    let w = app.world_mut();
+    w.resource_mut::<StudioState>().select_tool(Tool::Body);
+    let input = w.register_system(handle_viewport_sculpt_and_snap);
+    let original = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    for tray in [false, true] {
+        w.resource_mut::<StudioState>().tools.modifier = Some(tools::DragMode::Separate);
+        pointer(w, win, joint, true);
+        w.run_system(input).unwrap();
+        assert_eq!(w.resource::<StudioState>().dragging_attachment, Some(4));
+        let dest = if tray { Vec2::new(100., 356.) } else { Vec2::new(1002., 373.) };
+        w.resource_mut::<StudioState>().tools.over_ui = tray;
+        pointer(w, win, dest, false);
+        w.run_system(input).unwrap();
+        let bp = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+        if tray {
+            let arm = &original.attachments.iter().find(|a| a.id == 4).unwrap().part_id;
+            let arms: Vec<_> = bp.attachments.iter().filter(|a| &a.part_id == arm).collect();
+            assert_eq!(arms.len(), 1);
+            assert_eq!(arms[0].symmetry, SymmetryMode::Single);
+            bp.validate().unwrap();
+            assert_eq!(w.resource_mut::<StudioHistory>().undo(bp).unwrap(), original);
+        } else {
+            assert_eq!(bp, original);
+            assert!(w.resource_mut::<StudioHistory>().undo(bp).is_none());
+        }
+    }
+}
+
+#[test]
+fn orbit_pan_and_wheel_respect_the_hud_and_deliberate_camera_placement() {
+    let (mut app, win, actor, _) = pointer_fixture();
+    let w = app.world_mut();
+    w.init_resource::<Time<Real>>();
+    w.init_resource::<Messages<MouseMotion>>();
+    w.init_resource::<Messages<MouseWheel>>();
+    let input = w.register_system(update_orbit_camera_and_wheel_sculpt);
+    let original = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    pointer(w, win, Vec2::new(620., 330.), false);
+    let initial = *w.resource::<StudioOrbitCamera>();
+    let motion = MouseMotion { delta: Vec2::new(21., 15.) };
+    w.resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
+    w.write_message(motion);
+    w.run_system(input).unwrap();
+    let turned = *w.resource::<StudioOrbitCamera>();
+    assert_ne!(turned.yaw, initial.yaw);
+    assert_ne!(turned.pitch, initial.pitch);
+    assert_eq!(turned.target, initial.target);
+    w.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Right);
+    w.resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Middle);
+    w.resource_mut::<StudioState>().tools.over_ui = true;
+    w.write_message(motion);
+    w.run_system(input).unwrap();
+    assert_eq!(w.resource::<StudioOrbitCamera>().target, turned.target);
+    w.resource_mut::<StudioState>().tools.over_ui = false;
+    w.write_message(motion);
+    w.run_system(input).unwrap();
+    assert_ne!(w.resource::<StudioOrbitCamera>().target, turned.target);
+    assert!(w.resource::<StudioState>().tools.manual_view);
+    w.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Middle);
+    w.write_message(MouseWheel { window: win, unit: bevy::input::mouse::MouseScrollUnit::Line, x: 0., y: -1. });
+    w.run_system(input).unwrap();
+    assert!(w.resource::<StudioOrbitCamera>().distance > initial.distance);
+    assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, original);
+}
+
+#[test]
+fn zooming_out_to_frame_a_large_model_still_allows_placement_on_its_body() {
+    let (mut app, win, actor, _) = pointer_fixture();
+    let w = app.world_mut();
+    let origin = Vec3::new(0., 0.7, -framing::MAX_DISTANCE);
+    let view = GlobalTransform::from(Transform::from_translation(origin).looking_at(Vec3::Y * 0.7, Vec3::Y));
+    *w.query_filtered::<&mut GlobalTransform, With<StudioCamera>>().single_mut(w).unwrap() = view;
+    let bp = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
+    let sdf = SpineSdf::from_blueprint(bp);
+    assert!(placement::near_body(&sdf, origin, Vec3::Z, 0.015));
+    assert!(!placement::near_body(&sdf, origin, Vec3::X, 0.015));
+    let count = bp.attachments.len();
+    let viewport = w.register_system(handle_viewport_sculpt_and_snap);
+    for (part, dx) in [("leg-stout", 0.), ("eye-round", 1.)] {
+        w.resource_mut::<StudioState>().placing_part_id = Some(part.into());
+        let point = Vec2::new(640. + dx, 380.);
+        for held in [false, true, false] {
+            pointer(w, win, point, held);
+            w.run_system(viewport).unwrap();
+        }
+    }
+    let edited = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
+    assert_eq!(edited.attachments.len(), count + 2);
+    edited.validate().unwrap();
 }

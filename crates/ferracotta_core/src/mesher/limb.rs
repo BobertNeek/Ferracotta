@@ -14,9 +14,9 @@ fn profile(id: &str, tip: EndEffectorKind, i: usize, u: f32, t: f32) -> (f32, f3
         "leg-stubclaw" if i == 0 => 0.105,
         "leg-stubclaw" => -0.046,
         "arm-stubclaw" if i == 0 => 0.065,
-        "leg-pillar" | "arm-tentacle" | "leg-insect" | "tail-whip" => 0.035,
-        "leg-digitigrade" | "leg-hoof" | "leg-hopper" if i == 0 => 0.34,
-        "leg-digitigrade" | "leg-hoof" if i >= 2 => -0.10,
+        "leg-stout" | "arm-tentacle" | "leg-insect" | "tail-whip" => 0.035,
+        "leg-digitigrade" | "leg-hoofed" | "leg-hopper" if i == 0 => 0.34,
+        "leg-digitigrade" | "leg-hoofed" if i >= 2 => -0.10,
         "tail-plume" => return (1. + 1.84 * (PI * u).sin().max(0.) * u, 1. + 2.42 * (PI * u).sin().max(0.) * u),
         _ if tip == EndEffectorKind::Tip => 0.025,
         _ if i == 0 => 0.19,
@@ -50,7 +50,7 @@ pub(super) fn shaft(
         (56, 28)
     } else if slip {
         (56, 36)
-    } else if matches!(id, "leg-stubclaw" | "tail-scroll" | "leg-sock" | "arm-mitten") {
+    } else if matches!(id, "leg-stubclaw" | "tail-scroll" | "leg-sock" | "arm-mitten" | "arm-relaxed") {
         (24, 12)
     } else {
         (SIDES, STEPS)
@@ -105,7 +105,7 @@ pub(super) fn shaft(
         let w = if j + 1 == count && chain.end_effector == EndEffectorKind::Hand { 0. } else { w * w * (3. - 2. * w) };
         let fade = ((u - 0.28) / 0.72).clamp(0., 1.);
         let tint = match id {
-            "leg-sock" | "arm-mitten" => super::companions::smoothstep(0.44, 0.73, u),
+            "leg-sock" | "arm-mitten" | "arm-relaxed" => super::companions::smoothstep(0.44, 0.73, u),
             "leg-tide" => 0.74 * u * u,
             "tail-brush" => 0.22 * (PI * u).sin(),
             "tail-tide" => 0.15 * u,
