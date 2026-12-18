@@ -389,7 +389,7 @@ pub(super) fn sync_creature_blueprints(
             if let Some(chain) = &att.limb_chain {
                 let scale = att.scale.iter().sum::<f32>() / 3.;
                 for limb in pose.limbs.iter().filter(|l| l.attachment_id == att.id) {
-                    let mesh = bake.cache.limb(id, chain, &limb.joints, scale, &coat, &mut bake.meshes);
+                    let mesh = bake.cache.limb(att, chain, &limb.joints, scale, &coat, &mut bake.meshes);
                     let key = PartKey::Part(att.id, limb.mirrored);
                     let mut piece = bake.piece(root, &mut old, key, false, true);
                     bake.bind(

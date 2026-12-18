@@ -31,6 +31,9 @@ fn reflect_part(part: &mut ModularAttachment) {
     part.rotation_xyz[2] *= -1.;
     if let Some(limb) = &mut part.limb_chain {
         limb.pole_dir[0] *= -1.;
+        for direction in &mut part.design.joint_directions {
+            direction[0] *= -1.;
+        }
     } else {
         part.design.flipped = !part.design.flipped;
     }
@@ -149,22 +152,32 @@ pub fn transplant(bp: &mut CreatureBlueprint, id: u32, index: usize, drop: Attac
         return Err("This limb changed during the drag");
     }
     chain.segments.drain(..index);
+    if !part.design.joint_directions.is_empty() {
+        part.design.joint_directions.drain(..index);
+    }
     let old_tip = chain.end_effector;
     let (new_id, offset) = if let AttachmentAnchor::LimbJoint { parent_attachment_id: other, .. } = drop {
         if id == other {
             return Err("Drop onto another limb or the body");
         }
-        let dest = bp
-            .attachments
-            .iter_mut()
-            .find(|a| a.id == other)
-            .and_then(|a| a.limb_chain.as_mut())
-            .ok_or("Choose a limb")?;
+        let target = bp.attachments.iter_mut().find(|a| a.id == other).ok_or("Choose a limb")?;
+        let dest = target.limb_chain.as_mut().ok_or("Choose a limb")?;
         let offset = dest.segments.len();
         if offset + chain.segments.len() > MAX_LIMB_SEGMENTS {
             return Err("A limb can have up to four segments");
         }
+        if !chain.segments.is_empty() {
+            let dirs = &mut target.design.joint_directions;
+            if !dirs.is_empty() && !part.design.joint_directions.is_empty() {
+                dirs.append(&mut part.design.joint_directions);
+            } else {
+                // A partial pose cannot describe the joined chain.
+                dirs.clear();
+            }
+        }
         dest.segments.append(&mut chain.segments);
+        let tip_id = part.design.tip_profile.as_ref().unwrap_or(&part.part_id);
+        target.design.tip_profile = (target.part_id != *tip_id).then(|| tip_id.clone());
         dest.end_effector = old_tip;
         (other, offset)
     } else {
@@ -194,7 +207,10 @@ pub fn transplant(bp: &mut CreatureBlueprint, id: u32, index: usize, drop: Attac
     }
     if index == 0 {
         bp.attachments.retain(|a| a.id != id);
-    } else if let Some(chain) = bp.attachments.iter_mut().find(|a| a.id == id).and_then(|a| a.limb_chain.as_mut()) {
+    } else if let Some(source) = bp.attachments.iter_mut().find(|a| a.id == id) {
+        source.design.joint_directions.truncate(index);
+        source.design.tip_profile = None;
+        let chain = source.limb_chain.as_mut().ok_or("Choose a limb")?;
         chain.segments.truncate(index);
         chain.end_effector = EndEffectorKind::Tip;
     }
@@ -292,19 +308,23 @@ pub fn place(
     anchor: AttachmentAnchor,
     symmetry: SymmetryMode,
 ) -> Change<u32> {
-    if let AttachmentAnchor::LimbJoint { parent_attachment_id, segment_index, t, .. } = &anchor {
-        let chain = bp
-            .attachments
-            .iter_mut()
-            .find(|a| a.id == *parent_attachment_id)
-            .and_then(|a| a.limb_chain.as_mut())
-            .ok_or("Select a different limb")?;
+    if let AttachmentAnchor::LimbJoint { parent_attachment_id, segment_index, t, parent_mirrored, .. } = &anchor {
+        let parent = bp.attachments.iter().find(|a| a.id == *parent_attachment_id).ok_or("Choose a limb")?;
+        let chain = parent.limb_chain.as_ref().ok_or("Select a different limb")?;
         // End pieces replace the current tip. The remainder of the limb and
         // its attached ornaments survive the swap.
         if *segment_index as usize + 1 == chain.segments.len() && *t >= 0.52 {
             if let Some(tip) = tip_for(desc) {
-                chain.end_effector = tip;
-                return Ok(*parent_attachment_id);
+                let id = if symmetry == SymmetryMode::Single && parent.symmetry == SymmetryMode::BilateralX {
+                    unpair(bp, *parent_attachment_id, *parent_mirrored)?
+                } else {
+                    *parent_attachment_id
+                };
+                let target = bp.attachments.iter_mut().find(|a| a.id == id).ok_or("Select a limb")?;
+                let profile = recipe.map_or(&desc.id, |a| a.design.tip_profile.as_ref().unwrap_or(&a.part_id));
+                target.design.tip_profile = (target.part_id != *profile).then(|| profile.clone());
+                target.limb_chain.as_mut().ok_or("Select a limb")?.end_effector = tip;
+                return Ok(id);
             }
         }
         if desc.default_limb_chain.is_some() {
@@ -400,6 +420,32 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn two_hands_with_the_same_grip_swap_meshes_but_preserve_the_arm() {
+        let mut bp = CreatureBlueprint::preset_kilnivore();
+        let old = bp.attachments.iter().find(|a| a.part_id == "arm-stubclaw").unwrap().clone();
+        let chain = old.limb_chain.as_ref().unwrap();
+        let catalog = crate::PartCatalog::starter_library();
+        let hand = catalog.get("arm-grabber").unwrap();
+        assert_eq!(Some(chain.end_effector), tip_for(hand));
+        let key = bp.visual_digest();
+        let socket = mount(old.id, chain.segments.len() as u8 - 1);
+        assert_eq!(place(&mut bp, hand, None, socket, old.symmetry), Ok(old.id));
+        bp.validate().unwrap();
+        let bp: CreatureBlueprint = serde_json::from_slice(&serde_json::to_vec(&bp).unwrap()).unwrap();
+        let now = bp.attachments.iter().find(|a| a.id == old.id).unwrap();
+        assert_eq!(old.part_id, now.part_id);
+        assert_eq!(old.limb_chain, now.limb_chain);
+        assert_ne!(key, bp.visual_digest());
+        assert_eq!(now.design.tip_profile.as_deref(), Some("arm-grabber"));
+        let joints = [[0.2, 0.5, 0.], [0.26, 0.36, 0.], [0.32, 0.2, 0.]];
+        let bake = |p: &ModularAttachment| {
+            let tip = p.design.tip_profile.as_deref().unwrap_or(&p.part_id);
+            crate::mesher::bake_limb_with_tip(&p.part_id, tip, &joints, chain, 1., &bp.coat)
+        };
+        assert_ne!(bake(&old).positions, bake(now).positions);
+    }
+
     #[test]
     fn replacing_a_tip_does_not_stack_two_feet() {
         let mut bp = CreatureBlueprint::preset_biped();

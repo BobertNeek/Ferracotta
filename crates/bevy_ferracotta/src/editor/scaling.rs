@@ -29,7 +29,7 @@ impl Grip {
     pub(super) fn label(self) -> &'static str {
         match (self.target, self.axis) {
             (Target::Joint(_, 0), _) => "Shoulder / hip thickness",
-            (Target::Joint(..), _) => "Joint thickness",
+            (Target::Joint(..), _) => "Drag to change joint or tip thickness",
             (_, Some(0)) => "Width",
             (_, Some(1)) => "Height",
             (_, Some(_)) => "Depth",
@@ -185,6 +185,11 @@ pub(super) fn grips(
     if let Some(id) = state.selected_attachment {
         let Some(att) = bp.attachments.iter().find(|a| a.id == id) else { return result };
         if att.limb_chain.is_some() {
+            // Separate posing from sizing so small elbows and ankles never
+            // sit underneath a second row of thickness grips.
+            if state.tools.edit != Tool::Size {
+                return result;
+            }
             let limb = pose
                 .limbs
                 .iter()
@@ -228,18 +233,6 @@ pub(super) fn hit(grips: &[Grip], cursor: Vec2) -> Option<Grip> {
         .min_by(|a, b| a.end.distance_squared(cursor).total_cmp(&b.end.distance_squared(cursor)))
 }
 
-pub(super) fn joint_hit(grips: &[Grip], cursor: Vec2) -> Option<usize> {
-    grips
-        .iter()
-        .filter_map(|g| {
-            let Target::Joint(_, joint) = g.target else { return None };
-            let distance = g.origin.distance_squared(cursor);
-            (joint != 0 && distance <= 12.0 * 12.0).then_some((joint, distance))
-        })
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(joint, _)| joint)
-}
-
 // Draw on a camera-facing plane so a grip remains visible outside or
 // inside the silhouette, with the same click radius at any zoom.
 pub(super) fn draw(
@@ -269,18 +262,6 @@ pub(super) fn draw(
         };
         let px = edge.distance(b);
         let iso = Isometry3d::new(b, view.rotation());
-        if let Target::Joint(_, joint) = grip.target {
-            if joint > 0 {
-                let over = cursor.is_some_and(|p| p.distance_squared(grip.origin) <= 12. * 12.);
-                let orange = if over { Color::WHITE } else { Color::srgb(1.0, 0.60, 0.12) };
-                if let Some(center) = point(grip.origin) {
-                    let ring = Isometry3d::new(center, view.rotation());
-                    gizmos.circle(ring, 9. * px, Color::srgb(0.16, 0.08, 0.025));
-                    gizmos.circle(ring, 7. * px, orange);
-                    gizmos.circle(ring, 2. * px, orange);
-                }
-            }
-        }
         gizmos.line(a, b, col);
         for r in [8., 10.] {
             gizmos.circle(iso, r * px, col);
@@ -347,6 +328,7 @@ mod tests {
         world.init_resource::<ButtonInput<KeyCode>>();
         world.insert_resource(CreaturePartRegistry::starter());
         world.resource_mut::<StudioState>().selected_attachment = Some(4);
+        world.resource_mut::<StudioState>().select_tool(Tool::Size);
         let bp = CreatureBlueprint::preset_biped();
         let pose = solve_creature_pose(&bp, AnimationActivity::Idle, 0.0, 0.75, 0.0);
         let driver = CreatureAnimationDriver::default();

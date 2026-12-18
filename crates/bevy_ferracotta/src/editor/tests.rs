@@ -219,6 +219,8 @@ fn drag_one_side_preserves_the_other_arm_and_follows_its_ornaments() {
 fn pulling_a_part_far_off_the_model_deletes_in_one_undo() {
     let (mut app, win, actor, joint) = pointer_fixture();
     let w = app.world_mut();
+    // Shift picks up the whole assembly even when grabbing the elbow.
+    w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::ShiftLeft);
     let sys = w.register_system(handle_viewport_sculpt_and_snap);
     let before = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
     pointer(w, win, joint, true);

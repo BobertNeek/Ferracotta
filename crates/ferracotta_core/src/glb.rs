@@ -2,7 +2,7 @@
 //! baked vertex pigments. No renderer, Blender installation or GPU required.
 use crate::{
     math::*,
-    mesher::{bake_fixed_part, bake_jaw, bake_profiled_limb, bind_grip},
+    mesher::{bake_fixed_part, bake_jaw, bake_limb_with_tip, bind_grip},
     *,
 };
 use serde_json::{json, Value};
@@ -290,7 +290,14 @@ pub fn export_glb(bp: &CreatureBlueprint) -> Result<Vec<u8>, String> {
         let name = format!("{}-{}.{}", part.part_id, part.id, side);
         let scale = part.scale.iter().sum::<f32>() / 3.;
         let coat = part.coat(&bp.coat);
-        let mut mesh = bake_profiled_limb(&part.part_id, &l.joints, chain, scale, &coat);
+        let mut mesh = bake_limb_with_tip(
+            &part.part_id,
+            part.design.tip_profile.as_deref().unwrap_or(&part.part_id),
+            &l.joints,
+            chain,
+            scale,
+            &coat,
+        );
         let pivots = bind_grip(&mut mesh, &l.joints, chain, scale);
         let mut parent = spine[nearest(&sdf, l.joints[0])];
         let mut bones = Vec::new();

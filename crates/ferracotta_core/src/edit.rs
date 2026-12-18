@@ -108,6 +108,13 @@ enum Edit {
         #[serde(default)]
         clear_finish: bool,
     },
+    Joint {
+        target: Selector,
+        index: usize,
+        delta: [f32; 3],
+        #[serde(default)]
+        mirrored: bool,
+    },
     Segment {
         target: Selector,
         index: usize,
@@ -288,6 +295,18 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                     self.changed.insert(id);
                 }
             }
+            Edit::Joint { target, index, delta, mirrored } => {
+                let id = self.id(target)?;
+                let pose = crate::solve_creature_pose(self.bp, crate::AnimationActivity::Idle, 0., 0., 0.);
+                let limb = pose
+                    .limbs
+                    .iter()
+                    .find(|l| l.attachment_id == id && l.mirrored == mirrored)
+                    .ok_or("No limb on that side")?;
+                let part = self.bp.attachments.iter_mut().find(|a| a.id == id).ok_or("Missing limb")?;
+                *part = part.with_joint_offset(limb, index, delta)?;
+                self.changed.insert(id);
+            }
             Edit::Segment { target, index, length, start_radius, end_radius } => {
                 let id = self.id(target)?;
                 let seg = self
@@ -441,6 +460,7 @@ pub fn guide() -> Value {
             "insert_node":"index (0 to node count)","remove_node":"index","blend":"smooth_k",
             "attach":"part, at, symmetry?, as?",
             "part":"target, at?, scale?, rotation?, morph? [bend,flare,twist] in -1..1, pigment?, surface?, clear_finish?, symmetry?, flipped?",
+            "joint":"target, index (1 = first bend, segment count = tip), delta [x,y,z] in metres, mirrored?",
             "segment":"target, index, length?, start_radius?, end_radius?",
             "duplicate":"target, as","unpair":"target, mirrored?, as","transplant":"target, index, at","remove":"target",
             "coat":"primary?, secondary?, accent?, iris? (RGB bytes), surface?, pattern?, marking_density?, fur_fluff?, belly_patch?",

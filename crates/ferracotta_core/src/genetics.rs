@@ -342,7 +342,11 @@ fn blend_attachment(
     out.rotation_xyz = lerp3(a.rotation_xyz, b.rotation_xyz, w);
 
     if let (Some(ca), Some(cb)) = (&a.limb_chain, &b.limb_chain) {
-        out.limb_chain = Some(blend_limb_chain(ca, cb, rng, mut_rate, delta));
+        let chain = blend_limb_chain(ca, cb, rng, mut_rate, delta);
+        if out.design.joint_directions.len() != chain.segments.len() {
+            out.design.joint_directions.clear();
+        }
+        out.limb_chain = Some(chain);
     }
 
     mutate_attachment(&out, max_segment, rng, mut_rate, delta)

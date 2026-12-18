@@ -361,8 +361,7 @@ impl Drag {
                     let fac = (delta * 0.009).exp().clamp(0.18, 4.);
                     match i {
                         0 => {
-                            chain.pole_dir =
-                                (Quat::from_rotation_y(angle) * Vec3::from_array(chain.pole_dir)).to_array();
+                            a.turn_bend(angle);
                         }
                         1 => {
                             let count = chain.segments.len() as f32;

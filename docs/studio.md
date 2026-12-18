@@ -6,7 +6,7 @@ Every button in Studio is an icon on purpose — press **F1** or click **?** any
 
 Choose the [download for your computer](https://github.com/BobertNeek/Ferracotta/releases/latest). You can try Studio without Rust, Bevy or Blender installed.
 
-- **Windows** — Extract the whole ZIP and open **Ferracotta Studio.exe**. The console tool is `ferracotta.exe`.
+- **Windows** — Extract the whole ZIP and open **Ferracotta Studio.exe**. In PowerShell, run `.\Tools\ferracotta.exe --help` from that folder for the command-line tools.
 - **Mac** — In **About This Mac**, look for an Apple chip or Intel processor. Unzip the matching download, drag **Ferracotta Studio.app** to Applications, then open it. Keep the separate `ferracotta` command and examples if you use the CLI.
 - **Ubuntu and Debian** — Open the matching `.deb` in your software installer and launch **Ferracotta Studio** from the applications menu. The CLI is on your path. Example files are in `/usr/share/doc/ferracotta`.
 - **Other Linux systems** — Extract the `.tar.gz` and run `./ferracotta-studio` from its folder. The x64 build uses Ubuntu 22.04. ARM64 uses Ubuntu 24.04. Use a desktop session with compatible system libraries and a Vulkan driver.
@@ -16,7 +16,7 @@ The Windows build is unsigned. The Mac app uses an ad hoc signature and has no A
 ## First creature
 
 1. Meet **Kilnivore** on the turntable, or press **G** to open the **Sculptiary** and pick another starter (or a bare spine).
-2. Drag an ear or horn from the left tray onto the head. Scroll over it to resize, and right-drag the viewport to inspect both sides.
+2. Hover or click the highlighted icon above the parts tray to choose a category. Drag an ear or horn onto the head. Scroll over it to resize, and right-drag the viewport to inspect both sides.
 3. Press **2** to paint. Pick a coat surface (try **Fur** or **Terracotta**), grab a swatch, and brush right onto the mesh. **Ctrl + Z** undoes anything you regret.
 4. Press **3** for **Test Drive** to walk, sprint, and jump around with live IK, then **1** to jump back to sculpting. **F** reframes the camera.
 5. Save an editable PNG creature card with **Ctrl + Shift + S** and reopen it with **Ctrl + O**. Send the original PNG file when sharing — apps that resize or recompress images strip out the embedded creature.
@@ -27,13 +27,15 @@ The Windows build is unsigned. The Mac app uses an ad hoc signature and has no A
 | --- | --- |
 | Orbit, pan, zoom | Right drag, middle drag, wheel over empty space. Ctrl + wheel always zooms. F frames the creature. |
 | Switch modes | 1 builds, 2 paints and 3 opens the movement preview. Esc returns to the previous editing context. |
-| Add a part | Drag a thumbnail onto the body. You can also click a thumbnail and then a socket. Right-click cancels placement. |
+| Add a part | Hover or click the current category. Pick a group in the bubble, then drag a thumbnail onto the body. You can also click a thumbnail and then a socket. Right-click cancels placement. |
 | Reshape the body | Drag the torso in Move mode. B exposes individual vertebrae and two growth arrows. Drag between the nodes to lift the body and extend its legs. Hold Shift to sculpt off the center plane. Insert adds a node. |
-| Reuse parts | The stack icon opens My Parts. Click a category to filter, click it again to clear, or click the stack again for the catalog. Ctrl + P saves the selection, or the sculpted body if nothing is selected. |
+| Reuse parts | The stack icon opens My Parts. Choose a category in the bubble to filter. Pick it again to clear the filter. The back arrow returns to the catalog. Ctrl + P saves the selection, or the sculpted body if nothing is selected. |
 | Resize | Wheel over a part or vertebra. S exposes scale controls. The center grip scales uniformly and colored grips change one axis. Drag shoulder and limb grips for more local changes. |
 | Rotate and reshape | Tab or R shows rotation rings. Hold Shift for 15° steps. M shows part-specific shape handles. Select a vertebra for twist or blend. |
 | Symmetry | A during placement creates one side. A-drag a mirrored part to separate the two sides. X cycles the selected part through single, centered and paired modes. Ctrl + F flips handedness or bend. |
-| Attachments | Move a shoulder by dragging the limb. Select it and drag an orange joint to bend or extend. Drop a hand or foot at the tip to swap it. Ctrl-drag a joint to split or reattach a section. Shift-drag a body accessory to offset it from the surface. |
+| Pose a limb | In Move mode, drag a hand or foot directly, or grab its mint cross. Drag the gold elbow or knee to bend the limb while keeping its tip in place. Orbit and drag again to adjust depth. Scroll over a joint to change its thickness. |
+| Move a limb | Drag the shoulder or hip, or hold Shift and drag the whole limb. Ctrl-drag a joint to split or reattach a section. Shift-drag a body accessory to offset it from the surface. |
+| Swap hands or feet | Pick an arm or foot in the tray. Aim for the wrist or ankle rings. A green check previews the swap. Hold A to replace only one side. |
 | Copy or remove | Alt-drag or Ctrl + D copies a part with its attached ornaments. Drag it clear of the model or back to the palette to remove it. Delete removes the selection. |
 | Paint | Select a coat, pattern, material and pigment channel. Use the palette, color field or eyedropper. Paint the body with color, wetness, drying, trimming, growth and directional comb tools. Brackets resize the brush. Select a part for its own finish and pigment. |
 | Preview | Select an activity or expression. Walk with WASD or the arrow keys, Shift to run, Space to jump. Click a destination in the arena. Try the ramp or enable the juvenile companion. P pauses. |

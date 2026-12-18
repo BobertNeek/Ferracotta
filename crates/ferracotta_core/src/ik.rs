@@ -3,6 +3,8 @@
 //! Animates arbitrary creature morphologies (0-leg slither, biped, quadruped, hexapod,
 //! multi-armed, long-tailed) deterministically from an `AnimationActivity` state and time phase.
 
+mod authored;
+
 use std::f32::consts::TAU;
 
 use serde::{Deserialize, Serialize};
@@ -359,6 +361,22 @@ pub fn solve_creature_pose(
                 pole[0] = -pole[0];
             }
 
+            // Directions are stored in a single, unrotated side of the
+            // attachment. Reapply the current scale, socket and rotation here
+            // so an edited limb survives growth, mirroring and animation.
+            let directions = &att.design.joint_directions;
+            let rest = if !directions.is_empty() && directions.len() == seg_lengths.len() {
+                let mut joints = vec![root];
+                let mut p = root;
+                for (&dir, &length) in directions.iter().zip(&seg_lengths) {
+                    p = add(p, scale(if pt.mirrored { mirror_x(dir) } else { dir }, length));
+                    joints.push(p);
+                }
+                Some(joints)
+            } else {
+                None
+            };
+            let authored_tip = rest.as_ref().and_then(|j| j.last()).copied();
             let mut joints = match att.role {
                 PartRole::LocomotionLimb => {
                     // Alternate phase across left/right and front/back pairs (biped/quadruped/hexapod).
@@ -369,7 +387,8 @@ pub fn solve_creature_pose(
                     leg_ordinal += 1;
 
                     let stance_y = (root[1] - total_len * 0.86).max(ground_y);
-                    let rest_foot = [root[0] + pt.normal[0] * total_len * 0.18, stance_y, root[2]];
+                    let rest_foot =
+                        authored_tip.unwrap_or([root[0] + pt.normal[0] * total_len * 0.18, stance_y, root[2]]);
 
                     let target = match activity {
                         AnimationActivity::Moving => {
@@ -386,7 +405,11 @@ pub fn solve_creature_pose(
                         _ => rest_foot,
                     };
 
-                    solve_fabrik(root, &seg_lengths, target, pole, 6)
+                    if let Some(joints) = rest.filter(|_| target == rest_foot) {
+                        joints
+                    } else {
+                        solve_fabrik(root, &seg_lengths, target, pole, 6)
+                    }
                 }
                 PartRole::ManipulatorLimb => {
                     let side_sign =
@@ -413,7 +436,9 @@ pub fn solve_creature_pose(
                             [side_sign * total_len * 0.12, -total_len * 0.15 + swing * 0.06, -total_len * 0.78],
                         ),
                         AnimationActivity::Moving => {
-                            add(root, [side_sign * total_len * 0.22, -total_len * 0.62, -swing * total_len * 0.38])
+                            let center = authored_tip
+                                .unwrap_or_else(|| add(root, [side_sign * total_len * 0.22, -total_len * 0.62, 0.]));
+                            add(center, [0., 0., -swing * total_len * 0.38])
                         }
                         AnimationActivity::Afraid => {
                             add(root, [side_sign * total_len * 0.16, total_len * 0.12, -total_len * 0.55])
@@ -435,7 +460,34 @@ pub fn solve_creature_pose(
                             ],
                         ),
                     };
-                    solve_fabrik(root, &seg_lengths, target, pole, 6)
+                    if let Some(joints) = rest.filter(|_| {
+                        matches!(
+                            activity,
+                            AnimationActivity::Idle
+                                | AnimationActivity::Curious
+                                | AnimationActivity::Hurt
+                                | AnimationActivity::Resting
+                                | AnimationActivity::Sleeping
+                        ) || activity == AnimationActivity::Signaling && pt.mirrored
+                    }) {
+                        joints
+                    } else {
+                        solve_fabrik(root, &seg_lengths, target, pole, 6)
+                    }
+                }
+                _ if rest.is_some() => {
+                    let mut joints = rest.unwrap();
+                    if activity == AnimationActivity::Moving && att.role == PartRole::Tail {
+                        let mut parent = root;
+                        for (i, j) in (1..joints.len()).enumerate() {
+                            let offset = sub(joints[j], parent);
+                            parent = joints[j];
+                            let angle = 0.19 * (t * walk_freq - 0.5 * i as f32).sin();
+                            let q = crate::math::quat_from_euler_xyz([0., angle, 0.]);
+                            joints[j] = add(joints[j - 1], crate::math::quat_rotate(q, offset));
+                        }
+                    }
+                    joints
                 }
                 PartRole::Tail => solve_tail_chain(root, pt.normal, chain, mean_scale, activity, t, &att.part_id),
                 _ => {

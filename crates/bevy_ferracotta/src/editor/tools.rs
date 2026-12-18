@@ -43,6 +43,7 @@ pub(super) enum Command {
     Shape(usize),
     Flip,
     MirrorAcross,
+    Categories,
     Browse(usize),
     Filter(ferracotta_core::PartCategory),
     Brush(Option<BrushKind>),
@@ -74,6 +75,7 @@ pub(super) struct Tools {
     pub section: Option<topology::Section>,
     pub drag: Option<gizmo::Drag>,
     pub help: Option<&'static str>,
+    pub hover_joint: Option<(u32, bool, usize)>,
     pub copy_on_move: bool,
     pub trash: bool,
     pub brush: Option<BrushKind>,
@@ -94,6 +96,7 @@ pub(super) struct Tools {
     pub parent_icons: [Option<Handle<Image>>; 2],
     pub page: usize,
     pub parts_page: usize,
+    pub category_open: bool,
     pub parent: Option<usize>,
     pub parents: [Option<CreatureBlueprint>; 2],
     pub arena: bool,
@@ -123,6 +126,7 @@ impl Default for Tools {
             trash: false,
             drag: None,
             help: None,
+            hover_joint: None,
             brush: None,
             radius: 0.078,
             brush_pair: true,
@@ -141,6 +145,7 @@ impl Default for Tools {
             gallery: false,
             page: 0,
             parts_page: 0,
+            category_open: false,
             parent: None,
             parents: [None, None],
             arena: false,
@@ -195,6 +200,7 @@ pub(super) fn apply(
             t.shelf.refresh = true;
             state.placing_part_id = None;
         }
+        Categories => t.category_open = true,
         Browse(page) => {
             t.parts_page = page;
             t.shelf.refresh = true;
@@ -234,12 +240,22 @@ pub(super) fn apply(
             let Some(a) = bp.blueprint.attachments.iter_mut().find(|a| a.id == id) else { return };
             if cmd == Flip {
                 if let Some(chain) = &mut a.limb_chain {
-                    chain.pole_dir = math::scale(chain.pole_dir, -1.);
+                    if a.design.joint_directions.is_empty() {
+                        chain.pole_dir = math::scale(chain.pole_dir, -1.);
+                    } else {
+                        a.turn_bend(std::f32::consts::PI);
+                    }
                 } else {
                     a.design.flipped = !a.design.flipped;
                 }
             } else {
                 topology::mirror(&mut a.anchor);
+                if let Some(chain) = &mut a.limb_chain {
+                    chain.pole_dir = math::mirror_x(chain.pole_dir);
+                    for d in &mut a.design.joint_directions {
+                        *d = math::mirror_x(*d);
+                    }
+                }
                 a.rotation_xyz[1] *= -1.;
                 a.rotation_xyz[2] *= -1.;
             }
@@ -337,7 +353,6 @@ pub(super) fn advance(
         .selected_attachment
         .is_none_or(|id| comp.blueprint.attachments.iter().any(|a| a.id == id && a.limb_chain.is_some()));
     let dragging = state.dragging_node.is_some()
-        || state.dragging_limb_joint.is_some()
         || field_target
             && (state.dragging_attachment.is_some() || state.scale_drag.is_some() || state.tools.drag.is_some());
     let next = if dragging { crate::RenderTier::Interactive } else { crate::RenderTier::Studio };

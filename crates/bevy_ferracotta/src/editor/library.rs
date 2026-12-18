@@ -5,7 +5,7 @@ use ferracotta_core::{PartBlueprint, PartCategory, PartDescriptor};
 use std::{collections::HashSet, fs, io, path::Path};
 
 pub(super) const CATEGORY: &str = "My Parts";
-const PAGE_SIZE: usize = 6;
+pub(super) const PAGE_SIZE: usize = 12;
 
 pub(super) struct Tile {
     pub key: String,
@@ -366,8 +366,15 @@ mod tests {
         assert_eq!(eyes.tiles.len(), 1);
         assert_eq!(eyes.tiles[0].0, first);
         assert!(page(&base, 0, None, Some(PartCategory::Slime)).unwrap().tiles.is_empty());
+        // Exercise pagination regardless of how many parts the mascot has.
+        let mut variant = a.clone();
+        for i in 0..PAGE_SIZE {
+            variant.scale[0] = 0.51 + 0.035 * i as f32;
+            store(&base, &PartBlueprint::from_attachment("scaled", &variant).unwrap()).unwrap();
+        }
         let reopened = page(&base, 999, Some(&first), None).unwrap();
-        assert_eq!(reopened.last, 1);
+        assert!(reopened.last >= 1);
+        assert_eq!(page(&base, 0, None, None).unwrap().tiles.len(), PAGE_SIZE);
         let (_, saved, pixels) = reopened.tiles.iter().find(|tile| tile.0 == first).unwrap();
         assert_eq!(saved, &item);
         assert!(pixels.as_chunks::<4>().0.iter().any(|c| c[3] > 0));

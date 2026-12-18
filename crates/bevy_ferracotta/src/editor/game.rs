@@ -318,6 +318,7 @@ impl Menu {
                 | C::Shape(_)
                 | C::Flip
                 | C::MirrorAcross
+                | C::Categories
                 | C::Browse(_) => self.rules.build,
                 C::Brush(_)
                 | C::BrushSize(_)

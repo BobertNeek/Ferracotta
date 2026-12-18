@@ -531,6 +531,13 @@ impl CreatureBlueprint {
         let mut seen_ids = BTreeSet::new();
         for att in &self.attachments {
             vertex_count += att.design.validate(att.id)?;
+            let dirs = &att.design.joint_directions;
+            if !dirs.is_empty()
+                && (att.limb_chain.as_ref().is_none_or(|chain| chain.segments.len() != dirs.len())
+                    || dirs.iter().any(|v| !(0.999..=1.001).contains(&len(*v))))
+            {
+                return Err(BlueprintError::InvalidAttachment { id: att.id, field: "design.joint_directions" });
+            }
             if vertex_count > crate::design::MAX_SOURCE_VERTICES {
                 return Err(BlueprintError::InvalidSource);
             }
@@ -545,6 +552,9 @@ impl CreatureBlueprint {
                     || matches!(att.anchor, AttachmentAnchor::LimbJoint { .. }))
             {
                 return Err(BlueprintError::InvalidAttachment { id: att.id, field: "welded region" });
+            }
+            if att.design.tip_profile.as_ref().is_some_and(|id| att.limb_chain.is_none() || !is_valid_identifier(id)) {
+                return Err(BlueprintError::InvalidAttachment { id: att.id, field: "design.tip_profile" });
             }
             if !is_valid_identifier(&att.part_id) {
                 return Err(BlueprintError::InvalidAttachment { id: att.id, field: "part_id" });
@@ -722,6 +732,19 @@ impl CreatureBlueprint {
                 tag.hash(&mut hasher);
             }
             if !att.design.is_empty() {
+                if let Some(id) = &att.design.tip_profile {
+                    hasher.update(b"tip_profile");
+                    hasher.update(&(id.len() as u32).to_le_bytes());
+                    hasher.update(id.as_bytes());
+                }
+                if !att.design.joint_directions.is_empty() {
+                    hasher.update(b"joint_directions");
+                    for &v in &att.design.joint_directions {
+                        for c in v {
+                            hash_f32(&mut hasher, c);
+                        }
+                    }
+                }
                 if att.design.flipped {
                     hasher.update(b"reflect-x");
                 }

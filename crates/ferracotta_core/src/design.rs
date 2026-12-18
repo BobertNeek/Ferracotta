@@ -81,6 +81,14 @@ pub struct PartDesign {
     /// Display label and library classification supplied on import.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tag: Option<crate::PartTag>,
+    /// Unit directions from shoulder to wrist (or hip to ankle), before
+    /// attachment rotation and reflection. Empty uses the procedural pose.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub joint_directions: Vec<[f32; 3]>,
+    /// Source profile of a swapped hand or foot. The shaft retains its own
+    /// style even when both tips use the same kind of grip.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tip_profile: Option<String>,
     /// Reflect local geometry without turning a part upside down.
     pub flipped: bool,
     /// A bend, a flare and a twist in the attachment's local frame.

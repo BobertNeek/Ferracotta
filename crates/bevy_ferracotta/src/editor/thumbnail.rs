@@ -2,7 +2,7 @@
 //! It uses the editable meshes, independent of Bevy's GPU/readback schedule.
 use super::*;
 use ferracotta_core::{
-    bake_body_mesh, bake_procedural_part_mesh, mesher::bake_profiled_limb, mirror_baked_mesh_x, BakedMesh, MeshConfig,
+    bake_body_mesh, bake_procedural_part_mesh, mesher::bake_limb_with_tip, mirror_baked_mesh_x, BakedMesh, MeshConfig,
     PartDescriptor, PartRole,
 };
 
@@ -132,18 +132,31 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
         let mut at = Vec3::new(0.16, 0., 0.);
         let mut joints = vec![at.to_array()];
         for (i, seg) in chain.segments.iter().enumerate() {
+            // A three-quarter bend shows the hand in front of the shaft.
+            // Keep saved poses intact, including the elbow and wrist angles.
             let angle = [-0.08_f32, 0.48, -0.32, 0.26][i % 4];
-            at += Vec3::new(angle.sin(), -angle.cos(), 0.) * seg.length;
+            let posed = match desc.default_role {
+                PartRole::ManipulatorLimb if i == 0 => Vec3::new(0.46, -0.83, -0.32).normalize(),
+                PartRole::ManipulatorLimb => Vec3::new(-0.12, -0.51, -0.86).normalize(),
+                _ => Vec3::new(angle.sin(), -angle.cos(), 0.),
+            };
+            let direction = custom
+                .and_then(|part| part.design.joint_directions.get(i).copied())
+                .map(Vec3::from_array)
+                .unwrap_or(posed);
+            at += direction * seg.length;
             joints.push(at.to_array());
         }
-        let view = if desc.default_role == PartRole::Tail {
-            Quat::from_rotation_z(2.38)
-        } else {
-            Quat::from_euler(EulerRot::XYZ, 0.24, 2.5, 0.24)
+        let view = match desc.default_role {
+            PartRole::Tail => Quat::from_rotation_z(2.38),
+            PartRole::ManipulatorLimb => Quat::from_euler(EulerRot::XYZ, -0.44, 2.33, 0.04),
+            _ => Quat::from_euler(EulerRot::XYZ, -0.18, 2.5, 0.24),
         };
-        (bake_profiled_limb(&desc.id, &joints, chain, 1., &coat), view)
+        let profile = custom.and_then(|a| a.design.tip_profile.as_deref()).unwrap_or(&desc.id);
+        (bake_limb_with_tip(&desc.id, profile, &joints, chain, 1., &coat), view)
     } else {
         let view = match desc.default_role {
+            _ if desc.id.starts_with("foot-") => Quat::from_euler(EulerRot::XYZ, 0.74, -0.57, -0.09),
             PartRole::ArmorOrOrnament if desc.id == "shell-kiln" => Quat::from_rotation_y(-0.2),
             PartRole::HearingOrgan if matches!(desc.id.as_str(), "ear-brush" | "ear-fan") => {
                 Quat::from_rotation_y(-1.37)
@@ -198,7 +211,14 @@ fn portrait_at(bp: &CreatureBlueprint, size: usize, backdrop: Option<&StudioThem
         let coat = a.coat(&bp.coat);
         if let Some(chain) = &a.limb_chain {
             for limb in pose.limbs.iter().filter(|l| l.attachment_id == a.id) {
-                let mesh = bake_profiled_limb(&a.part_id, &limb.joints, chain, a.scale.iter().sum::<f32>() / 3., &coat);
+                let mesh = bake_limb_with_tip(
+                    &a.part_id,
+                    a.design.tip_profile.as_deref().unwrap_or(&a.part_id),
+                    &limb.joints,
+                    chain,
+                    a.scale.iter().sum::<f32>() / 3.,
+                    &coat,
+                );
                 preview.add(&mesh, Transform::IDENTITY, view);
             }
             continue;

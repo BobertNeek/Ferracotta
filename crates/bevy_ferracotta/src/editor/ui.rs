@@ -33,8 +33,11 @@ pub(super) struct Hud {
     help: Option<&'static str>,
     items: Vec<Cell>,
     hover: Option<usize>,
+    flyout_until: f32,
+    suppress_hover: bool,
     color_drag: Option<Art>,
     changed: f32,
+    carried: Option<(Entity, String, bool)>,
     tip: Option<Entity>,
     tip_text: String,
     message: Option<(String, f32)>,
@@ -59,6 +62,8 @@ pub(super) struct Artwork(HashMap<Art, Handle<Image>>);
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Shape {
     Panel,
+    Bubble,
+    Category,
     Button,
     Tile,
     Flat,
@@ -210,7 +215,7 @@ impl Artwork {
 
 fn shortcuts(tab: StudioTab, game: Option<&game::Menu>) -> String {
     let mode = match tab {
-        StudioTab::Sculpt => "BUILD\nDrag a part onto the creature.\nScroll over it to resize.\nB  Spine     R  Rotate     M  Reshape\nAlt + drag  Copy a part",
+        StudioTab::Sculpt => "BUILD\nHover the category to switch parts.\nDrag a part onto the creature.\nGold joint  Bend an elbow or knee\nMint cross  Move a hand or foot\nScroll over a grip to resize it.\nB  Spine    S  Size    R  Rotate    M  Shape\nAlt + drag  Copy a part",
         StudioTab::Paint if game.is_some_and(|m| m.rules.palette.is_some()) =>
             "PAINT\nChoose which color to change in the top row.\nPick a replacement from the tray below.",
         StudioTab::Paint => "PAINT\nPick a swatch, then a brush.\nDrag over the creature to paint.\n[  Smaller brush      ]  Larger brush\nSelect a part to color it separately.",
@@ -235,7 +240,7 @@ pub(super) fn scale(size: Vec2) -> f32 {
 
 pub(super) fn input(
     mut hud: ResMut<Hud>,
-    ViewportControls { mut state, mut history, mouse_buttons: buttons, windows, .. }: ViewportControls,
+    ViewportControls { mut state, mut history, mouse_buttons: buttons, windows, keys }: ViewportControls,
     mut bank: ResMut<StudioFormBank>,
     time: Res<Time<Real>>,
     mut subject: Query<(&mut CreatureBlueprintComponent, &mut CreatureAnimationDriver), With<StudioCreatureRoot>>,
@@ -247,6 +252,8 @@ pub(super) fn input(
     let Some(cursor) = window.cursor_position() else {
         state.tools.over_ui = false;
         hud.hover = None;
+        hud.suppress_hover = false;
+        state.tools.category_open = false;
         return;
     };
     if state.tools.quick_help && buttons.just_pressed(MouseButton::Left) {
@@ -254,6 +261,9 @@ pub(super) fn input(
         state.tools.quick_help = false;
         state.tools.over_ui = true;
         return;
+    }
+    if state.tools.category_open && keys.just_pressed(KeyCode::Escape) {
+        hud.suppress_hover = true;
     }
     let hover = hud.items.iter().rposition(|item| item.rect.contains(cursor));
     if !buttons.pressed(MouseButton::Left) {
@@ -263,7 +273,39 @@ pub(super) fn input(
         hud.color_drag =
             hover.and_then(|i| hud.items[i].art.clone()).filter(|a| matches!(a, Art::Spectrum | Art::Value));
     }
-    state.tools.over_ui = hover.is_some() || state.tools.gallery || state.tools.import.is_some();
+    let modal = state.tools.gallery || state.tools.import.is_some() || state.tools.quick_help;
+    let click = buttons.just_pressed(MouseButton::Left);
+    let trigger = hover.is_some_and(|i| hud.items[i].action == Some(Act::Tool(Cmd::Categories)));
+    let now = time.elapsed_secs();
+    if !trigger {
+        hud.suppress_hover = false;
+    }
+    // Keep the narrow gap between the selected category and the popup
+    // traversable even at low frame rates. Do not open while carrying a part.
+    let bubble = hud.items.iter().find(|c| c.shape == Shape::Bubble);
+    let inside = bubble.is_some_and(|c| c.rect.contains(cursor));
+    let bridge = bubble.is_some_and(|c| {
+        cursor.x >= c.rect.min.x - 12. * scale(window.size())
+            && cursor.x < c.rect.min.x
+            && (cursor.y - c.rect.min.y).abs() <= 78. * scale(window.size())
+    });
+    if modal || state.tools.hidden || state.active_tab != StudioTab::Sculpt {
+        state.tools.category_open = false;
+    } else if trigger && !hud.suppress_hover && !buttons.pressed(MouseButton::Left) && state.placing_part_id.is_none() {
+        state.tools.category_open = true;
+        hud.flyout_until = now + 0.18;
+    } else if state.tools.category_open {
+        if inside || bridge || trigger {
+            hud.flyout_until = now + 0.18;
+        } else if click || now > hud.flyout_until {
+            state.tools.category_open = false;
+        }
+        if buttons.just_pressed(MouseButton::Right) {
+            state.tools.category_open = false;
+            hud.suppress_hover = true;
+        }
+    }
+    state.tools.over_ui = hover.is_some() || bridge || modal;
     if hover != hud.hover {
         hud.hover = hover;
         hud.changed = time.elapsed_secs();
@@ -294,6 +336,10 @@ pub(super) fn input(
     } else if !buttons.just_pressed(MouseButton::Left) {
         return;
     }
+    state.tools.category_open = false;
+    if matches!(action, Act::Tool(Cmd::Categories)) {
+        hud.flyout_until = now + 0.18;
+    }
     if matches!(action, Act::SelectPart(_)) {
         state.tools.palette_start = Some(cursor);
     }
@@ -309,7 +355,7 @@ fn colors(t: &StudioTheme, item: &Cell, hover: bool) -> (Color, Color, Color) {
     }
     match item.shape {
         Shape::Scrim => (Color::NONE, rgb(t.ink).with_alpha(0.66), rgb(t.ink).with_alpha(0.84)),
-        Shape::Panel => (rgb(t.rim), rgb(t.panel).with_alpha(0.97), rgb(t.ink).with_alpha(0.97)),
+        Shape::Panel | Shape::Bubble => (rgb(t.rim), rgb(t.panel).with_alpha(0.97), rgb(t.ink).with_alpha(0.97)),
         Shape::Button => (rgb(t.rim), rgb(t.button), rgb(t.recess)),
         Shape::Tile => (rgb(t.border), rgb(t.button), rgb(t.recess)),
         Shape::Divider => (Color::NONE, rgb(t.rim), rgb(t.border)),
@@ -366,6 +412,7 @@ pub(super) fn render(
         if state.tools.hidden { Vec::new() } else { layout(size, &state, &bank, &registry, &bp.blueprint, driver) };
     let theme = *skin.theme;
     if hud.items != items || skin.changed() {
+        hud.hover = window.cursor_position().and_then(|p| items.iter().rposition(|c| c.rect.contains(p)));
         *prev_hover = hud.hover;
         hud.cells.clear();
         if let Some(e) = hud.root.take() {
@@ -387,8 +434,8 @@ pub(super) fn render(
             let (stroke, a, b) = colors(&theme, cell, hover);
             let outline = if cell.active || hover { 2.45 } else { 1.35 };
             let radius = match cell.shape {
-                Shape::Button => r.height() / 2.,
-                Shape::Panel => (s * 23.).min(r.height() * 0.5),
+                Shape::Button | Shape::Category => r.height() / 2.,
+                Shape::Panel | Shape::Bubble => (s * 23.).min(r.height() * 0.5),
                 Shape::Tile | Shape::Flat => s * 12.,
                 Shape::Divider => s,
                 Shape::Scrim => 0.,
@@ -412,7 +459,7 @@ pub(super) fn render(
                     px(s * 1.5),
                     px(s * 11.),
                 ));
-            } else if matches!(cell.shape, Shape::Panel | Shape::Button) {
+            } else if matches!(cell.shape, Shape::Panel | Shape::Bubble | Shape::Button) {
                 e.insert(BoxShadow::new(Color::srgba(0., 0., 0., 0.53), px(0), px(5. * s), px(0), px(10. * s)));
             }
             let parent = e.id();
@@ -440,7 +487,12 @@ pub(super) fn render(
                 let h = if matches!(key, Art::Value | Art::Spectrum) { r.height() } else { w };
                 commands.spawn((
                     art,
-                    Node { width: px(w * fraction), height: px(h * fraction), ..default() },
+                    Node {
+                        width: px(w * fraction),
+                        height: px(h * fraction),
+                        margin: UiRect::right(px(if cell.shape == Shape::Category { 39. * s } else { 0. })),
+                        ..default()
+                    },
                     Pickable::IGNORE,
                     ChildOf(parent),
                 ));
@@ -463,6 +515,61 @@ pub(super) fn render(
         }
         *prev_hover = hud.hover;
     }
+    // The preview is a separate entity. Moving it never rebuilds the tray
+    // or rerasterizes a saved mesh, and it cannot intercept a drop.
+    let carried = state.placing_part_id.as_ref().filter(|_| {
+        !state.tools.hidden
+            && !state.tools.over_ui
+            && state.active_tab == StudioTab::Sculpt
+            && window.cursor_position().is_some()
+    });
+    let snapped = state.hover_snap.is_some();
+    if let Some((e, id, prev)) = &hud.carried {
+        if carried != Some(id) || *prev != snapped {
+            commands.entity(*e).try_despawn();
+            hud.carried = None;
+        }
+    }
+    if let (Some(id), Some(pos)) = (carried, window.cursor_position()) {
+        let side = 60. * s.clamp(0.74, 1.6);
+        let x = if pos.x + side + 30. < size.x { pos.x + 22. } else { pos.x - side - 22. };
+        let y = (pos.y - side - 12.).max(4.);
+        if let Some((e, _, _)) = &hud.carried {
+            if let Ok(mut n) = tooltip.get_mut(*e) {
+                n.left = px(x);
+                n.top = px(y);
+                n.width = px(side);
+                n.height = px(side);
+            }
+        } else if let Some(key) = hud.items.iter().find_map(|c| match &c.action {
+            Some(Act::SelectPart(key)) if key == id => c.art.as_ref(),
+            _ => None,
+        }) {
+            let handle = artwork.handle(key, &registry, &state.tools.shelf, &mut images);
+            let entity = commands
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(x),
+                        top: px(y),
+                        width: px(side),
+                        height: px(side),
+                        border: UiRect::all(px(1.8)),
+                        border_radius: BorderRadius::all(px(12. * s)),
+                        ..default()
+                    },
+                    ImageNode::new(handle).with_color(Color::WHITE.with_alpha(if snapped { 1. } else { 0.76 })),
+                    BackgroundColor(rgb(theme.ink).with_alpha(0.81)),
+                    BorderColor::all(if snapped { Color::srgb(0.33, 1., 0.71) } else { rgb(theme.rim) }),
+                    Pickable::IGNORE,
+                    UiTargetCamera(camera),
+                    GlobalZIndex(42),
+                    game::Owned,
+                ))
+                .id();
+            hud.carried = Some((entity, id.clone(), snapped));
+        }
+    }
     let now = time.elapsed_secs();
     if state.tools.help != hud.help {
         hud.help = state.tools.help;
@@ -472,7 +579,16 @@ pub(super) fn render(
         hud.message = Some((message, now + 3.8));
     }
     let pinned = state.tools.quick_help && !state.tools.hidden;
-    let text = if state.tools.hidden {
+    let text = if state.tools.hidden
+        || state.dragging_limb_joint.is_some()
+        || state.scale_drag.is_some()
+        || state.tools.drag.is_some()
+        || state.dragging_node.is_some()
+        || (state.tools.category_open
+            && hud
+                .hover
+                .is_some_and(|i| hud.items.get(i).is_some_and(|c| c.action == Some(Act::Tool(Cmd::Categories)))))
+    {
         String::new()
     } else if pinned {
         shortcuts(state.active_tab, state.tools.shelf.game.as_deref())

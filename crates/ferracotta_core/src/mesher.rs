@@ -1260,6 +1260,18 @@ pub fn bake_profiled_limb(
     radius_scale: f32,
     coat: &CoatAppearance,
 ) -> BakedMesh {
+    bake_limb_with_tip(id, id, joints, chain, radius_scale, coat)
+}
+
+/// Bake an assembled limb with an independently selected hand, foot or tail tip.
+pub fn bake_limb_with_tip(
+    id: &str,
+    tip_profile: &str,
+    joints: &[[f32; 3]],
+    chain: &LimbChain,
+    radius_scale: f32,
+    coat: &CoatAppearance,
+) -> BakedMesh {
     let r_scale = if radius_scale.is_finite() { radius_scale.clamp(0.15, 4.0) } else { 1.0 };
     let primary = rgb_u8_to_srgb_f32(coat.primary_rgb);
     let secondary = rgb_u8_to_srgb_f32(coat.secondary_rgb);
@@ -1268,6 +1280,7 @@ pub fn bake_profiled_limb(
         return BakedMesh::empty();
     }
     let mut mesh = limb::shaft(id, joints, chain, r_scale, primary, secondary, accent);
+    let id = tip_profile;
     if let (Some(&tip), Some(last_seg)) = (joints.last(), chain.segments.last()) {
         let r = last_seg.end_radius * r_scale;
         let tip_dir = if joints.len() >= 2 {

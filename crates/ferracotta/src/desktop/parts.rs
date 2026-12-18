@@ -146,6 +146,8 @@ pub(super) fn inspect(family: &CreatureBlueprint, form: CreatureFormId) -> Value
                 "scale":a.scale, "rotation_xyz":a.rotation_xyz,
                 "tag":a.design.tag,"region":bp.design.region(a),"morph":a.design.morph,"pigment":a.design.pigment,
                 "surface":a.design.surface,"flipped":a.design.flipped,"limb":a.limb_chain,
+                "joint_directions":a.design.joint_directions,
+                "tip_profile":a.design.tip_profile,
                 "vertices":a.design.source.as_ref().map(|s|s.vertices.len()),
                 "segments":a.limb_chain.as_ref().map(|c|c.segments.len())
             })

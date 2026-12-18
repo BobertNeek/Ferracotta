@@ -2,6 +2,8 @@
 
 Use **ferracotta** for scripts, headless renders, and batch pipelines, and **ferracotta-studio** for the desktop app. Both share the exact same mesher, Blender bridge, library, and document format. From a source checkout without installing, swap `ferracotta` for `cargo run -q --locked --release --bin ferracotta --`.
 
+In the Windows ZIP, open PowerShell in the folder containing Ferracotta Studio.exe. Use `.\Tools\ferracotta.exe` in place of `ferracotta` in these commands.
+
 ## Discover and inspect
 
 ```sh
@@ -48,6 +50,7 @@ An edit program is UTF-8 JSON, up to 2 MiB and 512 operations. Use `--apply -` t
 ```
 
 * Target an attachment by numeric ID or an earlier operation's alias. The receipt maps aliases to IDs and lists newly kept part keys in `stored_parts`.
+* To pose a limb, use `{"op":"joint","target":"arm-stubclaw","index":2,"delta":[0.06,-0.02,0]}`. On a two-segment arm or leg, index 1 moves the elbow or knee and index 2 moves the hand or foot. The offset is in creature-local metres. Add `"mirrored":true` to apply the offset from the mirrored side. Use `unpair` first for independent edits.
 * The segment index starts at zero, `t` is the fraction along the segment and the direction points out from the spine. Y is up and −Z is forward. Rotations use radians.
 * Put `form` inside the program. Omit `regenerate` to preserve other forms. Setting it to `true` on the base regenerates the other four forms, including any overrides.
 * Use `--schema` for the complete operation list, surface and pattern names, symmetry values and import categories.

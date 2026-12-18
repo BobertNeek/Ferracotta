@@ -8,7 +8,7 @@ use bevy::{
     prelude::*,
 };
 use ferracotta_core::{
-    bake_sdf_surface_nets, evaluate_coat_color, mesher::bake_fixed_part, mesher::bake_profiled_limb,
+    bake_sdf_surface_nets, evaluate_coat_color, mesher::bake_fixed_part, mesher::bake_limb_with_tip,
     mirror_baked_mesh_x, BakedMesh, CoatAppearance, CreatureBlueprint, LimbChain, MeshConfig, PartDesign, PartRole,
     SourceMesh, SpineSdf,
 };
@@ -366,14 +366,17 @@ impl CreatureMeshCache {
 
     pub(crate) fn limb(
         &mut self,
-        id: &str,
+        part: &ferracotta_core::ModularAttachment,
         chain: &LimbChain,
         joints: &[[f32; 3]],
         scale: f32,
         coat: &CoatAppearance,
         meshes: &mut Assets<Mesh>,
     ) -> Handle<Mesh> {
+        let id = &part.part_id;
+        let tip = part.design.tip_profile.as_deref().unwrap_or(id);
         let mut digest = part_key(id, coat, false, &PartDesign::default());
+        digest.update(tip.as_bytes());
         digest.update(&[chain.end_effector as u8]);
         digest.update(&scale.to_le_bytes());
         for p in joints.iter().flatten() {
@@ -388,7 +391,7 @@ impl CreatureMeshCache {
         if let Some(m) = self.limbs.get(&key) {
             return m.clone();
         }
-        let mut baked = bake_profiled_limb(id, joints, chain, scale, coat);
+        let mut baked = bake_limb_with_tip(id, tip, joints, chain, scale, coat);
         ferracotta_core::mesher::bind_grip(&mut baked, joints, chain, scale);
         self.limb_bakes += 1;
         let handle = meshes.add(baked_skin_to_mesh(&baked));
