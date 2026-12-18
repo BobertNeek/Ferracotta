@@ -132,7 +132,7 @@ pub fn install_locked_creator(app: &mut App) -> Result<(), String> {
 }
 ```
 
-Changing a local `studio.json` or personal library has no effect on this setup. Rebuild the game to change the included assets. For a game with unlocks or shared saves, check the accepted blueprint against the player's permissions before applying it.
+The desktop Studio combines its own catalog, examples and personal library. A game using `StudioTemplate` only sees the parts its rules allow, plus any recipes you explicitly include. Changing a local `studio.json` or personal library has no effect on this setup. Rebuild the game to change the included assets. For a game with unlocks or shared saves, check the accepted blueprint against the player's permissions before applying it.
 
 ## Add a mesh
 

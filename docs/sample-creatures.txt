@@ -1,13 +1,14 @@
 Ferracotta sample creatures
 
-To try one, drop a PNG from Library/Sculptiary into Studio. Keep the
+The main branch build includes these four cards and 48 parts. Open the
+Sculptiary or drop a PNG from Library/Sculptiary into Studio. Keep the
 original PNG when you share it. A resized image loses the editable model.
 
 To browse all four together, open a terminal here and run
 
     ferracotta --library Library --open Library/Sculptiary/Pip.png
 
-Press G to pick a creature. This keeps your samples and edits in the
+Click the gallery icon (G) to pick a creature. This keeps your samples and edits in the
 Library folder. Drag a .fpart file from Parts onto a creature to try it.
 Studio keeps imported shapes in My Parts.
 

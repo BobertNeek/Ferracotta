@@ -16,13 +16,15 @@ Studio runs on its own or inside a Bevy 0.18 game. Use the kiln theme as it come
 
 ## Try a creature
 
-Open the **Sculptiary** with **G**. Kilnivore's firebox, Ripple's fan fins and the fox's brush are all pieces you can move or give to another creature. Try **B** to bend the spine, **2** to paint and **3** to walk. **F1** shows the controls for the current mode.
+Click the framed face to open the **Sculptiary**. Drag an ear onto the head, then click the curved arrows to turn it. The spine tool moves the body and limbs. Click the brush to paint or the runner to try a walk. Hover any button to see its shortcut.
 
-| [Ripple in the Tidepool menu](templates/) | [The fox in a neutral theme](docs/embedding.md) |
+| [Ripple in the Tidepool menu](templates/) | [Bramble in a neutral theme](docs/embedding.md) |
 | --- | --- |
-| ![A spotted blue dragon with webbed feet and orange fins](docs/tidepool.png) | ![A red fox with a cream bib and dark paws](docs/neutral-studio.png) |
+| ![A spotted blue dragon with webbed feet and orange fins](docs/tidepool.png) | ![Bramble in a neutral studio with generic icons](docs/neutral-studio.png) |
 
-The **main branch** has 90 built-in parts and seven starters. [Download four editable cards and 29 parts](https://bobertneek.github.io/Ferracotta/Ferracotta-Examples.zip) or [browse the examples](examples/creatures/). Open Pip to try the whisker smile and relaxed paws, then give the same parts to another creature.
+The **main branch** build features Kilnivore, Pip, Bramble, Ripple, Ochre or Forest. The spine at the far left starts a new body. The cube underneath shows the older body plans.
+
+The tray includes 90 catalog parts, 48 pieces from the example creatures and six Tidepool recipes. Try Pip’s whisker smile or Bramble’s ears. Drag a part over the creature to preview it, then release to place it. Your saved shapes appear in the same categories. Scroll over the tray to see more. You can also [download all four editable cards and 48 parts](https://bobertneek.github.io/Ferracotta/Ferracotta-Examples.zip) or [browse the files](examples/creatures/).
 
 With [Rust](https://rustup.rs/) and [Bevy’s build dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md) installed, you can try the latest editor directly from GitHub.
 
@@ -31,7 +33,7 @@ cargo install --locked --git https://github.com/BobertNeek/Ferracotta ferracotta
 ferracotta --starter ripple
 ```
 
-To try the collection, unzip it and run `ferracotta --library Library --open Library/Sculptiary/Pip.png` from the **Creatures** folder. Press **G** to pick another creature.
+The cards and parts are bundled with Studio on `main`. The separate ZIP is handy for a game’s own asset folder.
 
 ## Download Studio 0.1.0
 
@@ -56,7 +58,7 @@ ferracotta-studio
 
 ### Keep an editable copy
 
-**Ctrl + Shift + S** (Command on Mac) saves a PNG with all five forms, including any imported meshes. Try dropping [kilnivore.png](kilnivore.png) into Studio. When you share a creature, send the original file. Resizing the portrait or sending it as a compressed photo can remove the blueprint.
+The export arrow in the Sculptiary (**Ctrl + Shift + S**, Command on Mac) saves a PNG with all five forms, including any imported meshes. Try dropping [kilnivore.png](kilnivore.png) into Studio. When you share a creature, send the original file. Resizing the portrait or sending it as a compressed photo can remove the blueprint.
 
 The Sculptiary lets you cross two creatures. You can edit the baby, adult female, adult male, pregnant and elder forms separately. A host game decides how the creature behaves.
 

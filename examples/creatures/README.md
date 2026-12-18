@@ -2,7 +2,7 @@
 
 **Pip** and **Bramble** have articulated arms and legs. Open **Ochre** or **Forest** to see the imported sculpts that supplied some of their parts.
 
-[Download all four cards and 29 parts](https://bobertneek.github.io/Ferracotta/Ferracotta-Examples.zip) or use the individual card links below. Use Ferracotta from the [main branch](https://github.com/BobertNeek/Ferracotta#try-a-creature) for these examples. The 0.1.0 release predates the eyes, paws and other parts used on the walking bodies.
+[Download all four cards and 48 parts](https://bobertneek.github.io/Ferracotta/Ferracotta-Examples.zip) or use the individual card links below. Use Ferracotta from the [main branch](https://github.com/BobertNeek/Ferracotta#try-a-creature) for these examples. The 0.1.0 release predates the eyes, paws and other parts used on the walking bodies.
 
 To open the collection without mixing it into your own library, unzip the download and run this from the **Creatures** folder. Press **G** to switch between the four cards. You can also drop any PNG from `Library/Sculptiary` onto Studio.
 
@@ -19,9 +19,9 @@ ferracotta --library Library --open Library/Sculptiary/Pip.png
 
 ## Try a part
 
-1. Drop the original PNG file into Studio. The portrait carries the editable geometry for all five forms. A screenshot or a resized copy loses that data.
-2. Drag a file from [Parts](Parts/) onto the window, then place it on the creature. A left or right piece can supply a mirrored pair.
-3. Press **Ctrl + P** to keep a reshaped part, or **Ctrl + Shift + S** to save a new card. Use **Command** on macOS.
+1. Click the Sculptiary icon and choose one of the featured creatures, or drop the original PNG file into Studio. The portrait carries the editable geometry for all five forms. A screenshot or a resized copy loses that data.
+2. Pick a category in the tray and drag a sample part onto the creature. You can also drop any file from [Parts](Parts/) into Studio. A left or right piece can supply a mirrored pair.
+3. Click the arrow into the tray (**Ctrl + P**) to keep a reshaped part, or the export arrow (**Ctrl + Shift + S**) to save a new card. Use **Command** on macOS.
 
 From the source checkout’s `examples/creatures` folder, you can inspect a card or place an ear on a bare spine.
 
