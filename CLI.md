@@ -2,7 +2,7 @@
 
 Use **ferracotta** for scripts, headless renders, and batch pipelines, and **ferracotta-studio** for the desktop app. Both share the exact same mesher, Blender bridge, library, and document format. From a source checkout without installing, swap `ferracotta` for `cargo run -q --locked --release --bin ferracotta --`.
 
-In the Windows ZIP, open PowerShell in the folder containing Ferracotta Studio.exe. Use `.\Tools\ferracotta.exe` in place of `ferracotta` in these commands.
+In the Windows ZIP, open PowerShell in the folder containing Ferracotta Studio.exe. Use `.\Tools\ferracotta.exe` in place of `ferracotta` in these commands. For the original 0.1.0 ZIP, use `.\ferracotta.exe` instead.
 
 ## Discover and inspect
 
@@ -15,7 +15,7 @@ ferracotta --starter kilnivore --inspect
 ferracotta --open kilnivore.png --form baby --inspect
 ```
 
-The seven starter IDs on `main` are `kilnivore`, `biped` (fox), `quadruped`, `serpent`, `glider`, `blank` and `ripple`. Version 0.1.0 has the first six and the earlier biped. To inspect an imported example from this checkout, run `ferracotta --open examples/hearthlings/Forest.png --inspect`.
+The seven starter IDs on `main` are `kilnivore`, `biped` (fox), `quadruped`, `serpent`, `glider`, `blank` and `ripple`. Version 0.1.0 has the first six and the earlier biped. To inspect an imported example from this checkout, run `ferracotta --open examples/hearthlings/Forest.png --inspect`. In a desktop bundle, use `hearthlings/Forest.png`.
 
 For a machine-readable run, check the exit status first, then parse standard output as one JSON document. A failed command exits nonzero and writes an error to standard error. Graphics and build diagnostics may also appear there. Use the console binary on Windows so the shell waits for that exit status.
 

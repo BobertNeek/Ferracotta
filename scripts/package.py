@@ -83,6 +83,26 @@ def mac_app(folder, studio, version, tmp):
     return contents / "MacOS" / "ferracotta-studio"
 
 
+def check_windows_icons(entry, cli):
+    """Check the resources Explorer uses, including the CLI's alternate Studio icon."""
+    import ctypes
+    extract = ctypes.windll.shell32.ExtractIconExW
+    destroy = ctypes.windll.user32.DestroyIcon
+    for path, groups in ((entry, 1), (cli, 2)):
+        if extract(str(path), -1, None, None, 0) < groups:
+            raise RuntimeError(f"Missing Windows icon resources in {path.name}")
+        for index in range(groups):
+            large, small = ctypes.c_void_p(), ctypes.c_void_p()
+            try:
+                extract(str(path), index, ctypes.byref(large), ctypes.byref(small), 1)
+                if not large.value or not small.value:
+                    raise RuntimeError(f"Could not load small and large icons for {path.name}")
+            finally:
+                for icon in (large, small):
+                    if icon.value:
+                        destroy(icon)
+
+
 def check(folder, exe, tmp):
     """Use the packaged CLI outside the repository, with no existing library."""
     def cli(*args):
@@ -167,6 +187,7 @@ def main():
             guide = guide.replace("./ferracotta ", ".\\Tools\\ferracotta.exe ")
             if list(folder.glob("*.exe")) != [entry] or any(p.suffix != ".txt" for p in licenses.iterdir()):
                 raise RuntimeError("Expected one Windows launcher and plain text licenses")
+            check_windows_icons(entry, cli)
         (folder / "Start here.txt").write_text(guide.replace("{launch}", launch), encoding="utf-8")
         check(folder, cli, tmp)
         # Both executables parse files and use the same editor. Check the GUI

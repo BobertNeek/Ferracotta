@@ -6,12 +6,14 @@ Every button in Studio is an icon on purpose — press **F1** or click **?** any
 
 Choose the [download for your computer](https://github.com/BobertNeek/Ferracotta/releases/latest). You can try Studio without Rust, Bevy or Blender installed.
 
-- **Windows** — Extract the whole ZIP and open **Ferracotta Studio.exe**. In PowerShell, run `.\Tools\ferracotta.exe --help` from that folder for the command-line tools.
+- **Windows** — Extract the whole ZIP and open **Ferracotta Studio.exe**. In PowerShell, run `.\Tools\ferracotta.exe --help` from that folder for the command-line tools. In the original 0.1.0 ZIP, the command is `.\ferracotta.exe --help`.
 - **Mac** — In **About This Mac**, look for an Apple chip or Intel processor. Unzip the matching download, drag **Ferracotta Studio.app** to Applications, then open it. Keep the separate `ferracotta` command and examples if you use the CLI.
 - **Ubuntu and Debian** — Open the matching `.deb` in your software installer and launch **Ferracotta Studio** from the applications menu. The CLI is on your path. Example files are in `/usr/share/doc/ferracotta`.
 - **Other Linux systems** — Extract the `.tar.gz` and run `./ferracotta-studio` from its folder. The x64 build uses Ubuntu 22.04. ARM64 uses Ubuntu 24.04. Use a desktop session with compatible system libraries and a Vulkan driver.
 
 The Windows build is unsigned. The Mac app uses an ad hoc signature and has no Apple notarization. If your computer blocks it, you can [build from source](../CONTRIBUTING.md#run-from-source). For verification, compare the archive with `SHA256SUMS` on the release page.
+
+This guide follows the current source. The original 0.1.0 download has a fixed category grid and lacks the direct joint handles described below.
 
 ## First creature
 
@@ -30,7 +32,7 @@ The Windows build is unsigned. The Mac app uses an ad hoc signature and has no A
 | Add a part | Hover or click the current category. Pick a group in the bubble, then drag a thumbnail onto the body. You can also click a thumbnail and then a socket. Right-click cancels placement. |
 | Reshape the body | Drag the torso in Move mode. B exposes individual vertebrae and two growth arrows. Drag between the nodes to lift the body and extend its legs. Hold Shift to sculpt off the center plane. Insert adds a node. |
 | Reuse parts | The stack icon opens My Parts. Choose a category in the bubble to filter. Pick it again to clear the filter. The back arrow returns to the catalog. Ctrl + P saves the selection, or the sculpted body if nothing is selected. |
-| Resize | Wheel over a part or vertebra. S exposes scale controls. The center grip scales uniformly and colored grips change one axis. Drag shoulder and limb grips for more local changes. |
+| Resize | Wheel over a part or vertebra. Press S for Size. Drag the center grip for uniform scale or a colored grip for one axis. On a limb, the blue grips adjust thickness at the shoulder, elbow, hand, hip, knee or foot. |
 | Rotate and reshape | Tab or R shows rotation rings. Hold Shift for 15° steps. M shows part-specific shape handles. Select a vertebra for twist or blend. |
 | Symmetry | A during placement creates one side. A-drag a mirrored part to separate the two sides. X cycles the selected part through single, centered and paired modes. Ctrl + F flips handedness or bend. |
 | Pose a limb | In Move mode, drag a hand or foot directly, or grab its mint cross. Drag the gold elbow or knee to bend the limb while keeping its tip in place. Orbit and drag again to adjust depth. Scroll over a joint to change its thickness. |

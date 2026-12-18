@@ -19,6 +19,8 @@ For a local install, run `cargo install --locked --path crates/ferracotta`. Pass
 | [bevy_ferracotta](crates/bevy_ferracotta) | Bevy components, rendering, optional Studio UI and Blender bridge |
 | [ferracotta_core](crates/ferracotta_core) | File model, meshing, poses and GLB export, independent of Bevy |
 
+The desktop icons live in [art](art). The small SVGs cover 16 and 20 pixel icons. If you change the artwork, follow the two commands at the top of [scripts/icons.cjs](scripts/icons.cjs) and commit the regenerated PNG and ICO files. Normal builds use those files directly.
+
 ## Before a pull request
 
 Run the relevant checks. Include a small regression test for changes to cards, mesh imports or undo. For UI changes, show a screenshot and try both the kiln and neutral presets.
