@@ -65,6 +65,10 @@ Studio fits an editable seven-node spine to an imported body. Separate pieces ge
 
 The converter reads evaluated geometry, vertex colors, simple material colors and simple image textures. It simplifies heavy models to a budget of 120,000 vertices. A body supports up to 32 selections beyond the torso. Geometry beyond that limit stays on the body. Animated glTF armatures use their rest pose. Native Blender files use the evaluated visible pose.
 
+On `main` after 0.1.0, Studio narrows simple hair ribbons using the opacity in their texture. The result is solid geometry. Complex shading networks, strand hair and Blender's lighting still need a new finish in Studio. A fitted body keeps its face in proportion when you generate a baby. You can then resize eyes or ears by hand.
+
+Compare [Ochre and Forest](../examples/hearthlings/) with Pip and Bramble. The first pair keeps the original mesh and the pose at import. The second pair uses parts from those sculpts on procedural bodies with working knees and animated hands.
+
 ### Keep and exchange meshes
 
 My Parts keeps each new shape as a self-contained `.fpart` recipe. Removing or undoing a placement leaves the library intact. Identical recipes share one shelf entry. An explicit classification on reimport updates the matching entry. Use **Ctrl + P** to keep a reshaped version. A game can also [send indexed triangles directly to review](../crates/bevy_ferracotta/README.md#review-meshes-from-a-host).

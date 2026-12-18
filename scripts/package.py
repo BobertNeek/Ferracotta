@@ -103,7 +103,19 @@ def check(folder, exe, tmp):
     demo = cli("tidepool/starter.png", "--attach", "tidepool/Parts/sail.fpart", "--dry-run")
     if demo["name"] != "Ripple" or not any(a["vertices"] for a in demo["attachments"]):
         raise RuntimeError("The game template must load its custom fin")
-    print("Verified the sample, edit, PNG, JSON, GLB and custom part", card["digest"])
+    for name in ("Ochre", "Forest", "Pip", "Bramble"):
+        creature = cli(f"hearthlings/{name}.png", "--inspect")
+        if creature["name"] != name or not creature["attachments"]:
+            raise RuntimeError(f"Could not read the {name} example")
+    parts = sorted((folder / "hearthlings" / "Parts").glob("*.fpart"))
+    if len(parts) != 29:
+        raise RuntimeError("Expected all 29 Hearthling parts")
+    for part in parts:
+        trial = cli("--starter", "blank", "--attach", part, "--dry-run")
+        attachment, = trial["attachments"]
+        if not attachment["vertices"] or attachment["tag"]["label"].lower().replace(" ", "-") != part.stem:
+            raise RuntimeError(f"Could not place {part.name}")
+    print("Verified bundled cards, edits, PNG, JSON, GLB and custom parts", card["digest"])
 
 
 def main():
@@ -133,6 +145,7 @@ def main():
         for name in ("kilnivore.png", "cinders.fedit", "CLI.md"):
             shutil.copyfile(ROOT / name, folder / name)
         shutil.copytree(ROOT / "templates" / "tidepool", folder / "tidepool")
+        shutil.copytree(ROOT / "examples" / "hearthlings", folder / "hearthlings")
         for name in ("LICENSE-MIT", "LICENSE-APACHE"):
             shutil.copyfile(ROOT / name, licenses / name)
         shutil.copyfile(ROOT / "crates/bevy_ferracotta/src/editor/fonts/FiraSans-License.txt",
