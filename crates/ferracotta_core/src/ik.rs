@@ -386,7 +386,10 @@ pub fn solve_creature_pose(
                     let gait_phase = (t * walk_freq / TAU + side_phase + pair_phase).fract() * TAU;
                     leg_ordinal += 1;
 
-                    let stance_y = (root[1] - total_len * 0.86).max(ground_y);
+                    // Solve in creature space. A new leg on a low torso
+                    // must have room to unfold below the old floor. Apply
+                    // ground_y once, after all contact points are known.
+                    let stance_y = root[1] - total_len * 0.86;
                     let rest_foot =
                         authored_tip.unwrap_or([root[0] + pt.normal[0] * total_len * 0.18, stance_y, root[2]]);
 
@@ -515,11 +518,11 @@ pub fn solve_creature_pose(
                     *p = add(root, crate::math::quat_rotate(q, sub(*p, root)));
                 }
             }
-            if att.role == PartRole::LocomotionLimb {
-                if let Some(&tip) = joints.last() {
-                    let tip_r = chain.segments.last().map_or(0.03, |s| s.end_radius * mean_scale);
-                    lowest_point_y = lowest_point_y.min(dot(tip, up) - tip_r);
-                }
+            // A bent ankle, elbow or tail can be lower than the final
+            // joint. Measure support after rotation, including both sides.
+            for (&joint, segment) in joints.iter().skip(1).zip(&chain.segments) {
+                let radius = segment.end_radius * mean_scale.clamp(0.15, 4.);
+                lowest_point_y = lowest_point_y.min(dot(joint, up) - radius);
             }
 
             limbs.push(SolvedLimbPose { attachment_id: att.id, mirrored: pt.mirrored, role: att.role, joints });
@@ -596,4 +599,39 @@ fn solve_tail_chain(
         joints.push(cur);
     }
     joints
+}
+
+#[test]
+fn low_hips_can_accept_full_length_legs_and_floor_height_only_moves_the_root() {
+    use crate::{topology, PartCatalog};
+    let mut bp = CreatureBlueprint::preset_serpent();
+    let catalog = PartCatalog::starter_library();
+    let leg = catalog.get("leg-stout").unwrap();
+    let id = topology::place(
+        &mut bp,
+        leg,
+        None,
+        AttachmentAnchor::SdfSurface {
+            spine_segment: 3,
+            t: 0.5,
+            radial_dir: [1., 0., 0.],
+            embed_depth: leg.default_embed_depth,
+        },
+        SymmetryMode::BilateralX,
+    )
+    .unwrap();
+    let solve = |bp: &CreatureBlueprint, floor| solve_creature_pose(bp, AnimationActivity::Idle, 0., 0., floor);
+    let flat = solve(&bp, 0.);
+    let raised = solve(&bp, 3.);
+    assert_eq!(raised.limbs, flat.limbs);
+    assert!((raised.root_y_offset - flat.root_y_offset - 3.).abs() < 1e-5);
+    for leg in flat.limbs.iter().filter(|l| l.attachment_id == id) {
+        assert!(leg.joints[0][1] - leg.joints.last().unwrap()[1] > 0.33);
+    }
+    let leg = bp.attachments.iter_mut().find(|a| a.id == id).unwrap();
+    leg.design.joint_directions = vec![[0., -1., 0.], [0., 0.8, 0.6]];
+    leg.role = PartRole::ManipulatorLimb;
+    let posed = solve(&bp, 0.);
+    let elbow = posed.limbs.iter().find(|l| l.attachment_id == id).unwrap().joints[1];
+    assert!(elbow[1] + posed.root_y_offset >= 0.1049);
 }

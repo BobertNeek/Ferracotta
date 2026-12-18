@@ -85,6 +85,10 @@ fn glyph(name: &str, set: IconSet) -> Vec<u8> {
     let mut p = Pen::new();
     match name{
         "head" | "parent_left" | "parent_right" | "gallery" | "card" | "afraid" | "happy" | "idle" | "tired" | "hungry" | "sing" => if branded {mascot::portrait(&mut p, name)} else {neutral::portrait(&mut p,name)},
+        "rename"=>{
+            p.fill("M 8 42 L 40 10 L 53 23 L 21 55 L 5 59 Z M 12 43 L 10 53 L 20 51 Z M 44 6 Q 49 1 54 6 L 58 10 Q 63 15 57 20 Z");
+            p.line("M 34 56 L 57 56",5.);
+        }
         "help"=>{
             p.line("M 18 22 C 18 4 47 4 47 21 C 47 32 32 31 32 40",7.);
             p.dot(32.,52.,4.3);
@@ -92,6 +96,14 @@ fn glyph(name: &str, set: IconSet) -> Vec<u8> {
         "arm"=>p.fill("M 7 46 L 16 14 L 25 6 L 38 11 L 33 21 L 24 21 L 21 36 Q 29 28 36 34 Q 47 20 56 34 L 58 49 Q 33 64 7 46 Z"),
         "torso" if !branded => p.fill("M 22 6 Q 32 13 42 6 L 58 17 L 52 31 L 44 27 L 42 42 L 47 55 Q 32 61 17 55 L 22 42 L 20 27 L 12 31 L 6 17 Z"),
         "torso"=>p.fill("M 23 7 L 41 7 Q 40 12 47 15 Q 60 22 60 33 L 51 32 C 59 53 44 57 32 57 C 20 57 5 53 13 32 L 4 33 Q 4 22 17 15 Q 24 12 23 7 Z M 19 46 L 19 36 C 19 16 45 16 45 36 L 45 46 Z"),
+        "all_parts"=>{
+            for y in [7,25,43] {
+                for x in [7,25,43] {
+                    let rect=tiny_skia::Rect::from_xywh(x as f32,y as f32,14.,14.).unwrap();
+                    p.draw(PathBuilder::from_rect(rect),0.);
+                }
+            }
+        }
         "shelf"=>{
             p.line("M 6 27 L 32 11 L 58 27 L 32 42 Z M 7 37 L 32 52 L 57 37 M 7 47 L 32 61 L 57 47",4.);
             p.fill("M 21 25 L 33 18 L 44 25 L 33 32 Z");
@@ -204,6 +216,14 @@ fn glyph(name: &str, set: IconSet) -> Vec<u8> {
         }
         "pick"=>{p.line("M 8 56 L 16 39 L 38 17 L 47 26 L 25 48 Z M 30 12 L 52 34 M 44 20 L 55 9",5.);}
         "comb"|"fur"=>p.line("M 11 49 L 51 9 L 57 15 L 17 55 Z M 18 41 L 7 30 M 26 33 L 15 22 M 34 25 L 23 14 M 42 17 L 31 6",4.),
+        "thicker"=>{
+            p.line("M 32 11 L 32 53",13.);
+            p.line("M 14 24 L 6 32 L 14 40 M 50 24 L 58 32 L 50 40",4.);
+        }
+        "thinner"=>{
+            p.line("M 32 11 L 32 53",5.);
+            p.line("M 11 24 L 19 32 L 11 40 M 53 24 L 45 32 L 53 40",4.);
+        }
         "trim"=>{p.ring(14.,46.,8.,4.);p.ring(40.,49.,8.,4.);p.line("M 19 40 L 53 9 M 36 42 L 16 9",4.);}
         "clear"=>p.line("M 7 40 L 37 8 L 56 26 L 29 55 L 23 55 Z M 17 31 L 37 49 M 30 55 L 56 55",5.),
         "spots"=>{for (x,y,r) in [(18.,18.,9.),(42.,12.,4.),(46.,32.,10.),(12.,39.,5.),(28.,49.,9.),(48.,51.,5.)]{p.dot(x,y,r);}}

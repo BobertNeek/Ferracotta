@@ -218,7 +218,8 @@ pub(super) fn update(
 ) {
     let Ok((id, bp, mut tf, mut driver, grounded)) = subject.single_mut() else { return };
     let test = state.active_tab == StudioTab::TestDrive;
-    let enabled = test && !state.tools.gallery && state.tools.import.is_none() && !state.tools.hidden;
+    let enabled =
+        test && !state.tools.quick_help && !state.tools.gallery && state.tools.import.is_none() && !state.tools.hidden;
     let axis = |a, b| keys.pressed(a) as u8 as f32 - keys.pressed(b) as u8 as f32;
     let mut axis2 = Vec2::ZERO;
     if enabled && !super::shortcut(&keys) {
@@ -228,6 +229,14 @@ pub(super) fn update(
             state.tools.arena = true;
             driver.paused = false;
         }
+    }
+    // An explicit pose takes priority over a previous click destination
+    // and the automatic return to idle at the end of a dance.
+    if std::mem::take(&mut state.tools.pose_selected) {
+        drive.destination = None;
+        drive.locomotion = false;
+        drive.performing = false;
+        axis2 = Vec2::ZERO;
     }
     let arena = test && state.tools.arena;
     let reset = arena != drive.active || state.tools.home;
@@ -243,6 +252,11 @@ pub(super) fn update(
         }
         for (mut vis, field) in &mut scenery {
             *vis = if arena == field { Visibility::Inherited } else { Visibility::Hidden };
+        }
+        if drive.locomotion {
+            driver.activity = AnimationActivity::Idle;
+            driver.grip = 0.;
+            driver.speed = 0.;
         }
         drive.active = arena;
         drive.destination = None;
@@ -265,6 +279,9 @@ pub(super) fn update(
         drive.response = 0.36;
     }
     if !test {
+        drive.airborne = 0.;
+        drive.vertical_speed = 0.;
+        drive.performing = false;
         if drive.response > 0. {
             drive.response = (drive.response - dt).max(0.);
             driver.expression =
@@ -276,17 +293,17 @@ pub(super) fn update(
         }
     } else {
         drive.response = 0.;
-        if enabled && arena && !state.tools.over_ui && mouse.just_pressed(MouseButton::Left) {
+        if enabled && arena && !state.tools.over_ui && state.left(&mouse).press {
             if let (Ok((cam, view)), Ok(window)) = (camera.single(), windows.single()) {
                 drive.destination =
-                    window.cursor_position().and_then(|p| cam.viewport_to_world(view, p).ok()).and_then(goal);
+                    state.cursor(window).and_then(|p| cam.viewport_to_world(view, p).ok()).and_then(goal);
                 if drive.destination.is_some() {
                     driver.paused = false;
                 }
             }
         }
         let mut pos = tf.translation.xz();
-        let run = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+        let run = state.tools.sprint || keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
         let moving = arena && dt > 0. && drive.walk(&mut pos, axis2, orbit.yaw, run, dt);
         let animate = state.tools.dance || state.tools.sing;
         let t = driver.time_sec;
@@ -298,6 +315,7 @@ pub(super) fn update(
             driver.turntable_spin_rad_per_sec = 0.;
             driver.turntable_yaw = 0.;
             driver.activity = AnimationActivity::Moving;
+            driver.grip = 0.;
             driver.speed = if water {
                 0.34
             } else if run {
@@ -309,6 +327,7 @@ pub(super) fn update(
             state.tools.sing = false;
         } else if animate {
             driver.activity = AnimationActivity::Signaling;
+            driver.speed = 0.;
             lean = if state.tools.dance { 0.158 * (t * 5.4).sin() } else { 0.056 * (t * 3.2).cos() };
             height += if state.tools.dance { 0.14 * (t * 5.4).sin().abs() } else { 0.012 * (t * 8.7).cos().abs() };
             driver.grip = 0.5 + (t * 4.7).cos() * 0.5;
@@ -319,7 +338,7 @@ pub(super) fn update(
         }
         if dt > 0. {
             drive.locomotion = moving;
-            drive.performing = animate;
+            drive.performing = animate && !moving;
         }
         if water {
             height += 0.035 + 0.013 * (t * 3.).cos();

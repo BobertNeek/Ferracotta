@@ -4,6 +4,12 @@ use super::*;
 use ferracotta_core::{PartRole, SolvedCreaturePose};
 use std::f32::consts::{PI, TAU};
 
+/// A turn from the mirrored handle must match a click on its step buttons.
+pub(super) fn turn(part: &mut ModularAttachment, axis: usize, radians: f32, mirrored: bool) {
+    let delta = if mirrored && axis != 0 { -radians } else { radians };
+    part.rotation_xyz[axis] = (part.rotation_xyz[axis] + delta + PI).rem_euclid(TAU) - PI;
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Handle {
     Rotate(u32, usize, bool),
@@ -12,7 +18,7 @@ enum Handle {
     Blend,
     Move(usize),
     Extend(bool),
-    Free(u32),
+    Free(u32, bool),
     Lift,
 }
 struct Path {
@@ -22,12 +28,44 @@ struct Path {
     label: &'static str,
     ring: bool,
 }
+/// Recover the angle in the ring's local plane. A screen-space tangent
+/// alone reverses once the pointer passes a quarter turn.
+struct RingDrag {
+    center: Vec2,
+    inverse: Mat2,
+    start: Vec2,
+}
+
+impl RingDrag {
+    fn begin(path: &Path, cursor: Vec2) -> Option<Self> {
+        if !path.ring {
+            return None;
+        }
+        let quarter = (path.points.len() - 1) / 4;
+        let center = (path.points[0] + path.points[quarter * 2]) * 0.5;
+        let basis = Mat2::from_cols(path.points[0] - center, path.points[quarter] - center);
+        // An edge-on ring projects to a line. Drag along it instead of
+        // amplifying tiny pointer movements across its narrow axis.
+        let axis = basis.x_axis.length_squared().max(basis.y_axis.length_squared());
+        if basis.determinant().abs() < axis * 0.20 || axis <= f32::EPSILON {
+            return None;
+        }
+        let inverse = basis.inverse();
+        Some(Self { center, inverse, start: inverse * (cursor - center) })
+    }
+
+    fn angle(&self, point: Vec2) -> Option<f32> {
+        let v = self.inverse * (point - self.center);
+        (v.length_squared() > 0.025).then(|| self.start.angle_to(v))
+    }
+}
 pub(super) struct Overlay(Vec<Path>);
 pub(super) struct Drag {
     kind: Handle,
     before: CreatureBlueprint,
     cursor: Vec2,
     direction: Vec2,
+    ring: Option<RingDrag>,
     x_step: Vec3,
     y_step: Vec3,
     started: bool,
@@ -36,6 +74,29 @@ pub(super) struct Drag {
 pub(super) fn plane(camera: &Camera, view: &GlobalTransform, p: Vec2) -> Option<Vec3> {
     let ray = camera.viewport_to_world(view, p).ok()?;
     Some(ray.get_point(0.45 / ray.direction.dot(*view.forward())))
+}
+/// Local-space distance per pixel on the plane through the grabbed point.
+/// A viewport ray starts on the near plane, not at the camera origin.
+pub(super) fn drag_steps(
+    camera: &Camera,
+    view: &GlobalTransform,
+    visual: &Transform,
+    point: Vec3,
+    cursor: Vec2,
+) -> Option<(Vec3, Vec3)> {
+    let through = visual.transform_point(point);
+    let at = |p| {
+        let ray = camera.viewport_to_world(view, p).ok()?;
+        let distance = ray.intersect_plane(through, InfinitePlane3d::new(view.forward()))?;
+        Some(ray.get_point(distance))
+    };
+    let origin = at(cursor)?;
+    let step = |axis| {
+        // Use a wider baseline to keep subpixel precision at high zoom.
+        let delta = at(cursor + axis * 16.)? - origin;
+        Some(visual.rotation.inverse() * delta / (16. * visual.scale))
+    };
+    Some((step(Vec2::X)?, step(Vec2::Y)?))
 }
 impl Overlay {
     pub(super) fn new(
@@ -91,7 +152,7 @@ impl Overlay {
                         kind: Handle::Move(i),
                         points: vec![center],
                         color: if state.selected_node == Some(i) { gold } else { axes[1] },
-                        label: "Drag a joint • Shift to move sideways",
+                        label: "Drag a spine point • Use free drag or Shift to move sideways",
                         ring: false,
                     });
                 }
@@ -152,8 +213,13 @@ impl Overlay {
             // Extrinsic XYZ Euler channels use the axes after the outer rotations.
             let [_, y, z] = part.rotation_xyz;
             let side = if mirrored { -1. } else { 1. };
-            for (i, label) in
-                ["Pitch • Shift to snap", "Yaw • Shift to snap", "Roll • Shift to snap"].into_iter().enumerate()
+            for (i, label) in [
+                "Pitch • Target or Shift snaps to 15°",
+                "Yaw • Target or Shift snaps to 15°",
+                "Roll • Target or Shift snaps to 15°",
+            ]
+            .into_iter()
+            .enumerate()
             {
                 let rotation = rot
                     * if i < 2 { Quat::from_rotation_z(z * side) } else { Quat::IDENTITY }
@@ -220,12 +286,22 @@ impl Overlay {
     ) -> bool {
         if let Some((path, direction)) = self.hit(cursor) {
             state.tools.help = Some(path.label);
+            if let Handle::Move(i) = path.kind {
+                state.hovered_node = Some(i);
+            }
             if down {
                 if let Handle::Move(i) = path.kind {
                     state.selected_node = Some(i);
                     state.selected_attachment = None;
+                    if let BodyCore::SdfSpine { nodes, .. } = &bp.core {
+                        let point = Vec3::from_array(nodes[i].position);
+                        let normal = visual.rotation.inverse() * view.forward().as_vec3();
+                        state.dragging_node = Some((i, point, normal));
+                    }
                 }
-                state.tools.drag = Some(Drag::new(path.kind, cursor, direction, bp, visual, cam, view));
+                let mut drag = Drag::new(path.kind, cursor, direction, bp, visual, cam, view);
+                drag.ring = RingDrag::begin(path, cursor);
+                state.tools.drag = Some(drag);
             }
             return true;
         }
@@ -300,21 +376,28 @@ impl Drag {
             (Handle::Extend(start), BodyCore::SdfSpine { nodes, .. }) => {
                 nodes[if *start { 0 } else { nodes.len() - 1 }].position
             }
+            (Handle::Free(id, mirrored), _) => bp
+                .attachments
+                .iter()
+                .find(|a| a.id == *id)
+                .and_then(|a| {
+                    SpineSdf::from_blueprint(bp)
+                        .resolve_anchor_scaled(&a.anchor, a.symmetry, a.scale)
+                        .into_iter()
+                        .find(|p| p.mirrored == *mirrored)
+                })
+                .map_or([0., 0.62, 0.], |p| p.position),
             _ => [0., 0.62, 0.],
         };
-        let depth = (visual.transform_point(Vec3::from_array(d)) - view.translation()).dot(*view.forward()).max(0.05);
-        let p = |u| plane(camera, view, u).unwrap_or_default();
-        let scale = depth / 0.45;
-        let step = |v| (visual.rotation.inverse() * (p(cursor + v) - p(cursor)) * scale) / visual.scale;
-        Self {
-            kind,
-            cursor,
-            direction,
-            before: bp.clone(),
-            started: false,
-            x_step: step(Vec2::X),
-            y_step: step(Vec2::Y),
+        let (mut x_step, mut y_step) =
+            drag_steps(camera, view, visual, Vec3::from_array(d), cursor).unwrap_or_default();
+        if matches!(kind, Handle::Free(_, true)) {
+            // The blueprint stores the original side. Convert a movement
+            // of its reflection back into that side's local coordinates.
+            x_step.x = -x_step.x;
+            y_step.x = -y_step.x;
         }
+        Self { kind, cursor, direction, ring: None, before: bp.clone(), started: false, x_step, y_step }
     }
     pub(super) fn lift(
         cursor: Vec2,
@@ -327,13 +410,14 @@ impl Drag {
     }
     pub(super) fn free(
         id: u32,
+        mirrored: bool,
         cursor: Vec2,
         bp: &CreatureBlueprint,
         visual: &Transform,
         camera: &Camera,
         view: &GlobalTransform,
     ) -> Self {
-        Self::new(Handle::Free(id), cursor, Vec2::Y, bp, visual, camera, view)
+        Self::new(Handle::Free(id, mirrored), cursor, Vec2::Y, bp, visual, camera, view)
     }
     pub(super) fn update(
         &mut self,
@@ -348,12 +432,18 @@ impl Drag {
         }
         let mut next = self.before.clone();
         let delta = movement.dot(self.direction);
-        let angle = if shift { (delta / 16.).round() * PI / 12. } else { delta / 61. };
+        let radians = if let Some(ring) = &self.ring {
+            let Some(angle) = ring.angle(cursor) else { return Ok(()) };
+            angle
+        } else {
+            delta / 61.
+        };
+        let angle = if shift { (radians / (PI / 12.)).round() * (PI / 12.) } else { radians };
         let wrap = |r: f32| (r + PI).rem_euclid(TAU) - PI;
         match self.kind {
             Handle::Rotate(id, i, side) => {
                 let a = next.attachments.iter_mut().find(|a| a.id == id).ok_or("Select a part")?;
-                a.rotation_xyz[i] = wrap(a.rotation_xyz[i] + if side && i != 0 { -angle } else { angle });
+                turn(a, i, angle, side);
             }
             Handle::Shape(id, i) => {
                 let a = next.attachments.iter_mut().find(|a| a.id == id).ok_or("Select a part")?;
@@ -390,7 +480,7 @@ impl Drag {
                     *smooth_k = (*smooth_k + delta * 0.0015).clamp(0., 0.65);
                 }
             }
-            Handle::Free(id) => {
+            Handle::Free(id, _) => {
                 let sdf = SpineSdf::from_blueprint(&next);
                 let a = next.attachments.iter_mut().find(|a| a.id == id).ok_or("Select a part")?;
                 let p = sdf
@@ -448,6 +538,9 @@ impl Drag {
             }
         }
         if !self.started {
+            if next == self.before {
+                return Ok(());
+            }
             history.push(self.before.clone());
             self.started = true;
         }
@@ -500,16 +593,28 @@ fn each_rotation_ring_and_morph_handle_moves_only_its_own_channel() {
                     (hit.kind == expected).then_some((point, dir))
                 })
                 .expect("control needs a reachable grip");
-            world.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::ShiftLeft);
-            for (step, down) in [(0., true), (13., true), (32., true), (32., false)] {
-                pointer(world, window, point + direction * step, down);
+            let ring = RingDrag::begin(path, point);
+            let at = |progress: f32| {
+                if let Some(drag) = &ring {
+                    // Follow the visible ellipse, past the original tangent.
+                    drag.center + drag.inverse.inverse() * Vec2::from_angle(progress * PI * 0.6667).rotate(drag.start)
+                } else {
+                    point + direction * progress * 32.
+                }
+            };
+            world.resource_mut::<StudioState>().tools.modifier = Some(tools::DragMode::Snap);
+            for (step, down) in [(0., true), (0.25, true), (0.5, true), (0.75, true), (1., false)] {
+                pointer(world, window, at(step), down);
                 world.run_system(system).unwrap();
             }
             let after = world.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
             let mut part = after.attachments[0].clone();
             let original = &before.attachments[0];
             if tool == Tool::Rotate {
-                assert!((part.rotation_xyz[axis] - original.rotation_xyz[axis] - PI / 6.).abs() < 0.001);
+                let expected = if ring.is_some() { 2. * PI / 3. } else { PI / 6. };
+                let mut wanted = original.clone();
+                turn(&mut wanted, axis, expected, false);
+                assert!((part.rotation_xyz[axis] - wanted.rotation_xyz[axis]).abs() < 0.001);
                 part.rotation_xyz[axis] = original.rotation_xyz[axis];
             } else {
                 assert!(part.design.morph[axis] > 0.3);
@@ -523,5 +628,37 @@ fn each_rotation_ring_and_morph_handle_moves_only_its_own_channel() {
             world.run_system(system).unwrap();
             assert_eq!(world.resource::<StudioState>().selected_attachment, None);
         }
+    }
+}
+
+#[test]
+fn dragging_either_side_freely_tracks_the_cursor_at_the_selected_depth() {
+    let (mut app, _, actor, _) = super::tests::pointer_fixture();
+    let w = app.world_mut();
+    let before = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    let eye = before.attachments.iter().find(|a| a.role == PartRole::VisionOrgan).unwrap();
+    assert_eq!(eye.symmetry, SymmetryMode::BilateralX);
+    let (camera, view) = w.query_filtered::<(&Camera, &GlobalTransform), With<StudioCamera>>().single(w).unwrap();
+    let visual = Transform::from_rotation(Quat::from_rotation_y(0.48) * Quat::from_rotation_z(0.21));
+    for mirrored in [false, true] {
+        let project = |bp: &CreatureBlueprint| {
+            let item = bp.attachments.iter().find(|a| a.id == eye.id).unwrap();
+            let point = SpineSdf::from_blueprint(bp)
+                .resolve_anchor_scaled(&item.anchor, item.symmetry, item.scale)
+                .into_iter()
+                .find(|p| p.mirrored == mirrored)
+                .unwrap();
+            camera.world_to_viewport(view, visual.transform_point(point.position.into())).unwrap()
+        };
+        let start = project(&before);
+        let mut drag = Drag::free(eye.id, mirrored, start, &before, &visual, camera, view);
+        let mut comp = CreatureBlueprintComponent::new(before.clone());
+        let mut history = StudioHistory::default();
+        for delta in [Vec2::new(16., 9.), Vec2::new(-38., -22.)] {
+            drag.update(start + delta, false, &mut comp, &mut history).unwrap();
+            let movement = project(&comp.blueprint) - start;
+            assert!(movement.distance(delta) < 0.05, "moved by {movement:?} instead of {delta:?}");
+        }
+        assert_eq!(history.undo(comp.blueprint), Some(before.clone()));
     }
 }

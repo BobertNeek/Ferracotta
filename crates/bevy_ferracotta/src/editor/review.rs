@@ -105,65 +105,7 @@ fn group_color(index: usize) -> [u8; 3] {
     COLORS[index % COLORS.len()]
 }
 
-struct TextEntry {
-    field: Field,
-    buffer: String,
-    cursor: usize,
-    replace: bool,
-}
-
-impl TextEntry {
-    fn key(&mut self, event: &KeyboardInput, ctrl: bool) {
-        let len = self.buffer.chars().count();
-        match event.key_code {
-            KeyCode::KeyA if ctrl => {
-                self.replace = true;
-                self.cursor = len;
-                return;
-            }
-            KeyCode::ArrowLeft => self.cursor = if self.replace { 0 } else { self.cursor.saturating_sub(1) },
-            KeyCode::ArrowRight => self.cursor = if self.replace { len } else { (self.cursor + 1).min(len) },
-            KeyCode::Home => self.cursor = 0,
-            KeyCode::End => self.cursor = len,
-            KeyCode::Backspace | KeyCode::Delete => {
-                if self.replace {
-                    self.buffer.clear();
-                    self.cursor = 0;
-                } else {
-                    let before = event.key_code == KeyCode::Backspace;
-                    if before && self.cursor == 0 {
-                        return;
-                    }
-                    self.cursor -= usize::from(before);
-                    if let Some((index, _)) = self.buffer.char_indices().nth(self.cursor) {
-                        self.buffer.remove(index);
-                    }
-                }
-            }
-            _ if !ctrl => {
-                let Some(text) = &event.text else {
-                    return;
-                };
-                let limit = if self.field == Field::Label { 48 } else { 32 };
-                for c in text.chars().filter(|c| !c.is_control()) {
-                    if self.replace {
-                        self.buffer.clear();
-                        self.cursor = 0;
-                        self.replace = false;
-                    }
-                    if self.buffer.chars().count() >= limit {
-                        break;
-                    }
-                    let index = self.buffer.char_indices().nth(self.cursor).map_or(self.buffer.len(), |v| v.0);
-                    self.buffer.insert(index, c);
-                    self.cursor += 1;
-                }
-            }
-            _ => return,
-        }
-        self.replace = false;
-    }
-}
+type TextEntry = entry::TextEntry<Field>;
 
 struct Session {
     draft: ImportDraft,
@@ -245,7 +187,7 @@ impl Session {
     fn focus(&mut self, field: Field) {
         let group = &self.plan.groups[self.current];
         let buffer = if field == Field::Label { group.label.clone() } else { group.kind.clone() };
-        self.entry = Some(TextEntry { field, cursor: buffer.chars().count(), buffer, replace: true });
+        self.entry = Some(TextEntry::selected(field, buffer));
     }
     fn submit_text(&mut self) -> bool {
         let Some(entry) = self.entry.take() else { return true };
@@ -391,7 +333,7 @@ impl Session {
                         let next = if e.field == Field::Label { Field::Kind } else { Field::Label };
                         self.act(Action::Focus(next));
                     }
-                    _ => e.key(event, ctrl),
+                    _ => e.key(event, ctrl, if e.field == Field::Label { 48 } else { 32 }),
                 }
             } else if !event.repeat {
                 match event.key_code {
@@ -421,6 +363,7 @@ impl Session {
 pub(super) fn update(
     mut commands: Commands,
     mut review: ResMut<ImportReview>,
+    state: Res<StudioState>,
     mut skin: icons::Skin,
     fonts: Res<ui::StudioFonts>,
     windows: Query<&Window>,
@@ -446,16 +389,17 @@ pub(super) fn update(
     if skin.theme.is_changed() {
         s.view.size = UVec2::ZERO;
     }
-    let mouse = window.cursor_position();
+    let mouse = state.cursor(window);
     s.keys(&keys, &mut events);
     let scroll = wheel
         .read()
         .map(|ev| if ev.unit == bevy::input::mouse::MouseScrollUnit::Line { ev.y } else { ev.y / 48. })
         .sum::<f32>();
     let previous = std::mem::replace(&mut s.previous, mouse);
-    let left = buttons.pressed(MouseButton::Left);
-    let pressed = buttons.just_pressed(MouseButton::Left);
-    if !left {
+    let pointer::Left { press: pressed, held: left, released } = state.left(&buttons);
+    // A fast drag can reach us as a press and a release with no held
+    // frames in between. Paint through the release point before ending it.
+    if !left && !released {
         s.last_paint = None;
     }
     let mut hover = None;
@@ -496,11 +440,16 @@ pub(super) fn update(
                     s.view.zoom(scroll, uv - Vec2::splat(0.5));
                 }
             }
-            if pressed || (left && s.last_paint.is_some() && delta != Vec2::ZERO) {
+            if pressed || ((left || released) && s.last_paint.is_some() && delta != Vec2::ZERO) {
                 s.view.project(wh, &skin.theme);
                 s.stroke(uv, s.radius * layout.scale * s.view.size.x as f32 / wh.x, pressed);
             }
+        } else {
+            s.last_paint = None;
         }
+    }
+    if released || mouse.is_none() {
+        s.last_paint = None;
     }
     if s.cancel {
         review.current = None;

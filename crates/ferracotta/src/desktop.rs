@@ -20,6 +20,20 @@ use ferracotta_core::{
     AnimationActivity, AttachmentAnchor, CreatureBlueprint, CreatureFormId, ModularAttachment, PartRole, SymmetryMode,
 };
 
+fn samples() -> bevy_ferracotta::editor::StudioSamples {
+    bevy_ferracotta::editor::StudioSamples::new(&[
+        ("pip", include_bytes!("../assets/creatures/Pip.png")),
+        ("bramble", include_bytes!("../assets/creatures/Bramble.png")),
+        ("ochre", include_bytes!("../assets/creatures/Ochre.png")),
+        ("forest", include_bytes!("../assets/creatures/Forest.png")),
+    ])
+    .with_part_pack(include_bytes!("../assets/parts.json"))
+}
+
+fn starter_ids() -> Vec<&'static str> {
+    ferracotta_core::STARTERS.iter().map(|s| s.id).chain(samples().ids()).collect()
+}
+
 #[derive(Resource)]
 struct SmokeGuard {
     frames_remaining: u32,
@@ -40,11 +54,12 @@ Open a creature card (.png), a family (.json) or a trusted model (.blend, .glb, 
 Model import and .blend export require Blender.
 
   --open FILE             Open this file instead of a starter
-  --starter PLAN          kilnivore (default), biped, quadruped, serpent, glider, ripple or blank
+  --starter PLAN          kilnivore (default), pip, bramble, ripple, ochre, forest,
+                          blank, biped, quadruped, serpent or glider
   --export FILE           Write .json, .png, .fpart, .glb or .blend, then exit
   --bundle DIR            New folder with JSON, editable card, rigged GLB and CPU views
   --sheet FILE.png        Four-view CPU preview without a graphics device
-  --list-parts            Print catalog and saved parts as JSON
+  --list-parts            Print catalog, example and saved parts as JSON
   --search WORD           Filter the part list by name, category or ID
   --schema                Describe the JSON editing protocol and give an example
   --inspect               Validate and print JSON details, digest and attachment IDs
@@ -385,7 +400,11 @@ fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
         }
     }
     let mut app = window(&options, "Ferracotta Studio");
+    app.insert_resource(samples());
     app.add_plugins(FerracottaEditorPlugin { initial_blueprint, save_path });
+    if interactive(&options) {
+        app.add_plugins(bevy_ferracotta::editor::StudioCloseGuard);
+    }
     appearance::install(&mut app, &options, desktop, style)?;
     // Keep the standalone window icon out of embedded/white-label sessions.
     #[cfg(windows)]
@@ -399,7 +418,10 @@ fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
         if let Some(path) = queued {
             state.queue_open(path);
         }
-        if options.input.is_some() {
+        if options.starter.as_deref() == Some("blank") {
+            state.select_tool(bevy_ferracotta::StudioTool::Body);
+        }
+        if options.input.is_some() || options.starter.is_some() {
             state.frame_subject();
         }
         if options.clean {
@@ -442,9 +464,22 @@ fn studio_window_icon(
     });
 }
 
+fn interactive(options: &Options) -> bool {
+    options.template.is_none() && !options.smoke && options.capture.is_none() && options.showcase.is_none()
+}
+
 fn window(options: &Options, title: &str) -> App {
     let smoke = options.smoke || options.capture.is_some();
     let mut app = App::new();
+    let visible = !smoke && options.showcase.is_none();
+    if visible {
+        // Stay responsive to focus and file-dialog events without running a
+        // full-rate animated preview behind the player's game.
+        app.insert_resource(bevy::winit::WinitSettings {
+            unfocused_mode: bevy::winit::UpdateMode::reactive_low_power(std::time::Duration::from_millis(250)),
+            ..default()
+        });
+    }
     // Automated runs can reach the first screenshot (or exit) before async
     // mesh pipelines are ready, especially with a cold driver cache.
     let plugins = DefaultPlugins.set(bevy::render::RenderPlugin {
@@ -452,11 +487,17 @@ fn window(options: &Options, title: &str) -> App {
         ..default()
     });
     app.add_plugins(plugins.set(WindowPlugin {
+        close_when_requested: !interactive(options),
         primary_window: Some(Window {
             title: title.into(),
             resolution: options.size.unwrap_or((1280, 760)).into(),
-            visible: !smoke && options.showcase.is_none(),
-            focused: !smoke && options.showcase.is_none(),
+            visible,
+            focused: visible,
+            resize_constraints: if visible {
+                bevy::window::WindowResizeConstraints { min_width: 480., min_height: 320., ..default() }
+            } else {
+                default()
+            },
             ..default()
         }),
         ..default()
@@ -522,6 +563,7 @@ fn smoke_exit(mut guard: ResMut<SmokeGuard>, mut exit: MessageWriter<AppExit>) {
 fn run_showcase_capture(
     mut commands: Commands,
     mut runner: ResMut<ShowcaseRunner>,
+    camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut state: ResMut<StudioState>,
     mut bank: ResMut<StudioFormBank>,
     mut orbit: ResMut<StudioOrbitCamera>,
@@ -532,7 +574,7 @@ fn run_showcase_capture(
         return;
     };
 
-    if bp_comp.dirty {
+    if bp_comp.dirty || runner.step == 27 && !state.sculptiary_ready() {
         return;
     }
     if runner.wait_frames > 0 {
@@ -541,37 +583,15 @@ fn run_showcase_capture(
     }
 
     match runner.step {
-        // Stage 0: Setup Shot 1 — Sculpt Mode (Amber Fox furry biped + arm-mounted horn spikes + selected limb gizmos)
+        // Use the same cards and gestures that ship in the Sculptiary.
         0 => {
-            let mut bp = CreatureBlueprint::preset_biped();
-            bp.coat = COAT_THEMES[0].coat; // Amber Fox 3D fur
-                                           // Attach curved spikes directly onto the grabber arms (`AttachmentAnchor::LimbJoint`)!
-            let spike_id = bp.next_attachment_id();
-            bp.attachments.push(ModularAttachment {
-                design: Default::default(),
-                id: spike_id,
-                part_id: "horn-curved".into(),
-                role: PartRole::ArmorOrOrnament,
-                anchor: AttachmentAnchor::LimbJoint {
-                    parent_attachment_id: 4, // right wrist
-                    segment_index: 1,
-                    t: 0.55,
-                    radial_dir: [0.35, 0.25, 0.90],
-                    parent_mirrored: false,
-                },
-                symmetry: SymmetryMode::BilateralX,
-                scale: [0.62, 0.62, 0.62],
-                rotation_xyz: [0.0; 3],
-                limb_chain: None,
-            });
+            let bp = samples().open("pip").expect("bundled Pip card");
             bank.load_from_blueprint(bp);
             bp_comp.blueprint = bank.get_form(CreatureFormId::AdultFemale);
             bp_comp.mark_dirty();
-            state.active_tab = StudioTab::Sculpt;
-            state.selected_attachment = Some(4); // Highlight arm & its draggable orange limb joints!
-            state.status_message =
-                "Drag mint for size  |  Blue for shoulder, elbow or wrist thickness  |  Orange to bend or stretch"
-                    .into();
+            state.select_tool(bevy_ferracotta::StudioTool::Body);
+            state.selected_attachment = Some(4);
+            state.frame_subject();
             driver.activity = AnimationActivity::Idle;
             driver.time_sec = 0.0;
             driver.paused = true;
@@ -590,7 +610,7 @@ fn run_showcase_capture(
         }
         // Stage 2: Setup Shot 2 — Paint Mode (Panda Kin with thick 12-layer 3D volumetric fur!)
         2 => {
-            let mut bp = CreatureBlueprint::preset_biped();
+            let mut bp = samples().open("pip").expect("bundled Pip card");
             bp.name = "Panda Kin".into();
             bp.coat = COAT_THEMES[1].coat; // Panda Kin Fur + Mask + 85% fluff
             bank.load_from_blueprint(bp);
@@ -659,8 +679,7 @@ fn run_showcase_capture(
         }
         // Stage 6: Setup Shot 4 — Auto-Generated Pregnant Form (side-3/4 view showing rounded gravid belly!)
         6 => {
-            let mut bp = CreatureBlueprint::preset_biped();
-            bp.coat = COAT_THEMES[0].coat; // Amber Fox 3D fur
+            let bp = samples().open("pip").expect("bundled Pip card");
             bank.load_from_blueprint(bp);
             bank.active_form = CreatureFormId::Pregnant;
             bp_comp.blueprint = bank.get_form(CreatureFormId::Pregnant);
@@ -709,8 +728,7 @@ fn run_showcase_capture(
         }
         // Stage 10: Setup Shot 6 — Auto-Generated Elder Male / Elder Form (silvered coat, mature horns, Test Drive Walk!)
         10 => {
-            let mut bp = CreatureBlueprint::preset_biped();
-            bp.coat = COAT_THEMES[0].coat;
+            let mut bp = samples().open("pip").expect("bundled Pip card");
             let horn_id = bp.next_attachment_id();
             bp.attachments.push(ModularAttachment {
                 design: Default::default(),
@@ -755,8 +773,7 @@ fn run_showcase_capture(
         // Same lens and pose across the blink sequence, without UI selection rings.
         12 | 14 | 16 | 18 => {
             if runner.step == 12 {
-                let mut bp = CreatureBlueprint::preset_biped();
-                bp.coat = COAT_THEMES[0].coat;
+                let bp = samples().open("pip").expect("bundled Pip card");
                 bank.load_from_blueprint(bp);
                 bank.active_form = CreatureFormId::Baby;
                 bp_comp.blueprint = bank.get_form(bank.active_form);
@@ -797,14 +814,20 @@ fn run_showcase_capture(
             use bevy_ferracotta::StudioTool;
             if runner.step == 20 {
                 *orbit = StudioOrbitCamera::default();
-                state.selected_attachment = Some(2);
+                state.selected_attachment = Some(9);
                 state.select_tool(StudioTool::Rotate);
+                state.frame_subject();
                 driver.time_sec = 0.25;
             } else if runner.step == 22 {
                 state.select_tool(StudioTool::Morph);
             } else if runner.step == 24 {
                 state.select_tool(StudioTool::Body);
             } else if runner.step == 26 {
+                bank.load_from_blueprint(CreatureBlueprint::preset_kilnivore());
+                bp_comp.blueprint = bank.female.clone();
+                bp_comp.mark_dirty();
+                state.select_tool(StudioTool::Move);
+                state.frame_subject();
                 state.open_sculptiary(true);
             } else {
                 state.test_drive(true, true);
@@ -860,6 +883,54 @@ fn run_showcase_capture(
                 _ => "18_controls.png",
             };
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(runner.out_dir.join(name)));
+            runner.wait_frames = 10;
+            runner.step += 1;
+        }
+        36 => {
+            state.show_shortcuts(false);
+            state.select_tool(bevy_ferracotta::StudioTool::Move);
+            bank.load_from_blueprint(CreatureBlueprint::preset_serpent());
+            bp_comp.blueprint = bank.female.clone();
+            bp_comp.mark_dirty();
+            state.active_part_category = "Ears".into();
+            orbit.yaw = std::f32::consts::PI - 0.64;
+            orbit.pitch = 0.23;
+            orbit.distance = 2.65;
+            orbit.target = Vec3::new(0., 0.23, -0.11);
+            driver.time_sec = 0.;
+            runner.step += 1;
+            runner.wait_frames = 12;
+        }
+        37 | 39 => {
+            // Exercise the real placement path without sending desktop
+            // input or committing a specimen to the user's library.
+            let Ok((camera, view)) = camera.single() else { return };
+            let (category, part, p) = if runner.step == 37 {
+                ("Ears", "ear-fennec", Vec3::new(0.06, 0.52, -0.77))
+            } else {
+                ("Legs", "leg-stout", Vec3::new(0.05, 0.19, -0.29))
+            };
+            state.active_part_category = category.into();
+            state.placing_part_id = Some(part.into());
+            state.virtual_pointer = camera.world_to_viewport(view, p).ok();
+            runner.wait_frames = 12;
+            runner.step += 1;
+        }
+        38 | 40 => {
+            let name = if runner.step == 38 { "19_preview.png" } else { "20_legs.png" };
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(runner.out_dir.join(name)));
+            runner.wait_frames = 10;
+            runner.step += 1;
+        }
+        41 => {
+            state.virtual_pointer = None;
+            state.placing_part_id = None;
+            state.select_tool(bevy_ferracotta::StudioTool::Move);
+            runner.wait_frames = 10;
+            runner.step += 1;
+        }
+        42 => {
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(runner.out_dir.join("21_cancel.png")));
             runner.wait_frames = 10;
             runner.step += 1;
         }

@@ -271,6 +271,7 @@ type RigInput<'a> = (
     &'a GlobalTransform,
     Option<&'a RenderTier>,
     Option<&'a mut CreatureVisualRig>,
+    Option<Ref<'a, PlacementPreview>>,
     Has<CreatureBuildError>,
 );
 
@@ -283,7 +284,7 @@ pub(super) fn sync_creature_blueprints(
     bake.cache.finish_jobs(&mut bake.meshes);
     let active = || cameras.iter().filter(|(camera, ..)| camera.is_active);
     let instanced = active().next().is_some() && active().all(|(_, _, direct, _)| direct);
-    for (owner, mut component, world, quality, mut previous, rejected) in &mut query {
+    for (owner, mut component, world, quality, mut previous, preview, rejected) in &mut query {
         if rejected && !component.is_changed() && !component.dirty {
             continue;
         }
@@ -297,12 +298,19 @@ pub(super) fn sync_creature_blueprints(
             tier = RenderTier::choose(distance, previous.as_ref().map(|r| r.tier));
         }
         let settings = tier.config(config.mesh_config);
-        let same =
-            previous.as_ref().is_some_and(|r| r.config == settings && r.tier == tier && r.instanced == instanced);
-        if same && !component.is_changed() && !component.dirty && !bake.registry.is_changed() {
+        let same = previous.as_ref().is_some_and(|r| {
+            r.config == settings && r.tier == tier && r.instanced == instanced && r.previewing == preview.is_some()
+        });
+        if same
+            && !component.is_changed()
+            && !component.dirty
+            && !bake.registry.is_changed()
+            && !preview.as_ref().is_some_and(|p| p.is_changed())
+        {
             continue;
         }
-        let bp = &component.blueprint;
+        let base = &component.blueprint;
+        let bp = preview.as_ref().map_or(base, |p| p.0.as_ref());
         if let Err(error) = bp.validate() {
             error!("Ignored invalid creature {owner}: {error}");
             component.bypass_change_detection().dirty = false;
@@ -317,13 +325,18 @@ pub(super) fn sync_creature_blueprints(
             component.bypass_change_detection().dirty = false;
             continue;
         }
-        let sdf = SpineSdf::from_blueprint(bp);
+        // A moving socket should not start a torso bake on every pointer
+        // event. Preview the attachment against the current torso and fuse
+        // its shoulder or hip on commit, even for an identical final pose.
+        let sdf = SpineSdf::from_blueprint(base);
         let defer = previous.is_some() && matches!(tier, RenderTier::Studio | RenderTier::Interactive);
         let cache = &mut *bake.cache;
         let mut regions = HashMap::new();
-        let body = if bp.design.regions.is_empty() {
-            cache.body(bp, &sdf, settings, &mut bake.meshes, defer)
-        } else if let Some(mut pieces) = cache.fitted(bp, digest, &mut bake.meshes, defer) {
+        let body = if base.design.regions.is_empty() {
+            cache.body(base, &sdf, settings, &mut bake.meshes, defer)
+        } else if let Some(mut pieces) =
+            cache.fitted(base, if preview.is_some() { base.visual_digest() } else { digest }, &mut bake.meshes, defer)
+        {
             let Some(body) = pieces.remove(&None) else {
                 component.bypass_change_detection().dirty = false;
                 bake.commands.entity(owner).insert(CreatureBuildError(ferracotta_core::BlueprintError::InvalidSource));
@@ -472,6 +485,7 @@ pub(super) fn sync_creature_blueprints(
             spine,
             config: settings,
             instanced,
+            previewing: preview.is_some(),
             last_digest: digest,
             last_driver: None,
             since_pose: 0.,

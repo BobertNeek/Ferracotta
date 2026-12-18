@@ -6,6 +6,24 @@ use std::{collections::HashSet, fs, io, path::Path};
 
 pub(super) const CATEGORY: &str = "My Parts";
 pub(super) const PAGE_SIZE: usize = 12;
+pub(super) const ALL: &str = "All parts";
+
+pub(super) enum Stock<'a> {
+    Catalog(&'a PartDescriptor),
+    Example(&'a String, &'a PartBlueprint),
+}
+
+pub(super) fn label(kind: PartCategory) -> &'static str {
+    if kind == PartCategory::Slime {
+        STARTER_PART_CATEGORIES[10]
+    } else {
+        kind.title()
+    }
+}
+
+pub(super) fn custom(name: &str) -> bool {
+    !STARTER_PART_CATEGORIES.contains(&name)
+}
 
 pub(super) struct Tile {
     pub key: String,
@@ -16,16 +34,45 @@ pub(super) struct Tile {
 #[derive(Default)]
 pub(super) struct Shelf {
     pub game: Option<std::sync::Arc<game::Menu>>,
-    pub filter: Option<PartCategory>,
+    pub samples: Option<StudioSamples>,
+    pub examples: Vec<samples::Example>,
     pub tiles: Vec<Tile>,
     pub last: usize,
     pub refresh: bool,
 }
 
 impl Shelf {
+    // The visible tray and the disk page must use the very same ordering.
+    // A complete arm can also donate just its hand at a wrist.
+    pub fn stock<'a>(&'a self, registry: &'a CreaturePartRegistry, cat: &'a str) -> impl Iterator<Item = Stock<'a>> {
+        let stock = registry
+            .catalog
+            .iter()
+            .filter(move |d| match cat {
+                ALL => true,
+                "Custom" => custom(&d.category),
+                "Tails" => d.category == "Tails & Wings" && d.default_role == ferracotta_core::PartRole::Tail,
+                "Wings" => d.category == "Tails & Wings" && d.default_role != ferracotta_core::PartRole::Tail,
+                "Arms" => d.category == cat || d.default_role == ferracotta_core::PartRole::ManipulatorLimb,
+                _ => d.category == cat,
+            })
+            .map(Stock::Catalog);
+        stock.chain(
+            self.sample_parts()
+                .filter(move |(_, item)| cat == ALL || label(item.category()) == cat)
+                .map(|(id, item)| Stock::Example(id, item)),
+        )
+    }
+
+    pub fn sample_parts(&self) -> impl Iterator<Item = (&String, &PartBlueprint)> {
+        self.samples.as_ref().and_then(|s| s.parts().ok()).into_iter().flatten()
+    }
     pub fn item(&self, id: &str) -> Option<&PartBlueprint> {
         if let Some(menu) = &self.game {
             return menu.slots.get(id)?.recipe.as_ref();
+        }
+        if let Some(item) = self.samples.as_ref().and_then(|s| s.parts().ok()).and_then(|p| p.get(id)) {
+            return Some(item);
         }
         self.tiles.iter().find(|t| t.key == id).map(|t| &t.item)
     }
@@ -42,7 +89,6 @@ impl Shelf {
 }
 
 pub(super) struct Page {
-    filter: Option<PartCategory>,
     pub number: usize,
     pub last: usize,
     pub skipped: usize,
@@ -52,10 +98,6 @@ pub(super) struct Page {
 impl Page {
     pub fn load(self, state: &mut StudioState, images: &mut Assets<Image>) {
         let t = &mut state.tools;
-        // Ignore a slow disk reply if a later click changed the filter.
-        if self.filter != t.shelf.filter {
-            return;
-        }
         t.parts_page = self.number;
         t.shelf.last = self.last;
         t.shelf.tiles = self
@@ -275,57 +317,154 @@ fn collect_inner(base: &Path, bp: &CreatureBlueprint, reviewed: bool) -> Result<
     Ok(())
 }
 
-pub(super) fn page(
-    base: &Path,
-    number: usize,
-    focus: Option<&str>,
-    filter: Option<PartCategory>,
-) -> Result<Page, String> {
-    let mut paths = vec![];
-    match fs::read_dir(folder(base)) {
-        Ok(items) => {
-            for result in items {
-                let entry = result.map_err(|e| e.to_string())?;
-                let path = entry.path();
-                if entry.file_type().is_ok_and(|t| t.is_file()) && files::ext(&path) == "fpart" {
-                    paths.push((entry.metadata().and_then(|m| m.modified()).ok(), path));
+pub(super) fn page(base: &Path, number: usize, focus: Option<&str>) -> Result<Page, String> {
+    Index::default().page(base, number, focus, CATEGORY, &[])
+}
+
+// Keep only the metadata for off-page files. Looking through a large
+// personal library must not decode every imported model on each click.
+#[derive(Default)]
+struct Index {
+    entries: std::collections::HashMap<PathBuf, Entry>,
+}
+
+struct Entry {
+    modified: std::time::SystemTime,
+    bytes: u64,
+    category: PartCategory,
+    key: String,
+}
+
+impl Index {
+    fn page(
+        &mut self,
+        base: &Path,
+        number: usize,
+        focus: Option<&str>,
+        category: &str,
+        stock: &[Option<String>],
+    ) -> Result<Page, String> {
+        let mut known: HashSet<_> = stock.iter().flatten().cloned().collect();
+        let mut paths = vec![];
+        match fs::read_dir(folder(base)) {
+            Ok(items) => {
+                for result in items {
+                    let entry = result.map_err(|e| e.to_string())?;
+                    let path = entry.path();
+                    if entry.file_type().is_ok_and(|t| t.is_file()) && files::ext(&path) == "fpart" {
+                        paths.push((entry.metadata().and_then(|m| m.modified()).ok(), path));
+                    }
                 }
             }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.to_string()),
-    }
-    let mut skipped = 0;
-    if let Some(category) = filter {
-        // Only keep file paths between passes. A shelf of imported meshes
-        // can be much larger than the memory budget for six thumbnails.
-        paths.retain(|(_, path)| match read(path) {
-            Ok(item) => item.category() == category,
-            Err(_) => {
-                skipped += 1;
-                false
+        paths.sort_by(|a, b| b.cmp(a));
+        let mut skipped = 0;
+        if category != CATEGORY {
+            let mut old = std::mem::take(&mut self.entries);
+            paths.retain(|(stamp, path)| {
+                let size = path.metadata().map(|m| m.len()).ok();
+                let cached = old.remove(path).filter(|e| Some(e.modified) == *stamp && Some(e.bytes) == size);
+                let (group, key) = if let Some(e) = cached {
+                    let info = (e.category, e.key.clone());
+                    self.entries.insert(path.clone(), e);
+                    info
+                } else {
+                    let Ok(item) = read(path) else {
+                        skipped += 1;
+                        return false;
+                    };
+                    let group = item.category();
+                    let key = item.key();
+                    if let (Some(modified), Some(bytes)) = (*stamp, size) {
+                        self.entries.insert(path.clone(), Entry { modified, bytes, category: group, key: key.clone() });
+                    }
+                    (group, key)
+                };
+                (category == ALL || label(group) == category) && known.insert(key)
+            });
+        }
+        let last = (stock.len() + paths.len()).saturating_sub(1) / PAGE_SIZE;
+        let number = focus
+            .and_then(|key| paths.iter().position(|(_, p)| p.file_stem().and_then(|s| s.to_str()) == Some(key)))
+            .map(|i| i / PAGE_SIZE)
+            .unwrap_or(number)
+            .min(last);
+        let mut tiles = vec![];
+        let start = (number * PAGE_SIZE).saturating_sub(stock.len());
+        let space = ((number + 1) * PAGE_SIZE).saturating_sub(stock.len()).min(PAGE_SIZE);
+        for (_, path) in paths.into_iter().skip(start).take(space) {
+            match read(&path) {
+                Ok(item) => {
+                    let key = item.key();
+                    let pixels = thumbnail::recipe(&item, 128);
+                    tiles.push((key, item, pixels));
+                }
+                Err(_) => skipped += 1,
             }
-        });
+        }
+        Ok(Page { number, last, skipped, tiles })
     }
-    paths.sort_by(|a, b| b.cmp(a));
-    let last = paths.len().saturating_sub(1) / PAGE_SIZE;
-    let number = focus
-        .and_then(|key| paths.iter().position(|(_, p)| p.file_stem().and_then(|s| s.to_str()) == Some(key)))
-        .map(|i| i / PAGE_SIZE)
-        .unwrap_or(number)
-        .min(last);
-    let mut tiles = vec![];
-    for (_, path) in paths.into_iter().skip(number * PAGE_SIZE).take(PAGE_SIZE) {
-        match read(&path) {
-            Ok(item) => {
-                let key = item.key();
-                let pixels = thumbnail::recipe(&item, 128);
-                tiles.push((key, item, pixels));
+}
+
+type Scan = (Index, String, usize, Result<Page, String>);
+
+#[derive(Default)]
+pub(super) struct Browser {
+    index: Index,
+    job: Option<bevy::tasks::Task<Scan>>,
+}
+
+/// Paging is independent of file dialogs and document operations. A reply
+/// for an earlier category must never replace the parts under the mouse.
+pub(super) fn browse(
+    mut local: Local<Browser>,
+    mut state: ResMut<StudioState>,
+    registry: Res<CreaturePartRegistry>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    use bevy::tasks::{block_on, poll_once, IoTaskPool};
+    if let Some(job) = &mut local.job {
+        let Some((index, category, number, result)) = block_on(poll_once(job)) else { return };
+        local.index = index;
+        local.job = None;
+        if state.active_part_category == category && state.tools.parts_page == number && !state.tools.shelf.refresh {
+            match result {
+                Ok(page) => page.load(&mut state, &mut images),
+                Err(e) => state.tools.notice = Some(e),
             }
-            Err(_) => skipped += 1,
         }
     }
-    Ok(Page { number, last, skipped, tiles, filter })
+    if state.tools.hidden
+        || state.tools.gallery
+        || state.active_tab != StudioTab::Sculpt
+        || state.tools.shelf.game.is_some()
+    {
+        return;
+    }
+    if !state.tools.shelf.refresh && !registry.is_changed() {
+        return;
+    }
+    state.tools.shelf.refresh = false;
+    let category = state.active_part_category.clone();
+    let number = state.tools.parts_page;
+    let base = state.save_path.clone();
+    let samples = state.tools.shelf.samples.clone();
+    let registry = registry.clone();
+    let mut index = std::mem::take(&mut local.index);
+    local.job = Some(IoTaskPool::get().spawn(async move {
+        let shelf = Shelf { samples, ..default() };
+        let stock: Vec<_> = shelf
+            .stock(&registry, &category)
+            .map(|s| match s {
+                Stock::Catalog(d) => PartBlueprint::from_descriptor(d).ok().map(|p| p.key()),
+                Stock::Example(_, item) => Some(item.key()),
+            })
+            .collect();
+        let result = index.page(&base, number, None, &category, &stock);
+        (index, category, number, result)
+    }));
 }
 
 pub(super) fn remember(state: &mut StudioState, bp: &CreatureBlueprint, id: u32) {
@@ -358,23 +497,23 @@ mod tests {
         let item = PartBlueprint::from_attachment("eye", &a).unwrap();
         let first = store(&base, &item).unwrap();
         assert_eq!(first, store(&base, &PartBlueprint::from_attachment("rename", &a).unwrap()).unwrap());
-        assert_eq!(page(&base, 0, None, None).unwrap().tiles.len(), 1);
+        assert_eq!(page(&base, 0, None).unwrap().tiles.len(), 1);
         for a in bp.attachments {
             store(&base, &PartBlueprint::from_attachment("part", &a).unwrap()).unwrap();
         }
-        let eyes = page(&base, 0, None, Some(PartCategory::Eyes)).unwrap();
+        let eyes = Index::default().page(&base, 0, None, "Eyes", &[]).unwrap();
         assert_eq!(eyes.tiles.len(), 1);
         assert_eq!(eyes.tiles[0].0, first);
-        assert!(page(&base, 0, None, Some(PartCategory::Slime)).unwrap().tiles.is_empty());
+        assert!(Index::default().page(&base, 0, None, label(PartCategory::Slime), &[]).unwrap().tiles.is_empty());
         // Exercise pagination regardless of how many parts the mascot has.
         let mut variant = a.clone();
         for i in 0..PAGE_SIZE {
             variant.scale[0] = 0.51 + 0.035 * i as f32;
             store(&base, &PartBlueprint::from_attachment("scaled", &variant).unwrap()).unwrap();
         }
-        let reopened = page(&base, 999, Some(&first), None).unwrap();
+        let reopened = page(&base, 999, Some(&first)).unwrap();
         assert!(reopened.last >= 1);
-        assert_eq!(page(&base, 0, None, None).unwrap().tiles.len(), PAGE_SIZE);
+        assert_eq!(page(&base, 0, None).unwrap().tiles.len(), PAGE_SIZE);
         let (_, saved, pixels) = reopened.tiles.iter().find(|tile| tile.0 == first).unwrap();
         assert_eq!(saved, &item);
         assert!(pixels.as_chunks::<4>().0.iter().any(|c| c[3] > 0));
@@ -382,7 +521,7 @@ mod tests {
         fs::write(&mine, b"keep").unwrap();
         assert!(store(&base, &item).is_err());
         assert_eq!(fs::read(mine).unwrap(), b"keep");
-        assert_eq!(page(&base, 0, Some(&first), None).unwrap().skipped, 1);
+        assert_eq!(page(&base, 0, Some(&first)).unwrap().skipped, 1);
         for file in fs::read_dir(folder(&base)).unwrap().flatten() {
             fs::remove_file(file.path()).unwrap();
         }

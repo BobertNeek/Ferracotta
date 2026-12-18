@@ -190,9 +190,14 @@ fn lid_step(activity: AnimationActivity, time: f32) -> u8 {
     ((relaxed + (1.0 - relaxed) * blink) * 10.0).round() as u8
 }
 
+/// A tentative pose is visible to the renderer only. Readers of the public
+/// component (saving, history, host integrations) see the committed form.
+#[derive(Component)]
+pub(crate) struct PlacementPreview(pub std::sync::Arc<CreatureBlueprint>);
+
 fn animate_eyes(
     roots: Query<
-        (&CreatureBlueprintComponent, &CreatureAnimationDriver, &CreatureVisualRig),
+        (&CreatureBlueprintComponent, &CreatureAnimationDriver, &CreatureVisualRig, Option<&PlacementPreview>),
         Without<CreatureBuildError>,
     >,
     mut cache: ResMut<CreatureMeshCache>,
@@ -200,7 +205,7 @@ fn animate_eyes(
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     for (part, mut lids, mut mesh) in &mut eyes {
-        let Ok((bp, driver, rig)) = roots.get(lids.owner) else { continue };
+        let Ok((bp, driver, rig, preview)) = roots.get(lids.owner) else { continue };
         if bp.dirty {
             continue;
         }
@@ -223,8 +228,9 @@ fn animate_eyes(
             mesh.0 = lids.open.clone();
             continue;
         }
-        let Some(att) = bp.blueprint.attachments.iter().find(|a| a.id == part.attachment_id) else { continue };
-        if let Some(handle) = cache.lid(att, part.mirrored, &bp.blueprint.coat, step, &mut meshes) {
+        let bp = preview.map_or(&bp.blueprint, |p| p.0.as_ref());
+        let Some(att) = bp.attachments.iter().find(|a| a.id == part.attachment_id) else { continue };
+        if let Some(handle) = cache.lid(att, part.mirrored, &bp.coat, step, &mut meshes) {
             mesh.0 = handle;
         }
     }
@@ -292,6 +298,7 @@ pub struct CreatureVisualRig {
     parts: HashMap<PartKey, Piece>,
     config: MeshConfig,
     instanced: bool,
+    previewing: bool,
     last_driver: Option<CreatureAnimationDriver>,
     since_pose: f32,
     spine: Vec<Vec3>,

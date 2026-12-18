@@ -195,3 +195,63 @@ fn a_nearby_studio_camera_does_not_raise_the_games_detail_level() {
     app.update();
     assert_eq!(app.world().get::<CreatureVisualRig>(actor).unwrap().tier, RenderTier::Far);
 }
+
+#[test]
+fn provisional_limbs_are_posed_and_removed_without_rebaking_the_body() {
+    use ferracotta_core::{AttachmentAnchor, PartCatalog, SymmetryMode};
+    let mut app = app();
+    let original = CreatureBlueprint::preset_serpent();
+    let actor = app.world_mut().spawn((CreatureBlueprintComponent::new(original.clone()), RenderTier::Near)).id();
+    app.update();
+    let rig = app.world().get::<CreatureVisualRig>(actor).unwrap();
+    let root = rig.root;
+    let body = rig.body_entity;
+    let original_body = app.world().get::<Mesh3d>(body).unwrap().clone();
+    let saved_digest = rig.last_digest;
+    let bakes = app.world().resource::<CreatureMeshCache>().field_bakes;
+    let mut draft = original.clone();
+    let catalog = PartCatalog::starter_library();
+    let leg = catalog.get("leg-stout").unwrap();
+    let id = ferracotta_core::topology::place(
+        &mut draft,
+        leg,
+        None,
+        AttachmentAnchor::SdfSurface {
+            spine_segment: 3,
+            t: 0.68,
+            radial_dir: [1., 0., 0.],
+            embed_depth: leg.default_embed_depth,
+        },
+        SymmetryMode::BilateralX,
+    )
+    .unwrap();
+    let preview = std::sync::Arc::new(draft.clone());
+    app.world_mut().entity_mut(actor).insert(PlacementPreview(preview.clone()));
+    app.update();
+    let rig = app.world().get::<CreatureVisualRig>(actor).unwrap();
+    let left = rig.parts[&PartKey::Part(id, true)].entity;
+    let right = rig.parts[&PartKey::Part(id, false)].entity;
+    assert_ne!(left, right);
+    assert_eq!(rig.last_pose.as_ref().unwrap().limbs.iter().filter(|l| l.attachment_id == id).count(), 2);
+    assert_eq!(app.world().get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, original);
+    assert_eq!(app.world().get::<Mesh3d>(body).unwrap().0, original_body.0);
+    assert_eq!(app.world().resource::<CreatureMeshCache>().field_bakes, bakes);
+    app.world_mut().entity_mut(actor).remove::<PlacementPreview>();
+    app.update();
+    let rig = app.world().get::<CreatureVisualRig>(actor).unwrap();
+    assert_eq!(rig.root, root);
+    assert_eq!(rig.last_digest, saved_digest);
+    assert!(app.world().get_entity(left).is_err() && app.world().get_entity(right).is_err());
+    app.world_mut().entity_mut(actor).insert(PlacementPreview(preview));
+    app.update();
+    app.world_mut().entity_mut(actor).remove::<PlacementPreview>();
+    let mut comp = app.world_mut().get_mut::<CreatureBlueprintComponent>(actor).unwrap();
+    comp.blueprint = draft.clone();
+    comp.mark_dirty();
+    app.update();
+    let rig = app.world().get::<CreatureVisualRig>(actor).unwrap();
+    assert!(!rig.previewing);
+    assert_eq!(rig.last_digest, draft.visual_digest());
+    assert!(rig.parts.contains_key(&PartKey::Part(id, false)));
+    assert!(app.world().resource::<CreatureMeshCache>().field_bakes > bakes);
+}

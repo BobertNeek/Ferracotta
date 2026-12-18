@@ -10,6 +10,16 @@ pub enum Tool {
     Morph,
     Body,
 }
+/// A latched alternative to holding a key during a pointer gesture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DragMode {
+    Free,
+    Separate,
+    Copy,
+    Join,
+    Snap,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FileAction {
     Open,
@@ -21,6 +31,7 @@ pub(super) enum FileAction {
     Photo,
     Stash,
     Choose(usize),
+    Example(&'static str),
     AsPart,
     AsCreature,
     SavePart(Option<u32>),
@@ -28,6 +39,9 @@ pub(super) enum FileAction {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Command {
     Edit(Tool),
+    Drag(DragMode),
+    Zoom(f32),
+    Sprint,
     Finish(bool),
     QuickHelp,
     Frame,
@@ -35,6 +49,9 @@ pub(super) enum Command {
     TogglePair,
     ToggleExtras,
     Gallery,
+    Name,
+    EndName(bool),
+    Plans,
     Page(i32),
     Parent(usize),
     Breed,
@@ -45,7 +62,6 @@ pub(super) enum Command {
     MirrorAcross,
     Categories,
     Browse(usize),
-    Filter(ferracotta_core::PartCategory),
     Brush(Option<BrushKind>),
     BrushSize(f32),
     PartPaint,
@@ -64,14 +80,19 @@ pub(super) enum Command {
 }
 pub(super) struct Tools {
     pub edit: Tool,
+    pub modifier: Option<DragMode>,
+    pub zoom: f32,
+    pub sprint: bool,
     pub finish: Option<bool>,
     pub quick_help: bool,
     pub over_ui: bool,
     pub extras: bool,
     pub pair: bool,
     pub frame: bool,
+    pub manual_view: bool,
     pub light: usize,
     pub palette_start: Option<Vec2>,
+    pub placement: Option<(Arc<CreatureBlueprint>, f32)>,
     pub section: Option<topology::Section>,
     pub drag: Option<gizmo::Drag>,
     pub help: Option<&'static str>,
@@ -92,7 +113,10 @@ pub(super) struct Tools {
     pub shelf: library::Shelf,
     pub cards: Vec<files::Entry>,
     pub gallery: bool,
+    pub rename: Option<entry::TextEntry>,
+    pub plans: bool,
     pub refresh_gallery: bool,
+    pub loading_gallery: bool,
     pub parent_icons: [Option<Handle<Image>>; 2],
     pub page: usize,
     pub parts_page: usize,
@@ -102,6 +126,7 @@ pub(super) struct Tools {
     pub arena: bool,
     pub companion: bool,
     pub jump: bool,
+    pub pose_selected: bool,
     pub dance: bool,
     pub sing: bool,
     pub home: bool,
@@ -113,14 +138,19 @@ impl Default for Tools {
     fn default() -> Self {
         Self {
             edit: Tool::Move,
+            modifier: None,
+            zoom: 0.,
+            sprint: false,
             finish: None,
             quick_help: false,
             over_ui: false,
             extras: false,
             pair: true,
             frame: false,
+            manual_view: false,
             light: 0,
             palette_start: None,
+            placement: None,
             section: None,
             copy_on_move: false,
             trash: false,
@@ -142,7 +172,10 @@ impl Default for Tools {
             cards: Vec::new(),
             parent_icons: default(),
             refresh_gallery: true,
+            loading_gallery: false,
             gallery: false,
+            rename: None,
+            plans: false,
             page: 0,
             parts_page: 0,
             category_open: false,
@@ -151,12 +184,33 @@ impl Default for Tools {
             arena: false,
             companion: false,
             jump: false,
+            pose_selected: false,
             dance: false,
             sing: false,
             home: false,
             notice: None,
             hidden: false,
         }
+    }
+}
+
+pub(super) fn body_part(a: &ModularAttachment) -> bool {
+    use ferracotta_core::{PartCategory as C, PartRole};
+    a.limb_chain.is_some()
+        || a.design.tag.as_ref().map_or_else(
+            || {
+                matches!(a.role, PartRole::ManipulatorLimb | PartRole::LocomotionLimb | PartRole::Tail)
+                    || a.part_id.starts_with("foot-")
+            },
+            |tag| matches!(tag.category, C::Body | C::Arms | C::Hands | C::Legs | C::Feet | C::Tails),
+        )
+}
+
+pub(super) fn pickable(mode: Tool, a: &ModularAttachment) -> bool {
+    match mode {
+        Tool::Move => !body_part(a),
+        Tool::Body => body_part(a),
+        _ => true,
     }
 }
 
@@ -172,19 +226,57 @@ pub(super) fn apply(
     let t = &mut state.tools;
     match cmd {
         Edit(mode) => {
-            t.edit = mode;
-            state.placing_part_id = None;
-            if mode == Tool::Body {
-                state.selected_attachment = None;
-            }
+            let selected = state
+                .selected_attachment
+                .filter(|id| bp.blueprint.attachments.iter().any(|a| a.id == *id && pickable(mode, a)));
+            let node = state.selected_node.filter(|_| mode != Tool::Move);
+            state.select_tool(mode);
+            state.selected_attachment = selected;
+            state.selected_node = node;
         }
-        ToggleExtras => t.extras = !t.extras,
+        Drag(mode) => t.modifier = (t.modifier != Some(mode)).then_some(mode),
+        Zoom(lines) => t.zoom += lines,
+        Sprint => {
+            t.sprint = !t.sprint;
+            t.arena = true;
+            driver.paused = false;
+        }
+        ToggleExtras => {
+            t.extras = !t.extras;
+            t.modifier = None;
+        }
         TogglePair => t.pair = !t.pair,
         Finish(accept) => t.finish = Some(accept),
         QuickHelp => t.quick_help = !t.quick_help,
         Frame => t.frame = true,
         Light => t.light = (t.light + 1) % 3,
+        Plans => t.plans = !t.plans,
+        Name => {
+            t.rename = Some(entry::TextEntry::selected((), bp.blueprint.name.clone()));
+        }
+        EndName(accept) => {
+            let Some(entry) = t.rename.take() else { return };
+            if !accept {
+                return;
+            }
+            let name = entry.buffer.trim();
+            if name.is_empty() || name.len() > 64 {
+                t.notice = Some("Choose a nonempty name up to 64 UTF-8 bytes".into());
+                t.rename = Some(entry);
+                return;
+            }
+            if name != bp.blueprint.name {
+                history.push(bp.blueprint.clone());
+                for form in [&mut bank.baby, &mut bank.female, &mut bank.male, &mut bank.pregnant, &mut bank.elder] {
+                    name.clone_into(&mut form.name);
+                }
+                name.clone_into(&mut bp.blueprint.name);
+                t.notice = Some(format!("Renamed to {name} • Save to keep a new card"));
+            }
+        }
         Gallery => {
+            t.rename = None;
+            t.plans = false;
             t.gallery = !t.gallery;
             t.refresh_gallery = true;
             t.page = 0;
@@ -192,20 +284,8 @@ pub(super) fn apply(
             state.placing_part_id = None;
         }
         Page(delta) => t.page = t.page.saturating_add_signed(delta as isize).min(t.cards.len().saturating_sub(1) / 10),
-        Filter(category) => {
-            t.parts_page = 0;
-            t.shelf.filter = (t.shelf.filter != Some(category)).then_some(category);
-            t.shelf.tiles.clear();
-            t.shelf.last = 0;
-            t.shelf.refresh = true;
-            state.placing_part_id = None;
-        }
         Categories => t.category_open = true,
-        Browse(page) => {
-            t.parts_page = page;
-            t.shelf.refresh = true;
-            state.placing_part_id = None;
-        }
+        Browse(page) => state.browse_parts(page),
         CancelImport => {
             t.import = None;
             t.pending = None;
@@ -231,7 +311,10 @@ pub(super) fn apply(
             bp.mark_dirty();
             state.selected_attachment = None;
             state.selected_node = None;
-            t.gallery = false;
+            t.parent = None;
+            t.frame = true;
+            *driver = CreatureAnimationDriver::default();
+            state.select_tool(Tool::Move);
         }
         Shape(i) => t.pending = Some(FileAction::Choose(i)),
         Flip | MirrorAcross => {
@@ -277,21 +360,32 @@ pub(super) fn apply(
             t.dropper = !t.dropper;
             t.picker = false;
         }
-        CustomColor => t.picker = !t.picker,
-        SetColor(c) => {
-            t.paint = c;
-            if t.brush.is_none() {
-                apply_studio_action(&StudioAction::PickSwatch(c), state, bank, history, bp, driver);
-            }
+        CustomColor => {
+            t.dropper = false;
+            t.picker = !t.picker;
         }
+        SetColor(c) => paint_color(state, bp, history, c, true),
         ClearPaint => {
-            history.push(bp.blueprint.clone());
-            if let Some(a) =
-                bp.blueprint.attachments.iter_mut().find(|a| t.part_paint && Some(a.id) == state.selected_attachment)
-            {
-                a.design.surface = None;
-                a.design.pigment = None;
+            t.dropper = false;
+            if t.part_paint {
+                let Some(index) = bp.blueprint.attachments.iter().position(|a| Some(a.id) == state.selected_attachment)
+                else {
+                    t.notice = Some("Click a part on the creature first".into());
+                    return;
+                };
+                let part = &bp.blueprint.attachments[index].design;
+                if part.surface.is_none() && part.pigment.is_none() {
+                    return;
+                }
+                history.push(bp.blueprint.clone());
+                let part = &mut bp.blueprint.attachments[index].design;
+                part.surface = None;
+                part.pigment = None;
             } else {
+                if bp.blueprint.design.paint.is_empty() {
+                    return;
+                }
+                history.push(bp.blueprint.clone());
                 bp.blueprint.design.paint.clear();
             }
             bp.mark_dirty();
@@ -303,6 +397,7 @@ pub(super) fn apply(
         }
         Arena => {
             t.arena = !t.arena;
+            t.sprint = false;
             t.home = true;
         }
         Jump => {
@@ -312,11 +407,13 @@ pub(super) fn apply(
         Companion => t.companion = !t.companion,
         Dance => {
             t.dance = !t.dance;
+            t.pose_selected = t.dance;
             t.sing = false;
             driver.paused = false;
         }
         Sing => {
             t.sing = !t.sing;
+            t.pose_selected = t.sing;
             t.dance = false;
             driver.paused = false;
         }
@@ -363,12 +460,13 @@ pub(super) fn advance(
         let gaze = window
             .single()
             .ok()
-            .and_then(|w| w.cursor_position().map(|p| (p / w.size() - Vec2::splat(0.5)) * Vec2::new(-2., 2.)))
+            .and_then(|w| state.cursor(w).map(|p| (p / w.size() - Vec2::splat(0.5)) * Vec2::new(-2., 2.)))
             .unwrap_or_default();
         driver.gaze = driver.gaze.lerp(gaze, 0.14);
     }
     if state.active_tab != StudioTab::TestDrive {
         state.tools.arena = false;
+        state.tools.sprint = false;
         state.tools.companion = false;
         state.tools.sing = false;
         state.tools.dance = false;
