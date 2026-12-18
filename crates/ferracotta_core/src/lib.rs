@@ -239,9 +239,77 @@ mod tests {
     }
 
     #[test]
+    fn fitted_faces_keep_their_shape_and_socket_alignment_as_they_grow() {
+        let mut bp = CreatureBlueprint::preset_biped();
+        let BodyCore::SdfSpine { nodes, .. } = &bp.core else { unreachable!() };
+        let source = SourceMesh {
+            vertices: vec![[0.13, 0.91, -0.21], [-0.03, 1.05, -0.25], [0.17, 1.1, -0.22]],
+            triangles: vec![[0, 1, 2]],
+            colors: vec![],
+            rest: nodes.clone(),
+            contacts: vec![],
+        };
+        let sdf = SpineSdf::from_blueprint(&bp);
+        bp.attachments.truncate(1);
+        let anchor = sdf.cage_anchor(source.vertices[0], [0., 0., -1.]);
+        let eye = &mut bp.attachments[0];
+        eye.symmetry = SymmetryMode::Single;
+        eye.anchor = anchor;
+        bp.design.source = Some(source.into());
+        let adult = bake_body_mesh(&bp, MeshConfig::INTERACTIVE);
+        for form in [CreatureFormId::Baby, CreatureFormId::AdultMale, CreatureFormId::Elder] {
+            let next = bp.generate_form(form);
+            next.validate().unwrap();
+            let mesh = bake_body_mesh(&next, MeshConfig::INTERACTIVE);
+            let eye = &next.attachments[0];
+            let scale = eye.scale[0] / bp.attachments[0].scale[0];
+            if form == CreatureFormId::Baby {
+                assert!(scale < 0.8);
+            }
+            assert_eq!(next.coat, bp.coat);
+            assert_eq!(mesh.positions.len(), 3);
+            for (point, original) in mesh.positions.iter().zip(&adult.positions) {
+                assert!(math::distance(*point, math::scale(*original, scale)) < 1e-5);
+            }
+            let position = SpineSdf::from_blueprint(&next).resolve_anchor(&eye.anchor, eye.symmetry)[0].position;
+            assert!(math::distance(position, mesh.positions[0]) < 1e-5);
+        }
+    }
+
+    #[test]
+    fn companion_starters_use_editable_registered_parts_in_all_forms() {
+        let catalog = PartCatalog::starter_library();
+        for id in ["biped", "ripple"] {
+            let mut bp = CreatureBlueprint::starter(id).unwrap();
+            let original = bp.clone();
+            bp.auto_generate_variants();
+            bp.validate().unwrap();
+            for form in CreatureFormId::ALL {
+                let shape = original.generate_form(form);
+                shape.validate().unwrap();
+                for a in &shape.attachments {
+                    assert!(catalog.get(&a.part_id).is_some());
+                    let part = PartBlueprint::from_attachment(&a.part_id, a).unwrap();
+                    part.validate().unwrap();
+                    assert_eq!(part.part.part_id, a.part_id);
+                }
+            }
+            if id == "ripple" {
+                let baby = original.generate_form(CreatureFormId::Baby);
+                let adult_mark = &original.design.paint[0];
+                let baby_mark = &baby.design.paint[0];
+                assert!(baby_mark.center[1] < adult_mark.center[1]);
+                assert!(baby_mark.radius < adult_mark.radius);
+                assert_eq!(baby_mark.rgb, adult_mark.rgb);
+            }
+            assert_eq!(serde_json::from_slice::<CreatureBlueprint>(&serde_json::to_vec(&bp).unwrap()).unwrap(), bp);
+        }
+    }
+
+    #[test]
     fn all_starter_catalog_parts_bake_non_empty_procedural_meshes() {
         let catalog = PartCatalog::starter_library();
-        assert_eq!(catalog.len(), 74);
+        assert_eq!(catalog.len(), 88);
         for cat in STARTER_PART_CATEGORIES {
             let count = catalog.iter_category(cat).count();
             assert!(count >= 6, "category '{cat}' has only {count} starter parts");

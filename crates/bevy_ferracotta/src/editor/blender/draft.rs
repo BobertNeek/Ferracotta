@@ -15,7 +15,10 @@ pub struct ImportDraft {
 
 impl ImportDraft {
     pub fn read(path: &Path, mode: ImportMode) -> Result<Self, String> {
-        let (title, objects) = extract(path)?;
+        let (title, mut objects) = extract(path)?;
+        if mode == ImportMode::Creature {
+            exclude_studio_floor(&mut objects);
+        }
         let mut draft = Self::from_objects(&title, objects, mode)?;
         draft.file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         Ok(draft)

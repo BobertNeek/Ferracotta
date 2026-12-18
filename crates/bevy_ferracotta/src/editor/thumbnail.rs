@@ -145,6 +145,9 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
     } else {
         let view = match desc.default_role {
             PartRole::ArmorOrOrnament if desc.id == "shell-kiln" => Quat::from_rotation_y(-0.2),
+            PartRole::HearingOrgan if matches!(desc.id.as_str(), "ear-brush" | "ear-fan") => {
+                Quat::from_rotation_y(-1.37)
+            }
             PartRole::HearingOrgan if desc.id == "ear-frill" => {
                 Quat::from_rotation_z(1.17) * Quat::from_rotation_y(1.42)
             }

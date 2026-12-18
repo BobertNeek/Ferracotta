@@ -40,7 +40,7 @@ Open a creature card (.png), a family (.json) or a trusted model (.blend, .glb, 
 Model import and .blend export require Blender.
 
   --open FILE             Open this file instead of a starter
-  --starter PLAN          kilnivore (default), biped, quadruped, serpent, glider or blank
+  --starter PLAN          kilnivore (default), biped, quadruped, serpent, glider, ripple or blank
   --export FILE           Write .json, .png, .fpart, .glb or .blend, then exit
   --bundle DIR            New folder with JSON, editable card, rigged GLB and CPU views
   --sheet FILE.png        Four-view CPU preview without a graphics device
@@ -70,7 +70,7 @@ Model import and .blend export require Blender.
   --icons SET|DIR         kilnivore, neutral or a directory of PNG replacements
   --list-icons            List built-in sets and valid icon keys as JSON
   --export-icons DIR      Extract the built-in set as editable PNG masks
-  --view VIEW             front, three-quarter, side or back for --capture
+  --view VIEW             front, three-quarter, side, back or degrees from front
   --pose ACTIVITY         Fixed activity for --capture, e.g. signaling
   --time SECONDS          Fixed pose clock for --capture
   --capture FILE.png      Save a hidden-window screenshot, then exit
@@ -131,7 +131,7 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
                 .filter(|v| !v.is_empty() && !v.to_string_lossy().starts_with("--"))
                 .ok_or_else(|| format!("{flag} needs a value"))
         };
-        preview_options &= matches!(flag.as_ref(), "--template" | "--size" | "--capture" | "--smoke");
+        preview_options &= matches!(flag.as_ref(), "--template" | "--size" | "--capture" | "--smoke" | "--view");
         match flag.as_ref() {
             "--template" if options.template.is_none() => options.template = Some(value()?.into()),
             "--theme" if options.theme.is_none() => options.theme = Some(value()?.into()),
@@ -210,7 +210,14 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
                     "three-quarter" => PI - 0.448,
                     "side" => FRAC_PI_2,
                     "back" => 0.,
-                    _ => return Err("Choose front, three-quarter, side or back".into()),
+                    text => {
+                        let angle = text
+                            .parse::<f32>()
+                            .ok()
+                            .filter(|v| v.is_finite())
+                            .ok_or("Choose front, three-quarter, side, back or a numeric angle in degrees")?;
+                        PI - angle.rem_euclid(360.).to_radians()
+                    }
                 });
             }
             "--size" => {
@@ -229,7 +236,7 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
         }
     }
     if options.template.is_some() && !preview_options {
-        return Err("Use --template on its own or with --capture, --smoke or --size".into());
+        return Err("Use --template on its own or with --capture, --view, --smoke or --size".into());
     }
     if options.input.is_some() && options.starter.is_some() {
         return Err("Choose a file or a starter, not both".into());
@@ -339,7 +346,10 @@ pub fn run(desktop: bool, dialogs: bool) -> AppExit {
 fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
     if let Some(folder) = &options.template {
         use bevy_ferracotta::{StudioSession, StudioTemplate};
-        let template = StudioTemplate::from_directory(folder)?;
+        let mut template = StudioTemplate::from_directory(folder)?;
+        if let Some(yaw) = options.view {
+            template.rules.initial_view_degrees = Some((std::f32::consts::PI - yaw).to_degrees());
+        }
         let mut app = window(&options, "Creature editor");
         template.install(&mut app)?;
         app.world_mut().resource_mut::<StudioSession>().open()?;
@@ -515,7 +525,7 @@ fn run_showcase_capture(
                 part_id: "horn-curved".into(),
                 role: PartRole::ArmorOrOrnament,
                 anchor: AttachmentAnchor::LimbJoint {
-                    parent_attachment_id: 4, // arm-grabber
+                    parent_attachment_id: 4, // right wrist
                     segment_index: 1,
                     t: 0.55,
                     radial_dir: [0.35, 0.25, 0.90],
@@ -849,6 +859,10 @@ mod tests {
         assert!(args(&["--export", "a.json", "--capture", "a.png"]).is_err());
         assert!(args(&["--size", "huge"]).is_err());
         assert!(args(&["--template", "game", "--capture", "preview.png"]).is_ok());
+        assert!(args(&["--template", "game", "--capture", "preview.png", "--view", "45"]).is_ok());
+        for bad in ["inf", "NaN", "right-ish"] {
+            assert!(args(&["--capture", "preview.png", "--view", bad]).is_err());
+        }
         assert!(args(&["--template", "game", "--open", "user.png"]).is_err());
         assert!(args(&["--icons", "kilnivore", "--template", "game"]).is_err());
         assert!(args(&["--template", "game", "--export", "save.json"]).is_err());

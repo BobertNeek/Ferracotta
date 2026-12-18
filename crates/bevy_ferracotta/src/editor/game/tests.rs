@@ -40,6 +40,18 @@ fn template_starts_with_kiln_and_unbranded_removes_its_starter_icons_and_parts()
 }
 
 #[test]
+fn initial_view_applies_on_open_and_rejects_invalid_angles() {
+    let mut menu = StudioTemplate::unbranded();
+    menu.rules.initial_view_degrees = Some(f32::NAN);
+    assert!(menu.rules.validate().is_err());
+    menu.rules.initial_view_degrees = Some(450.);
+    let mut app = host(menu);
+    start(app.world_mut());
+    let camera = app.world().resource::<StudioOrbitCamera>();
+    assert!((camera.yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+}
+
+#[test]
 fn no_relaxed_fallback_on_bad_config_or_missing_parts() {
     let dir = blender::Temp::new().unwrap();
     let config = dir.0.join("studio.json");

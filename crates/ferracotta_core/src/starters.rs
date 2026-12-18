@@ -1,6 +1,9 @@
 //! One list drives the editor, CLI, and host integrations.
 use crate::*;
 
+mod companions;
+pub(crate) use companions::companion_parts;
+
 /// A reproducible starting point. The ID is stable across display-name changes.
 #[derive(Clone, Copy, Debug)]
 pub struct Starter {
@@ -15,13 +18,14 @@ impl Starter {
     }
 }
 
-pub const STARTERS: [Starter; 6] = [
+pub const STARTERS: [Starter; 7] = [
     Starter { id: "kilnivore", label: "Kilnivore", build: CreatureBlueprint::preset_kilnivore },
     Starter { id: "biped", label: "Meadow Strider • Fox", build: CreatureBlueprint::preset_biped },
     Starter { id: "quadruped", label: "Four legs", build: CreatureBlueprint::preset_quadruped },
     Starter { id: "serpent", label: "Serpent", build: CreatureBlueprint::preset_serpent },
     Starter { id: "glider", label: "Winged glider", build: CreatureBlueprint::preset_glider },
     Starter { id: "blank", label: "Start with a bare spine", build: CreatureBlueprint::preset_blank },
+    Starter { id: "ripple", label: "Ripple • Tidepool dragon", build: CreatureBlueprint::preset_ripple },
 ];
 
 impl Default for CreatureBlueprint {

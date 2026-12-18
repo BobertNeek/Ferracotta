@@ -12,6 +12,7 @@ use crate::math::{
 use crate::sdf::SpineSdf;
 
 mod anatomy;
+mod companions;
 mod imp;
 mod kiln;
 mod limb;
@@ -485,11 +486,18 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
     let iris = rgb_u8_to_srgb_f32(coat.iris_rgb);
 
     match part_id {
+        "mark-pearls" => companions::pearls(primary, accent),
+        "ear-brush" => companions::ear(primary, secondary, accent),
+        "ear-fan" => companions::fan(primary, secondary, iris),
+        "mouth-kit" | "mouth-skipper" => companions::smile(part_id, primary, secondary, accent),
+        "tuft-forelock" => companions::forelock(primary, secondary),
+        "tuft-bib" => companions::bib(primary, accent),
+        "fin-sunset" => companions::sail(primary, iris),
         "shell-kiln" => kiln::furnace(primary, secondary, accent),
         "horn-cinder" => imp::horn(secondary),
         "ear-imp" => imp::ear(primary, secondary, accent),
         "mouth-underbite" => imp::smile(primary, secondary, accent),
-        "eye-ember" | "eye-round" | "eye-wide" | "eye-cyclops" | "eye-slit" => {
+        "eye-dewdrop" | "eye-ember" | "eye-round" | "eye-wide" | "eye-cyclops" | "eye-slit" => {
             bake_lidded_eye(part_id, coat, 0.0).unwrap()
         }
         "eye-stalk" => {
@@ -1287,6 +1295,14 @@ pub fn bake_profiled_limb(
                 }
                 m
             }
+            EndEffectorKind::Paw if matches!(id, "leg-tide" | "leg-sock") => {
+                companions::paw(id, tip, r, primary, secondary)
+            }
+            EndEffectorKind::Hand if id == "arm-mitten" => companions::mitten(tip, tip_dir, r, secondary),
+            EndEffectorKind::Tip if id == "tail-tide" => {
+                companions::fluke(tip, tip_dir, r, primary, rgb_u8_to_srgb_f32(coat.iris_rgb))
+            }
+            EndEffectorKind::Tip if id == "tail-brush" => bake_ellipsoid(tip, [r; 3], accent, 12, 6),
             EndEffectorKind::Paw if id == "leg-stubclaw" => imp::foot(tip, r, primary, secondary),
             EndEffectorKind::Hand if id == "arm-stubclaw" => imp::claws(tip, t_fwd, r, primary, secondary),
             EndEffectorKind::Tip if id == "tail-scroll" => bake_ellipsoid(tip, [r; 3], primary, 14, 8),
@@ -1428,7 +1444,11 @@ pub fn bake_profiled_limb(
         };
         // Keep hands, paws, toes, claws, hooves, pincers, clubs, and flippers crisp & fur-free
         // while keeping fluffy tail tips furry!
-        if chain.end_effector != EndEffectorKind::Tip {
+        if matches!(id, "arm-mitten" | "leg-sock") {
+            for uv in &mut end_mesh.uvs {
+                uv[1] = -0.80;
+            }
+        } else if chain.end_effector != EndEffectorKind::Tip {
             mark_fur_free(&mut end_mesh);
         }
         end_mesh.joint_indices.fill([chain.segments.len() as u16, 0, 0, 0]);

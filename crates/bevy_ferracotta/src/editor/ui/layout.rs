@@ -897,12 +897,13 @@ fn gallery(l: &mut Rail, state: &StudioState) {
     let y = l.h * 0.5 - 248.;
     let t = &state.tools;
     l.panel(x, y, 616., 496.);
+    let step = 528. / files::STARTERS.len() as f32;
     for (i, starter) in files::STARTERS.iter().enumerate() {
         let title = starter.label;
         l.add(
-            x + 18. + 88. * i as f32,
+            x + 18. + step * i as f32,
             y + 20.,
-            82.,
+            step - 6.,
             100.,
             Shape::Tile,
             Art::Plan(i),

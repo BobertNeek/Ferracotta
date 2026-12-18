@@ -871,13 +871,46 @@ impl CreatureBlueprint {
         Ok(bp)
     }
 
-    /// Synthesize a realistic biological variant (`Baby`, `AdultMale`, `Pregnant`, `Elder`)
-    /// from a base adult creature blueprint.
+    /// Generate an editable variant of the base adult.
     pub fn generate_form(&self, form: CreatureFormId) -> Self {
         let mut out = self.clone();
         out.variants = None;
         if form == CreatureFormId::AdultFemale {
             return out;
+        }
+
+        // A fitted spine follows the mesh bounds. Its top can run through
+        // an ear or wing, so it cannot safely stand in for a skull landmark.
+        // Grow the whole cage and its loose pieces together. Welded regions
+        // already move with their vertices and must not be scaled twice.
+        if self.design.source.is_some() {
+            if let (BodyCore::SdfSpine { nodes: rest, .. }, BodyCore::SdfSpine { nodes, smooth_k }) =
+                (&self.core, &mut out.core)
+            {
+                let size = match form {
+                    CreatureFormId::Baby => 0.68,
+                    CreatureFormId::AdultMale => 1.045,
+                    CreatureFormId::Elder => 0.96,
+                    _ => 1.,
+                };
+                let last = nodes.len().saturating_sub(1).max(1) as f32;
+                for (i, node) in nodes.iter_mut().enumerate() {
+                    node.position = node.position.map(|x| (x * size).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT));
+                    node.radius = (node.radius * size).clamp(MIN_NODE_RADIUS, MAX_NODE_RADIUS);
+                    if form == CreatureFormId::Pregnant {
+                        let belly = (1. - (i as f32 / last - 0.33).abs() * 4.).max(0.);
+                        node.stretch[2] = (node.stretch[2] * (1. + 0.14 * belly)).min(2.75);
+                    }
+                }
+                *smooth_k = (*smooth_k * size).min(MAX_SMOOTH_K);
+                for part in &mut out.attachments {
+                    if out.design.region(part).is_none() {
+                        part.scale = part.scale.map(|s| (s * size).clamp(MIN_SCALE, MAX_SCALE));
+                    }
+                }
+                out.design.refit_paint(rest, nodes);
+                return out;
+            }
         }
 
         match form {
@@ -931,11 +964,22 @@ impl CreatureBlueprint {
                         }
                     } else {
                         let scale_mult = match att.role {
+                            PartRole::VisionOrgan if att.part_id == "eye-dewdrop" => 1.025,
                             PartRole::VisionOrgan => 1.12,
+                            PartRole::HearingOrgan if att.part_id == "ear-fan" => 0.785,
                             PartRole::HearingOrgan => 1.04,
-                            PartRole::ArmorOrOrnament if att.part_id == "shell-kiln" => 0.74,
+                            PartRole::ArmorOrOrnament
+                                if matches!(att.part_id.as_str(), "tuft-forelock" | "mark-pearls") =>
+                            {
+                                0.855
+                            }
+                            PartRole::ArmorOrOrnament if att.design.source.is_some() => 0.79,
+                            PartRole::ArmorOrOrnament if matches!(att.part_id.as_str(), "shell-kiln" | "tuft-bib") => {
+                                0.74
+                            }
                             PartRole::ArmorOrOrnament => 0.42,
                             PartRole::Tail => 0.68,
+                            PartRole::Mouth if matches!(att.part_id.as_str(), "mouth-kit" | "mouth-skipper") => 0.90,
                             PartRole::Mouth => 0.78,
                             _ => 0.72,
                         };
@@ -980,6 +1024,9 @@ impl CreatureBlueprint {
                         continue;
                     }
                     let scale_mult = match att.role {
+                        PartRole::ArmorOrOrnament if att.part_id == "mark-pearls" || att.design.source.is_some() => {
+                            1.04
+                        }
                         PartRole::ArmorOrOrnament => 1.26,
                         PartRole::WingOrFin | PartRole::Tail => 1.12,
                         PartRole::ManipulatorLimb | PartRole::LocomotionLimb => 1.06,
@@ -1055,6 +1102,9 @@ impl CreatureBlueprint {
                     }
                     let scale_mult = match att.role {
                         PartRole::ArmorOrOrnament if att.part_id == "shell-kiln" => 1.,
+                        PartRole::ArmorOrOrnament if att.part_id == "mark-pearls" || att.design.source.is_some() => {
+                            0.95
+                        }
                         PartRole::ArmorOrOrnament => 1.28,
                         PartRole::HearingOrgan => 1.12,
                         PartRole::VisionOrgan => 0.92,
@@ -1079,6 +1129,9 @@ impl CreatureBlueprint {
             CreatureFormId::AdultFemale => {}
         }
 
+        if let (BodyCore::SdfSpine { nodes: rest, .. }, BodyCore::SdfSpine { nodes, .. }) = (&self.core, &out.core) {
+            out.design.refit_paint(rest, nodes);
+        }
         out
     }
 
@@ -1094,142 +1147,6 @@ impl CreatureBlueprint {
             pregnant: Box::new(pregnant),
             elder: Box::new(elder),
         });
-    }
-
-    /// Upright biped with a fox-like face and a plume tail.
-    pub fn preset_biped() -> Self {
-        Self {
-            design: Default::default(),
-            schema_version: CREATURE_BLUEPRINT_SCHEMA_VERSION,
-            name: "Meadow Strider".into(),
-            core: BodyCore::SdfSpine {
-                nodes: vec![
-                    SpineNode::new([0.0, 0.487, 0.075], 0.156).with_stretch([1.08, 0.98, 0.94]),
-                    SpineNode::new([0.0, 0.625, 0.038], 0.113).with_stretch([1.03, 1.09, 0.90]),
-                    SpineNode::new([0.0, 0.785, -0.02], 0.15).with_stretch([1.10, 1.21, 1.02]),
-                    SpineNode::new([0.0, 0.970, -0.066], 0.086),
-                    SpineNode::new([0.0, 1.136, -0.127], 0.184).with_stretch([1.10, 0.97, 1.04]),
-                ],
-                smooth_k: 0.079,
-            },
-            attachments: vec![
-                ModularAttachment {
-                    design: Default::default(),
-                    id: 1,
-                    part_id: "eye-round".into(),
-                    role: PartRole::VisionOrgan,
-                    anchor: AttachmentAnchor::SdfSurface {
-                        spine_segment: 3,
-                        t: 0.94,
-                        radial_dir: [0.442, 0.137, -0.90],
-                        embed_depth: 0.035,
-                    },
-                    symmetry: SymmetryMode::BilateralX,
-                    scale: [0.97, 1.0, 0.91],
-                    rotation_xyz: [0.065, 0.035, 0.052],
-                    limb_chain: None,
-                },
-                ModularAttachment {
-                    design: Default::default(),
-                    id: 2,
-                    part_id: "ear-pointed".into(),
-                    role: PartRole::HearingOrgan,
-                    anchor: AttachmentAnchor::SdfSurface {
-                        spine_segment: 3,
-                        t: 0.96,
-                        radial_dir: [0.627, 0.79, 0.03],
-                        embed_depth: 0.04,
-                    },
-                    symmetry: SymmetryMode::BilateralX,
-                    scale: [1.03, 1.03, 1.08],
-                    rotation_xyz: [0.04, 0.0, -0.08],
-                    limb_chain: None,
-                },
-                ModularAttachment {
-                    design: Default::default(),
-                    id: 3,
-                    part_id: "mouth-snout".into(),
-                    role: PartRole::Mouth,
-                    anchor: AttachmentAnchor::SdfSurface {
-                        spine_segment: 3,
-                        t: 0.92,
-                        radial_dir: [0.0, -0.26, -0.97],
-                        embed_depth: 0.04,
-                    },
-                    symmetry: SymmetryMode::Centerline,
-                    scale: [0.99, 0.94, 1.03],
-                    rotation_xyz: [-0.135, 0.0, 0.0],
-                    limb_chain: None,
-                },
-                ModularAttachment {
-                    design: Default::default(),
-                    id: 4,
-                    part_id: "arm-grabber".into(),
-                    role: PartRole::ManipulatorLimb,
-                    anchor: AttachmentAnchor::SdfSurface {
-                        spine_segment: 2,
-                        t: 0.195,
-                        radial_dir: [0.99, 0.01, -0.10],
-                        embed_depth: 0.020,
-                    },
-                    symmetry: SymmetryMode::BilateralX,
-                    scale: [1.0, 1.0, 1.0],
-                    rotation_xyz: [0.0, 0.0, 0.0],
-                    limb_chain: Some(LimbChain {
-                        segments: vec![LimbSegment::new(0.235, 0.069, 0.046), LimbSegment::new(0.205, 0.047, 0.038)],
-                        pole_dir: [0.25, -0.15, 0.95],
-                        end_effector: EndEffectorKind::Hand,
-                    }),
-                },
-                ModularAttachment {
-                    design: Default::default(),
-                    id: 5,
-                    part_id: "leg-plantigrade".into(),
-                    role: PartRole::LocomotionLimb,
-                    anchor: AttachmentAnchor::SdfSurface {
-                        spine_segment: 0,
-                        t: 0.15,
-                        radial_dir: [0.62, -0.78, 0.0],
-                        embed_depth: 0.05,
-                    },
-                    symmetry: SymmetryMode::BilateralX,
-                    scale: [1.0, 1.0, 1.0],
-                    rotation_xyz: [0.0, 0.0, 0.0],
-                    limb_chain: Some(LimbChain {
-                        segments: vec![LimbSegment::new(0.24, 0.084, 0.055), LimbSegment::new(0.23, 0.057, 0.048)],
-                        pole_dir: [0.0, 0.15, -1.0],
-                        end_effector: EndEffectorKind::Paw,
-                    }),
-                },
-                ModularAttachment {
-                    design: Default::default(),
-                    id: 6,
-                    part_id: "tail-plume".into(),
-                    role: PartRole::Tail,
-                    anchor: AttachmentAnchor::SdfSurface {
-                        spine_segment: 0,
-                        t: 0.12,
-                        radial_dir: [0.0, 0.12, 0.99],
-                        embed_depth: 0.04,
-                    },
-                    symmetry: SymmetryMode::Centerline,
-                    scale: [1.0, 1.0, 1.2],
-                    rotation_xyz: [0.0, 0.0, 0.0],
-                    limb_chain: Some(LimbChain {
-                        segments: vec![
-                            LimbSegment::new(0.20, 0.055, 0.061),
-                            LimbSegment::new(0.23, 0.061, 0.065),
-                            LimbSegment::new(0.21, 0.065, 0.052),
-                            LimbSegment::new(0.20, 0.052, 0.014),
-                        ],
-                        pole_dir: [0.58, 1.0, 0.25],
-                        end_effector: EndEffectorKind::Tip,
-                    }),
-                },
-            ],
-            coat: CoatAppearance::default(),
-            variants: None,
-        }
     }
 
     /// Four-legged quadruped with a long tail.

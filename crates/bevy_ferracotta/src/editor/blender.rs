@@ -261,11 +261,44 @@ fn fit_spine(m: &SourceMesh) -> Vec<SpineNode> {
     spine
 }
 
+// A studio ground plane can be thousands of times larger than the model.
+// Restrict the heuristic to a single unrigged floor quad below a character.
+// Part imports always include all visible geometry, even a lone plane.
+fn exclude_studio_floor(objects: &mut Vec<Object>) {
+    if objects.len() < 2 {
+        return;
+    }
+    let Some(i) = objects.iter().position(|(name, m, (_, tags))| {
+        let name = name.to_ascii_lowercase();
+        let word = name.split(|c: char| !c.is_ascii_alphanumeric()).any(|s| matches!(s, "ground" | "floor" | "plane"));
+        word && m.triangles.len() == 2 && m.vertices.len() == 4 && tags.is_empty()
+    }) else {
+        return;
+    };
+    let (a, b) = bounds(objects[i].1.vertices.iter().copied());
+    let (lo, hi) = bounds(
+        objects.iter().enumerate().filter(|(j, _)| *j != i).flat_map(|(_, (_, m, _))| m.vertices.iter().copied()),
+    );
+    let extent = (hi - lo).max_element();
+    if extent > 1e-6
+        && (b.y - a.y) < 1e-5 * extent
+        && b.y <= lo.y + extent * 0.04
+        && (b.x - a.x).min(b.z - a.z) > extent * 8.
+        && a.x < lo.x
+        && a.z < lo.z
+        && b.x > hi.x
+        && b.z > hi.z
+    {
+        objects.remove(i);
+    }
+}
+
 fn score(obj: &Object) -> (bool, f32) {
     let name = obj.0.to_ascii_lowercase();
     let (a, b) = bounds(obj.1.vertices.iter().copied());
     let d = b - a;
-    (["body", "torso", "trunk"].iter().any(|key| name.starts_with(key)), d.x * d.y + d.y * d.z + d.z * d.x)
+    let torso = name.split(|c: char| !c.is_ascii_alphanumeric()).any(|s| matches!(s, "body" | "torso" | "trunk"));
+    (torso || ["body", "torso", "trunk"].iter().any(|key| name.starts_with(key)), d.x * d.y + d.y * d.z + d.z * d.x)
 }
 
 fn fit(title: &str, mut objects: Vec<Object>) -> Result<CreatureBlueprint, String> {
@@ -407,6 +440,88 @@ fn wide_models_keep_their_wings_across_the_mirror_plane() {
 }
 
 #[test]
+fn floor_exclusion_only_applies_to_an_oversized_named_ground_quad() {
+    let quad = |name: &str, r: f32, y: f32| -> Object {
+        (
+            name.into(),
+            SourceMesh {
+                vertices: vec![[-r, y, -r], [r, y, -r], [r, y, r], [-r, y, r]],
+                triangles: vec![[0, 1, 2], [0, 2, 3]],
+                colors: vec![[255; 3]; 4],
+                rest: vec![],
+                contacts: vec![],
+            },
+            default(),
+        )
+    };
+    let mut body = quad("Creature | Body", 1., 0.);
+    body.1.vertices[0][1] = 2.;
+    for (name, size, height, keep) in [
+        ("Studio_floor", 800., 0., false),
+        ("Plane", 30., -0.01, false),
+        ("Cape", 800., 0., true),
+        ("Floor", 3., 0., true),
+        ("Ground", 200., 1., true),
+    ] {
+        let mut source = vec![quad(name, size, height), body.clone()];
+        exclude_studio_floor(&mut source);
+        assert_eq!(source.len(), if keep { 2 } else { 1 }, "{name}");
+    }
+    let mut single = vec![quad("Plane", 400., 0.)];
+    exclude_studio_floor(&mut single);
+    assert_eq!(single.len(), 1);
+}
+
+#[test]
+#[ignore = "requires an installed Blender"]
+fn masked_hair_tapers_without_shrinking_an_opaque_mesh() {
+    let dir = Temp::new().unwrap();
+    let path = dir.0.join("ribbon.blend");
+    run(
+        &executable().unwrap(),
+        &dir.0,
+        r#"
+import bpy,sys
+bpy.ops.wm.read_factory_settings(use_empty=True)
+im=bpy.data.images.new("Cutout",width=16,height=16,alpha=True)
+im.pixels=[c for y in range(16) for x in range(16)
+           for c in (1.,0.35,0.1,float(6<=x<=9))]
+im.pack()
+for i in range(2):
+    bpy.ops.mesh.primitive_plane_add(size=2.,location=(4*i,0.,0.))
+    plane=bpy.context.active_object
+    plane.name=("Tuft","Plain")[i]
+    material=bpy.data.materials.new("Hair cards")
+    if not material.node_tree:
+        material.use_nodes=True
+    nodes=material.node_tree.nodes
+    shader=next(n for n in nodes if n.type=="BSDF_PRINCIPLED")
+    image=nodes.new("ShaderNodeTexImage")
+    image.image=im
+    material.node_tree.links.new(image.outputs["Color"],shader.inputs["Base Color"])
+    if i==0:
+        material.node_tree.links.new(image.outputs["Alpha"],shader.inputs["Alpha"])
+    plane.data.materials.append(material)
+bpy.ops.wm.save_as_mainfile(filepath=sys.argv[-1])
+"#,
+        &[&path],
+    )
+    .unwrap();
+    let (_, objects) = extract(&path).unwrap();
+    assert_eq!(objects.len(), 2);
+    for (name, mesh, _) in objects {
+        let (lo, hi) = bounds(mesh.vertices.iter().copied());
+        assert_eq!(mesh.triangles.len(), 2);
+        assert!((hi.z - lo.z - 2.).abs() < 0.001);
+        if name == "Tuft" {
+            assert!((0.37..0.65).contains(&(hi.x - lo.x)));
+        } else {
+            assert!((hi.x - lo.x - 2.).abs() < 0.001);
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires an installed Blender"]
 fn real_blend_uses_evaluated_mesh_preserves_source_and_round_trips() {
     let dir = Temp::new().unwrap();
@@ -432,6 +547,8 @@ if not mat.node_tree:
     mat.use_nodes=True
 next(n for n in mat.node_tree.nodes if n.type=="BSDF_PRINCIPLED").inputs["Base Color"].default_value=(0.9,0.12,0.04,1.)
 part.data.materials.append(mat)
+bpy.ops.mesh.primitive_plane_add(size=200)
+bpy.context.active_object.name="Studio_Ground"
 bpy.ops.mesh.primitive_cube_add(location=(20,0,15))
 bpy.context.active_object.hide_render=True
 bpy.ops.wm.save_as_mainfile(filepath=sys.argv[-1])

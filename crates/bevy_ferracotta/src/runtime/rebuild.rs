@@ -80,6 +80,10 @@ impl Baker<'_, '_> {
             || matches!(
                 id,
                 "mouth-snout"
+                    | "mouth-kit"
+                    | "tuft-forelock"
+                    | "tuft-bib"
+                    | "ear-brush"
                     | "ear-pointed"
                     | "ear-floppy"
                     | "ear-round"
@@ -240,6 +244,8 @@ fn clearance(bp: &CreatureBlueprint, sdf: &SpineSdf) -> [Vec4; 8] {
     for role in [PartRole::Mouth, PartRole::ChemicalSensor, PartRole::VisionOrgan] {
         for att in bp.attachments.iter().filter(|a| a.role == role) {
             let (r, lo, hi) = match role {
+                PartRole::VisionOrgan if att.part_id == "eye-dewdrop" => (0.102, 0.035, 0.198),
+                PartRole::Mouth if att.part_id == "mouth-kit" => (0.114, 0.044, 0.212),
                 PartRole::Mouth => (0.075, 0.044, 0.15),
                 PartRole::ChemicalSensor => (0.044, 0.026, 0.085),
                 _ => (0.052, 0.028, 0.105),
@@ -439,7 +445,10 @@ pub(super) fn sync_creature_blueprints(
                     }
                     if changed {
                         let mut entity = bake.commands.entity(piece.entity);
-                        if matches!(id.as_str(), "eye-round" | "eye-slit" | "eye-wide" | "eye-cyclops" | "eye-ember") {
+                        if matches!(
+                            id.as_str(),
+                            "eye-round" | "eye-slit" | "eye-wide" | "eye-cyclops" | "eye-ember" | "eye-dewdrop"
+                        ) {
                             entity.insert(Eyelids { owner, open: mesh, step: 0 });
                         } else {
                             entity.remove::<Eyelids>();

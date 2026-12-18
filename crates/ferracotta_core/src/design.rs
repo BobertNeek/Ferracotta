@@ -113,6 +113,22 @@ impl BodyDesign {
         }
         self.source.as_ref().map_or(Ok(0), |s| s.validate(true))
     }
+    // Strokes are stored in model space. Use the same cage as the imported
+    // vertices when growing a new form so markings stay on the right limb
+    // or cheek. Edited forms keep their own independent strokes afterwards.
+    pub(crate) fn refit_paint(&mut self, rest: &[SpineNode], nodes: &[SpineNode]) {
+        if rest.len() < 2 || rest.len() != nodes.len() {
+            return;
+        }
+        for stamp in &mut self.paint {
+            let (p, _, j, t) = SourceMesh::map_point(stamp.center, rest, nodes);
+            let from = lerp(rest[j].radius, rest[j + 1].radius, t);
+            let to = lerp(nodes[j].radius, nodes[j + 1].radius, t);
+            stamp.center = p.map(|v| v.clamp(-16., 16.));
+            stamp.radius = (stamp.radius * to / from.max(0.001)).clamp(0.001, 4.);
+        }
+    }
+
     pub fn apply_paint(&self, mesh: &mut BakedMesh) -> Vec<FinishMask> {
         let mut masks = vec![FinishMask::default(); mesh.positions.len()];
         for brush in &self.paint {
@@ -251,11 +267,15 @@ impl SourceMesh {
     }
 
     pub(crate) fn bind_point(&self, p: [f32; 3], nodes: &[SpineNode]) -> ([f32; 3], f32, usize, f32) {
+        Self::map_point(p, &self.rest, nodes)
+    }
+
+    fn map_point(p: [f32; 3], rest: &[SpineNode], nodes: &[SpineNode]) -> ([f32; 3], f32, usize, f32) {
         let (mut q, mut u, mut joint, mut blend) = (p, 0.5, 0, 0.);
-        if nodes.len() >= 2 && self.rest.len() >= 2 {
+        if nodes.len() >= 2 && rest.len() >= 2 {
             let mut best = f32::INFINITY;
-            let mut bind = self.rest[0];
-            for (i, pair) in self.rest.windows(2).enumerate() {
+            let mut bind = rest[0];
+            for (i, pair) in rest.windows(2).enumerate() {
                 let axis = sub(pair[1].position, pair[0].position);
                 let t = (dot(sub(p, pair[0].position), axis) / dot(axis, axis).max(1e-9)).clamp(0., 1.);
                 let r = interpolate(pair[0], pair[1], t);
@@ -263,7 +283,7 @@ impl SourceMesh {
                 if d < best {
                     best = d;
                     bind = r;
-                    u = (i as f32 + t) / (self.rest.len() - 1) as f32;
+                    u = (i as f32 + t) / (rest.len() - 1) as f32;
                 }
             }
             let floated = u * (nodes.len() - 1) as f32;

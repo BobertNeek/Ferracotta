@@ -196,7 +196,8 @@ fn drag_one_side_preserves_the_other_arm_and_follows_its_ornaments() {
     w.run_system(sys).unwrap();
     let bp = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
     bp.validate().unwrap();
-    let arms: Vec<_> = bp.attachments.iter().filter(|a| a.part_id == "arm-grabber").collect();
+    let arm = original.attachments.iter().find(|a| a.id == 4).unwrap();
+    let arms: Vec<_> = bp.attachments.iter().filter(|a| a.part_id == arm.part_id).collect();
     assert_eq!(arms.len(), 2);
     assert!(arms.iter().all(|a| a.symmetry == SymmetryMode::Single));
     let other = arms.iter().find(|a| a.id != 4).unwrap().id;

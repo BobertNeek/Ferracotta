@@ -27,6 +27,8 @@ pub struct StudioRules {
     /// Reserve a nonzero Bevy layer for the temporary studio scene.
     pub layer: usize,
     pub camera_order: isize,
+    /// Initial yaw in degrees from the front. Players can still orbit freely.
+    pub initial_view_degrees: Option<f32>,
 }
 
 impl Default for StudioRules {
@@ -43,6 +45,7 @@ impl Default for StudioRules {
             lighting: true,
             layer: 31,
             camera_order: 100,
+            initial_view_degrees: None,
         }
     }
 }
@@ -65,6 +68,9 @@ impl StudioRules {
         }
         if !self.builtin_parts && self.part_ids.is_some() {
             return Err("Choose part_ids or disable builtin_parts, not both".into());
+        }
+        if self.initial_view_degrees.is_some_and(|angle| !angle.is_finite()) {
+            return Err("Choose a finite starting angle in degrees".into());
         }
         if !(1..=31).contains(&self.layer) {
             return Err("Reserve a studio render layer between 1 and 31".into());
@@ -456,6 +462,10 @@ fn begin(
     state.tools.shelf.game = Some(menu.clone());
     *history = default();
     *orbit = default();
+    if let Some(angle) = menu.rules.initial_view_degrees {
+        orbit.yaw = std::f32::consts::PI - angle.rem_euclid(360.).to_radians();
+        state.frame_subject();
+    }
     *driver = default();
     *hud = default();
     theme.set_changed();

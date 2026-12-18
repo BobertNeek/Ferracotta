@@ -214,7 +214,10 @@ fn fragment(in: FurVertexOutput) -> FragmentOutput {
     let halo_tint = mix(base_rgb, vec3<f32>(0.65, 0.89, 1.0), 0.42);
     lit_rgb += halo_tint * rim * fur_style.z * (0.09 + 0.27 * layer);
 
-    let alpha = clamp(coverage * mix(0.98, 0.72, layer * layer), 0.0, 1.0);
+    // Fade the roots near trimmed edges as well as shortening the tips.
+    // Otherwise the first visible layer leaves a line across a cheek.
+    let opacity = smoothstep(0.12, 0.48, clear);
+    let alpha = clamp(opacity * coverage * mix(0.98, 0.72, layer * layer), 0.0, 1.0);
     var pbr = pbr_input_new();
     pbr.world_position = in.world_position;
     pbr.world_normal = tuft_n;

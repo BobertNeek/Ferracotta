@@ -418,6 +418,14 @@ pub fn solve_creature_pose(
                         AnimationActivity::Afraid => {
                             add(root, [side_sign * total_len * 0.16, total_len * 0.12, -total_len * 0.55])
                         }
+                        _ if att.part_id == "arm-mitten" => add(
+                            root,
+                            [
+                                side_sign * total_len * (-0.016 + 0.049 * (2. * t).sin()),
+                                -total_len * 0.507,
+                                -total_len * 0.534,
+                            ],
+                        ),
                         _ => add(
                             root,
                             [
@@ -494,6 +502,18 @@ fn solve_tail_chain(
             let yaw = chain.pole_dir[0].atan2(chain.pole_dir[2]) + wag;
             let curl = if activity == AnimationActivity::Sleeping { 0.59 } else { 1. };
             let pitch = -0.216 + (frac - 0.25) * 5.54 * curl + (time_sec * 2.2 - frac * 2.).sin() * 0.055;
+            dir = [yaw.sin() * pitch.cos(), pitch.sin(), yaw.cos() * pitch.cos()];
+        } else if matches!(style, "tail-tide" | "tail-brush") {
+            // Sample the same arc after the player inserts or removes a joint.
+            let turns =
+                if style == "tail-tide" { [-0.13, 0.17, 0.66, 1.28, 1.77] } else { [-0.31, 0.41, 1.43, 1.86, 0.47] };
+            let step = i as f32 * 4. / (chain.segments.len() - 1).max(1) as f32;
+            let j = (step as usize).min(3);
+            let lift =
+                if matches!(activity, AnimationActivity::Resting | AnimationActivity::Sleeping) { 0.61 } else { 1. };
+            let pitch =
+                lerp(turns[j], turns[j + 1], step - j as f32) * lift + 0.068 * (time_sec * 2.63 - frac * 2.7).sin();
+            let yaw = chain.pole_dir[0].atan2(chain.pole_dir[2]) + wag;
             dir = [yaw.sin() * pitch.cos(), pitch.sin(), yaw.cos() * pitch.cos()];
         } else if style == "tail-plume" {
             let pitch = match activity {

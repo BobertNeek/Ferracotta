@@ -1,4 +1,6 @@
 """Read a trusted model in a disposable background process. No scene is saved."""
+from array import array
+from functools import lru_cache
 import json
 import math
 import os
@@ -42,6 +44,36 @@ def srgb(rgb):
     return tuple(channel(c) for c in rgb[:3])
 
 
+def valid_image(image):
+    return image and image.size[0] and image.size[1] and image.size[0] * image.size[1] <= 4096**2
+
+
+def cutout_image(mat):
+    # Some grooms use ribbons carrying a hair mask. Only follow the
+    # Principled alpha input on explicitly named hair materials. A texture on
+    # an opaque coat or an unrelated transparency node must not move a mesh.
+    if not mat or not mat.node_tree or not any(
+        word in mat.name.casefold() for word in ("hair", "fur", "groom", "lashes")
+    ):
+        return None
+    pending = [n.inputs.get("Alpha") for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"]
+    visited = set()
+    while pending:
+        socket = pending.pop()
+        if not socket or not socket.is_linked:
+            continue
+        link = socket.links[0]
+        node = link.from_node
+        if node.type == 'TEX_IMAGE' and link.from_socket.name == 'Alpha':
+            image = node.image
+            if valid_image(image) and image.channels == 4:
+                return image
+        if node.type in {'MATH', 'REROUTE'} and node not in visited:
+            visited.add(node)
+            pending.extend(node.inputs)
+    return None
+
+
 def pigment(mat):
     # Unsupported node networks fall back to the material's viewport color.
     if not mat:
@@ -57,15 +89,84 @@ def pigment(mat):
                     if base.links and base.links[0].from_node.type == "TEX_IMAGE":
                         image = base.links[0].from_node.image
                 break
-    if image and image.size[0] and image.size[1] and image.size[0]*image.size[1] <= 4096**2:
+    if valid_image(image):
         return srgb(color), image
     return srgb(color), None
+
+
+@lru_cache(maxsize=1)
+def pixels(image):
+    # Reading even a slice of Image.pixels can copy the entire buffer
+    # through RNA. Bulk-transfer one texture at a time.
+    values = array("f", [0.0]) * len(image.pixels)
+    image.pixels.foreach_get(values)
+    return values
 
 
 def sample(image, uv):
     w, h = image.size
     start = ((int(uv.y % 1 * h) % h) * w + (int(uv.x % 1 * w) % w)) * image.channels
-    return srgb(image.pixels[start:start + 3])
+    return srgb(pixels(image)[start:start + 3])
+
+
+@lru_cache(maxsize=4096)
+def coverage_span(image, u0, u1, v):
+    # Convert the covered area of each row to a tapered, solid wisp. A
+    # center of mass retains the curve of an off-center tuft. Avoid collapsing
+    # clear tips into zero-area triangles.
+    w, h = image.size
+    data = pixels(image)
+    weight, moment = 0.0, 0.0
+    row = int(min(1., max(0., v)) * (h - 1)) * w
+    for i in range(64):
+        t = (i + 0.5) / 64
+        column = int((u0 + t * (u1 - u0)) * (w - 1))
+        alpha = data[4 * (row + column) + 3]
+        weight += alpha
+        moment += alpha * t
+    radius = min(0.5, max(0.018, weight / 128))
+    center = moment / weight if weight > 0.01 else 0.5
+    center = min(1. - radius, max(radius, center))
+    return center - radius, center + radius
+
+
+def groom_positions(mesh, uv):
+    if not uv:
+        return {}
+    masks = {i: mask for i, m in enumerate(mesh.materials) if (mask := cutout_image(m))}
+    if not masks:
+        return {}
+    # An edge must span the entire U width of a strip. Leave UV islands
+    # with interior columns, sheared quads and other topology untouched.
+    rows = {}
+    for p in mesh.polygons:
+        slot = p.material_index
+        if slot not in masks or p.loop_total != 4:
+            continue
+        corners = [(mesh.loops[i].vertex_index, uv.data[i].uv) for i in p.loop_indices]
+        for (a, start), (b, end) in zip(corners, corners[1:] + corners[:1]):
+            if abs(start.y - end.y) > 1.e-5 or abs(start.x - end.x) < 1.e-5:
+                continue
+            if start.x > end.x:
+                a, b, start, end = b, a, end, start
+            if not (0. <= start.x < end.x <= 1. and 0. <= start.y <= 1.):
+                continue
+            row = (a, b, start.x, end.x, start.y)
+            for k in [(a, slot), (b, slot)]:
+                if rows.setdefault(k, row) != row:
+                    rows[k] = None
+    positions = {}
+    for (vertex, slot), row in rows.items():
+        if row is None:
+            continue
+        a, b, u0, u1, v = row
+        if vertex != a or rows.get((b, slot)) != row:
+            continue
+        lo, hi = coverage_span(masks[slot], u0, u1, v)
+        left, right = mesh.vertices[a].co, mesh.vertices[b].co
+        positions[(a, slot)] = left.lerp(right, lo)
+        positions[(b, slot)] = left.lerp(right, hi)
+    return positions
 
 
 def extract(name, mesh, transform, group_names):
@@ -73,7 +174,11 @@ def extract(name, mesh, transform, group_names):
     mirrored = transform.to_3x3().determinant() < 0
     materials = [pigment(m) for m in mesh.materials]
     uv = mesh.uv_layers.active
+    groom = groom_positions(mesh, uv)
     paint = mesh.color_attributes.active_color
+    if paint and paint.domain in {'POINT', 'CORNER'}:
+        rgba = array("f", [0.0]) * (4 * len(paint.data))
+        paint.data.foreach_get("color", rgba)
     indices, positions, colors, triangles = {}, [], [], []
     # Compact per-triangle labels keep a one-piece sculpt welded in Rust.
     # A named group wins over a material. A partial group leaves the rest
@@ -104,16 +209,26 @@ def extract(name, mesh, transform, group_names):
         shade, image = materials[tri.material_index] if tri.material_index < len(materials) else ((235, 229, 216), None)
         polygon = []
         for vertex, loop in zip(tri.vertices, tri.loops):
-            rgb = shade
-            if paint and paint.domain in {'POINT', 'CORNER'}:
-                rgb = srgb(paint.data[loop if paint.domain == 'CORNER' else vertex].color)
-            elif image and uv and image.channels >= 3:
-                rgb = sample(image, uv.data[loop].uv)
-            # Split real material boundaries while keeping smooth normals.
-            key = (vertex, tri.material_index)
+            # Split material boundaries. Evaluate the pigment once for
+            # each exported vertex instead of once per incident face.
+            corner = (vertex, tri.material_index)
+            if image and uv:
+                key = (*corner, *uv.data[loop].uv)
+            elif paint and paint.domain == 'CORNER':
+                key = (*corner, *rgba[4 * loop:4 * loop + 3])
+            else:
+                key = corner
             if key not in indices:
+                rgb = shade
+                if image and uv and image.channels >= 3:
+                    # An explicitly connected base-color texture takes
+                    # precedence over unrelated vertex masks on the mesh.
+                    rgb = sample(image, uv.data[loop].uv)
+                elif paint and paint.domain in {'POINT', 'CORNER'}:
+                    start = 4 * (loop if paint.domain == 'CORNER' else vertex)
+                    rgb = srgb(rgba[start:start + 3])
                 indices[key] = len(positions)
-                x, y, z = transform @ mesh.vertices[vertex].co
+                x, y, z = transform @ groom.get(corner, mesh.vertices[vertex].co)
                 if not all(map(math.isfinite, (x, y, z))):
                     raise ValueError("The model has non-finite coordinates")
                 # A character looking toward Blender -Y faces Ferracotta -Z.

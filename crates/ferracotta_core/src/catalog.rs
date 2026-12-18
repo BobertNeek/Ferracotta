@@ -1,6 +1,6 @@
 //! Extensible modular part catalog (pure data, engine-agnostic).
 //!
-//! Ships with a 74-part procedural library organized into 11 categories
+//! Ships with a procedural library organized into 11 categories
 //! (at least six per category) including Mouths, Noses, Eyes, Ears, Hands, Legs, Feet, Horns, Shells,
 //! Tails/Wings, and Slime/Organic. Games can register additional `.glb` or custom parts.
 
@@ -71,7 +71,7 @@ impl PartCatalog {
         self.parts.is_empty()
     }
 
-    /// Built-in 74-part starter library.
+    /// Built-in starter library.
     pub fn starter_library() -> Self {
         let mut catalog = Self::empty();
         let mut add = |id: &str,
@@ -1167,7 +1167,7 @@ impl PartCatalog {
             0.0,
         );
 
-        for part in crate::starters::kiln_parts() {
+        for part in crate::starters::kiln_parts().into_iter().chain(crate::starters::companion_parts()) {
             catalog.register(part);
         }
         catalog

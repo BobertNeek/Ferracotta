@@ -113,6 +113,9 @@ fn feet_hit_a_ramp_independently_and_a_miss_is_safe() {
         assert!((rot * Vec3::Y).x < -0.1);
         let p =
             pose.limbs.iter().find(|l| l.attachment_id == id && l.mirrored == mirrored).unwrap().joints.last().unwrap();
-        assert!((p[1] + pose.root_y_offset - p[0] * 0.2 - 0.048).abs() < 0.005);
+        let leg = bp.attachments.iter().find(|a| a.id == id).unwrap();
+        let paw = leg.limb_chain.as_ref().unwrap().segments.last().unwrap();
+        let bottom = p[1] + pose.root_y_offset - paw.end_radius;
+        assert!((bottom - p[0] * 0.2).abs() < 0.005, "foot at {p:?}, bottom {bottom}");
     }
 }

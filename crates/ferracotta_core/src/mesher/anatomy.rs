@@ -66,6 +66,7 @@ const LID_ROWS: usize = 9;
 /// moves the upper margin farther than the lower one and never squashes the iris.
 pub fn bake_lidded_eye(id: &str, coat: &CoatAppearance, closure: f32) -> Option<BakedMesh> {
     let (w, h, upper, lower) = match id {
+        "eye-dewdrop" => (0.085, 0.078, 0.802, 0.394),
         "eye-ember" => (0.097, 0.079, 0.65, 0.55),
         "eye-round" => (0.051, 0.046, 0.56, 0.49),
         "eye-wide" => (0.057, 0.050, 0.65, 0.60),
@@ -77,19 +78,23 @@ pub fn bake_lidded_eye(id: &str, coat: &CoatAppearance, closure: f32) -> Option<
     let secondary = rgb_u8_to_srgb_f32(coat.secondary_rgb);
     let iris = rgb_u8_to_srgb_f32(coat.iris_rgb);
     let dark = lerp3(secondary, [0.065, 0.036, 0.04], 0.87);
-    let primary = lerp3(primary, secondary, if id == "eye-ember" { 0.04 } else { 0.18 });
+    let soft = id == "eye-dewdrop";
+    let primary = lerp3(primary, secondary, if soft || id == "eye-ember" { 0.04 } else { 0.18 });
     let crease = lerp3(primary, dark, 0.56);
     let closed = closure.clamp(0.0, 1.0);
     let slope = match id {
+        "eye-dewdrop" => -0.078,
         "eye-ember" => -0.196,
         "eye-slit" => -0.19,
         "eye-cyclops" => 0.0,
         _ => -0.055,
     };
-    let dome = |x: f32, y: f32| 0.049 - 0.015 * (x * x + y * y);
+    let dome = |x: f32, y: f32| if soft { 0.04 - 0.015 * (x * x + y * y) } else { 0.049 - 0.015 * (x * x + y * y) };
     let edge = |x: f32, top: bool| {
-        let arc = (1.0 - x * x).max(0.0).powf(0.67);
-        slope * x + arc * lerp(if top { upper } else { -lower }, -0.135, closed.min(0.91))
+        let curve = if soft && !top { 0.5 } else { 0.67 };
+        let arc = (1.0 - x * x).max(0.0).powf(curve);
+        let seam = if soft { 1. - x * x } else { arc };
+        slope * x + lerp(arc * if top { upper } else { -lower }, -0.135 * seam, closed.min(0.91))
     };
     // The last few millimeters form a rolled, dark waterline. Both folds
     // extend below the face at the outside, even with a shallow socket.
@@ -112,10 +117,20 @@ pub fn bake_lidded_eye(id: &str, coat: &CoatAppearance, closure: f32) -> Option<
         ][row];
         let x = lerp(c, c * 1.50, t);
         let y = lerp(edge(c, top), s * lerp(1.12, 1.53, roll) + slope * c, t);
-        let seat = if id == "eye-ember" { 0.046 * t * t } else { 0. };
+        let seat = if soft {
+            0.032 * t * t
+        } else if id == "eye-ember" {
+            0.046 * t * t
+        } else {
+            0.
+        };
+        let tint = if soft && !top { lerp3(tint, primary, smooth(-0.15, 0.18, t) * 0.87) } else { tint };
         ([x * w, y * h, dome(x, y) + rise - seat], tint)
     });
     let brow = || {
+        if id == "eye-dewdrop" {
+            return super::companions::brow(primary, secondary, rgb_u8_to_srgb_f32(coat.accent_rgb));
+        }
         if id == "eye-ember" {
             return imp::brow(primary, secondary);
         }
@@ -150,6 +165,52 @@ pub fn bake_lidded_eye(id: &str, coat: &CoatAppearance, closure: f32) -> Option<
         return Some(mesh);
     }
     mesh.append(&brow());
+    if soft {
+        // Start each spoke exactly on the waterline. Put rings at the
+        // pupil and iris boundaries so a coarse grid can't saw through the
+        // outline. As the lid drops the hub follows it, but the gaze stays put.
+        let height = lerp(0.72, 0.22, smooth(0.36, 0.89, closed));
+        let hub = 0.242_f32.min(lerp(edge(0.205, false), edge(0.205, true), height));
+        let radii =
+            [1.3, 1.05, 0.87, 0.738, 0.684, 0.664, 0.632, 0.604, 0.554, 0.501, 0.452, 0.41, 0.30, 0.19, 0.09, 0.002];
+        let mut lens = rings(LID_SECTIONS, radii.len(), |a, i| {
+            let (s, c) = a.sin_cos();
+            let y_edge = edge(c, s >= 0.);
+            let span = (c - 0.205).hypot(0.935 * (y_edge - hub));
+            // Keep clipped rings distinct even in the last frame of a blink.
+            let r = lerp((radii[i] / span.max(1e-5)).min(1.), 1. - i as f32 / (radii.len() - 1) as f32, 0.027);
+            let x = lerp(0.205, c, r);
+            let y = lerp(hub, y_edge, r);
+            let dx = x - 0.205;
+            let dy = 0.935 * (y - 0.242);
+            let rad = (dx * dx + dy * dy).sqrt();
+            let shadow = smooth(0., 0.38, edge(x, true) - y);
+            let white = scale([1., 0.955, 0.877], 0.69 + 0.31 * shadow);
+            let pupil = [0.061, 0.033, 0.041];
+            let amber = scale(iris, (0.716 - dy * 1.17).clamp(0.18, 1.));
+            let band = lerp3(pupil, amber, smooth(0.405, 0.453, rad) * (1. - smooth(0.547, 0.613, rad)));
+            let color = lerp3(band, white, smooth(0.631, 0.674, rad));
+            ([x * w, y * h, dome(x, y) + 0.001 * r], color)
+        });
+        for (p, normal) in lens.positions.iter().zip(&mut lens.normals) {
+            *normal = normalize_or([0.03 * p[0] / (w * w), 0.03 * p[1] / (h * h), 1.], [0., 0., 1.]);
+        }
+        close_tip(&mut lens, LID_SECTIONS);
+        mesh.append(&lens);
+        for (x, y, size) in [(0.003, 0.443, 0.126), (0.412, 0.123, 0.043)] {
+            let r = size * smooth(0., 0.157, edge(x, true) - y);
+            if r > 0.004 {
+                mesh.append(&bake_ellipsoid(
+                    [w * x, h * y, dome(x, y) + 0.0008],
+                    [w * r, w * r, w * r * 0.37],
+                    [1., 0.99, 0.95],
+                    14,
+                    8,
+                ));
+            }
+        }
+        return Some(mesh);
+    }
     // Concentric colour rings keep the pupil round at all viewing distances.
     let gaze = match id {
         "eye-cyclops" => 0.0,
@@ -368,6 +429,9 @@ pub(super) fn muzzle(primary: V3, accent: V3) -> BakedMesh {
 pub fn bake_jaw(id: &str, coat: &CoatAppearance) -> Option<BakedMesh> {
     let accent = rgb_u8_to_srgb_f32(coat.accent_rgb);
     let shade = rgb_u8_to_srgb_f32(coat.secondary_rgb);
+    if matches!(id, "mouth-kit" | "mouth-skipper") {
+        return Some(super::companions::jaw(id, accent, shade));
+    }
     if id == "mouth-underbite" {
         return Some(imp::jaw(rgb_u8_to_srgb_f32(coat.primary_rgb), shade, accent));
     }
@@ -453,10 +517,10 @@ mod tests {
 
     #[test]
     fn lids_travel_over_the_pupil_without_foldovers() {
-        for id in ["eye-round", "eye-wide", "eye-slit", "eye-cyclops", "eye-ember"] {
+        for id in ["eye-round", "eye-wide", "eye-slit", "eye-cyclops", "eye-ember", "eye-dewdrop"] {
             let mut exposed = f32::INFINITY;
-            for step in 0..=10 {
-                let m = bake_lidded_eye(id, &CoatAppearance::default(), step as f32 / 10.).unwrap();
+            for step in 0..=100 {
+                let m = bake_lidded_eye(id, &CoatAppearance::default(), step as f32 / 100.).unwrap();
                 for tri in m.indices.as_chunks::<3>().0 {
                     let [a, b, c] = [tri[0], tri[1], tri[2]].map(|i| i as usize);
                     let p = &m.positions;
@@ -470,11 +534,15 @@ mod tests {
                 let bottom = top + (LID_SECTIONS / 2) as u32;
                 let sealed = m.indices.as_chunks::<3>().0.iter().any(|t| t.contains(&top) && t.contains(&bottom));
                 let gap = if sealed { 0.0 } else { m.positions[top as usize][1] - m.positions[bottom as usize][1] };
-                assert!(gap < exposed && gap >= -1.0e-6);
+                // The last tenth holds a small gap until the sealing strip appears.
+                assert!(gap >= -1.0e-6 && gap <= exposed);
+                if step <= 91 || step == 100 {
+                    assert!(gap < exposed);
+                }
                 if step == 0 {
                     assert!(gap > 0.035);
                 }
-                if step == 10 {
+                if step == 100 {
                     assert!(gap.abs() < 1.0e-6);
                 }
                 exposed = gap;
