@@ -160,21 +160,39 @@ pub fn transplant(bp: &mut CreatureBlueprint, id: u32, index: usize, drop: Attac
         if id == other {
             return Err("Drop onto another limb or the body");
         }
-        let target = bp.attachments.iter_mut().find(|a| a.id == other).ok_or("Choose a limb")?;
-        let dest = target.limb_chain.as_mut().ok_or("Choose a limb")?;
-        let offset = dest.segments.len();
+        let slot = bp.attachments.iter().position(|a| a.id == other).ok_or("Choose a limb")?;
+        let target = &bp.attachments[slot];
+        let offset = target.limb_chain.as_ref().ok_or("Choose a limb")?.segments.len();
         if offset + chain.segments.len() > MAX_LIMB_SEGMENTS {
             return Err("A limb can have up to four segments");
         }
-        if !chain.segments.is_empty() {
-            let dirs = &mut target.design.joint_directions;
-            if !dirs.is_empty() && !part.design.joint_directions.is_empty() {
-                dirs.append(&mut part.design.joint_directions);
-            } else {
-                // A partial pose cannot describe the joined chain.
-                dirs.clear();
+        // A posed elbow must stay put when a procedural forearm is attached
+        // (and vice versa). Convert both spans to the receiving socket's axes.
+        // Two untouched limbs keep their usual procedural animation.
+        if !chain.segments.is_empty()
+            && (!target.design.joint_directions.is_empty() || !part.design.joint_directions.is_empty())
+        {
+            let pose = crate::solve_creature_pose(bp, crate::AnimationActivity::Idle, 0., 0., 0.);
+            let joints = |key| {
+                pose.limbs
+                    .iter()
+                    .find(|l| l.attachment_id == key && !l.mirrored)
+                    .map(|l| l.joints.as_slice())
+                    .ok_or("Cannot pose this joint")
+            };
+            let [x, y, z, w] = math::quat_from_euler_xyz(target.rotation_xyz);
+            let dirs: Vec<_> = joints(other)?
+                .windows(2)
+                .chain(joints(id)?.windows(2).skip(index))
+                .map(|p| math::normalize_or(math::quat_rotate([-x, -y, -z, w], math::sub(p[1], p[0])), [0., -1., 0.]))
+                .collect();
+            if dirs.len() != offset + chain.segments.len() {
+                return Err("This limb changed during the drag");
             }
+            bp.attachments[slot].design.joint_directions = dirs;
         }
+        let target = &mut bp.attachments[slot];
+        let dest = target.limb_chain.as_mut().ok_or("Choose a limb")?;
         dest.segments.append(&mut chain.segments);
         let tip_id = part.design.tip_profile.as_ref().unwrap_or(&part.part_id);
         target.design.tip_profile = (target.part_id != *tip_id).then(|| tip_id.clone());
@@ -402,6 +420,33 @@ mod tests {
         assert_eq!(bp.attachments.len(), original);
         assert!(bp.attachments.iter().any(|a| a.anchor == mount(copy, 1)));
     }
+    #[test]
+    fn rechain_a_posed_limb_and_an_automatic_limb_without_losing_the_bend() {
+        for posed in [4, 5] {
+            let mut bp = CreatureBlueprint::preset_biped();
+            let solve = |bp: &CreatureBlueprint, id| {
+                crate::solve_creature_pose(bp, crate::AnimationActivity::Idle, 0., 0., 0.)
+                    .limbs
+                    .into_iter()
+                    .find(|l| l.attachment_id == id && !l.mirrored)
+                    .unwrap()
+            };
+            let pose = solve(&bp, posed);
+            let part = bp.attachments.iter_mut().find(|p| p.id == posed).unwrap();
+            *part = part.with_joint_offset(&pose, 1, [0.052, -0.03, 0.04]).unwrap();
+            let arm = solve(&bp, 4);
+            let leg = solve(&bp, 5);
+            transplant(&mut bp, 5, 1, mount(4, 1)).unwrap();
+            bp.validate().unwrap();
+            let after = solve(&bp, 4);
+            for (&a, &b) in arm.joints.iter().zip(&after.joints) {
+                assert!(math::distance(a, b) < 0.00001);
+            }
+            let dir = |a, b| math::normalize_or(math::sub(b, a), [0.; 3]);
+            assert!(math::distance(dir(leg.joints[1], leg.joints[2]), dir(after.joints[2], after.joints[3])) < 0.00001);
+        }
+    }
+
     #[test]
     fn inserting_and_removing_an_interior_joint_preserves_sockets() {
         let mut bp = CreatureBlueprint::preset_biped();

@@ -149,7 +149,11 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
         }
         let view = match desc.default_role {
             PartRole::Tail => Quat::from_rotation_z(2.38),
-            PartRole::ManipulatorLimb => Quat::from_euler(EulerRot::XYZ, -0.44, 2.33, 0.04),
+            // A flipper is almost edge-on at the angle that separates the fingers.
+            PartRole::ManipulatorLimb if chain.end_effector == EndEffectorKind::Flipper => {
+                Quat::from_euler(EulerRot::XYZ, 0.65, 2.7, 0.12)
+            }
+            PartRole::ManipulatorLimb => Quat::from_euler(EulerRot::XYZ, -0.18, 3.58, -0.04),
             _ => Quat::from_euler(EulerRot::XYZ, -0.18, 2.5, 0.24),
         };
         let profile = custom.and_then(|a| a.design.tip_profile.as_deref()).unwrap_or(&desc.id);
