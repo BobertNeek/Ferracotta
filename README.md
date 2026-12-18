@@ -6,32 +6,64 @@
 [![Bevy 0.18](https://img.shields.io/badge/Bevy-0.18-232326?logo=rust)](crates/bevy_ferracotta/README.md)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-c85a32)](LICENSE-MIT)
 
-**An open-source Spore-style 3D creature creator and Bevy 0.18 plugin written in Rust.**
+**A free, open-source Spore-style 3D creature creator and Bevy plugin written in Rust.**
 
-Drop `bevy_ferracotta` into a Bevy game as a runtime creature renderer or a white-label in-game character creator — with your own menus, icons, palette, and custom 3D parts (`.blend`, `.glb`, `.obj`, `.fbx`). The pure-Rust core (`ferracotta_core`) handles smooth-min SDF spine meshing, volumetric fur shells, procedural IK over uneven terrain, and rigged glTF/GLB export.
+Pull out a spine, snap on built-in parts or import your own 3D models (`.blend`, `.glb`, `.obj`, `.fbx`), brush on volumetric fur shells, and hit Test Drive. The IK solver figures out how to walk on whatever anatomy you just built.
 
-A standalone desktop build (**Ferracotta Studio**) is included if you want to test the editor or author starter assets before wiring it into your game.
+Run **Ferracotta Studio** as a standalone desktop app, export rigged glTF/GLB and Blender files, or drop **`bevy_ferracotta`** into a **Bevy 0.18** game as a runtime renderer or a completely reskinned, white-label character creator.
 
-[Website](https://bobertneek.github.io/Ferracotta/) · [Embed in a Bevy game](docs/embedding.md) · [Controls & Blender](docs/studio.md) · [CLI & Scripting](CLI.md) · [Test build (Studio)](https://github.com/BobertNeek/Ferracotta/releases/latest) · [Discussions](https://github.com/BobertNeek/Ferracotta/discussions)
+[Website](https://bobertneek.github.io/Ferracotta/) · [Download Studio](https://github.com/BobertNeek/Ferracotta/releases/latest) · [Embed in a Bevy game](docs/embedding.md) · [Controls & Blender](docs/studio.md) · [CLI & Scripting](CLI.md) · [Share creatures](https://github.com/BobertNeek/Ferracotta/discussions)
 
 ![Ferracotta Studio animated demo: sculpting Kilnivore, ceramic glaze makeover, baby life-stage form, volumetric shell fur, live procedural IK walk, and the unbranded neutral theme](docs/demo.gif)
 
 ## What it does
 
-Spore's creature creator shipped in 2008, stays locked in a proprietary binary, and never handled fur. Ferracotta keeps the spine-and-parts architecture and exposes it as an open Rust / Bevy crate stack:
+Spore's creature creator shipped in 2008, stays locked in a proprietary binary, and never did fur. Ferracotta keeps the same spine-and-parts loop and builds it as an open Rust / Bevy toolset:
 
-- **Smooth-min SDF spines & Surface Nets meshing (`ferracotta_core`)** — Drag vertebrae to bend, thicken, or stretch a torso; meshes rebuild on the fly in pure Rust with no engine lock-in.
-- **Custom 3D part import (+ 144 bundled on `main`)** — Drop a `.blend`, `.glb`, `.gltf`, `.obj`, or `.fbx` onto Studio to save a reusable, bilaterally mirrored `.fpart`, or register external Bevy `.glb` scenes directly via `CreaturePartRegistry`. Set `"builtin_parts": false` to ship a game with 100% your own art, or start from 90 procedural catalog parts and 54 bundled sample pieces (74 in v0.1.0).
-- **Volumetric shell fur & 11 coat materials** — Multi-layer fur shells, woolly, feathery, scales, smooth skin, slime, chitin, pebbled, bark, crystal, and terracotta, plus 8 coat patterns, grooming brushes, and per-part finishes.
-- **Procedural IK & GPU-skinned animation** — Two legs, four legs, or a coiled tail; the solver rigs the joints, keeps limbs grounded above the floor, and adapts foot placement to slopes and uneven terrain.
-- **5 linked life-stage forms & breeding** — Generate and hand-edit *baby, adult female, adult male, pregnant,* and *elder* variants from one blueprint, then cross-breed any two creatures in the Sculptiary.
-- **Editable PNG creature cards** — Pack all five forms (including imported meshes) inside a standard PNG portrait. Drop the PNG into a Bevy asset folder or Studio and it loads live.
-- **Blender & rigged glTF/GLB exchange** — Slice whole imported models into editable parts in **Identify parts**, export `.blend` files, or write rigged `.glb` meshes with Walk and Greet clips without Blender installed.
-- **White-label Bevy 0.18 embedding** — Switch from the default kiln look to unbranded neutral in one line, or lock players into your game's own theme, icons, starter creature, swatches, and approved parts.
+- **Smooth-min SDF spines & Surface Nets meshing** — Drag vertebrae to bend, thicken, or elongate a body; the torso meshes cleanly on the fly in pure Rust (`ferracotta_core`) with no external engine lock-in.
+- **Import your own 3D parts (+ 144 bundled on `main`)** — Drop a `.blend`, `.glb`, `.gltf`, `.obj`, or `.fbx` onto Studio to save a reusable, bilaterally mirrored `.fpart` in your tray, or register external Bevy `.glb` scenes in code. Drag any part onto the body for a live 3D preview before placing it. Turn off the built-in catalog (`"builtin_parts": false`) to ship a game with 100% your own art — or start from 90 procedural catalog parts and 54 bundled sample pieces (74 built-in parts in v0.1.0).
+- **Coats, patterns & volumetric shell fur** — 11 surface materials (including multi-layer fur shells, woolly, feathery, scales, slime, chitin, bark, crystal, and terracotta), 8 coat patterns, wetness/trim/growth/comb brushes, and per-part finishes.
+- **Procedural IK & GPU-skinned animation** — Drag on two legs, four legs, or a coiled tail and the solver rigs the joints, keeps limbs grounded above the floor, and walks over ramps and uneven terrain.
+- **5 linked life-stage forms & the Sculptiary** — Auto-generate and hand-edit *baby, adult female, adult male, pregnant,* and *elder* variants from one blueprint, then cross-breed any two creatures in the Sculptiary.
+- **Editable PNG creature cards** — Save a whole 5-form family (including imported meshes) inside an ordinary PNG portrait. Drop the PNG back into Studio or a Bevy game and it opens live.
+- **Blender & rigged glTF/GLB exchange** — Slice whole imported models into editable body parts in **Identify parts**, export `.blend` files, or export rigged `.glb` meshes with Walk and Greet clips without installing Blender.
+- **Embeddable, brand-free Bevy 0.18 character creator** — Keep the default smoked-brick kiln look, flip to neutral in one line, or lock players into your game's own palette, icons, starter creature, and approved parts.
 
-## Embed the character creator in a Bevy 0.18 game
+## Try Studio right now
 
-Add the `editor` feature to an existing Bevy 0.18 project:
+No Rust, Bevy, or Blender needed for the desktop downloads. Each package includes Studio, the `ferracotta` CLI, an editable Kilnivore card, a sample edit script, and a sample in-game menu template.
+
+| Your computer | Download (v0.1.0) |
+| --- | --- |
+| Windows · Intel or AMD | [Studio for Windows](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Windows-x86_64.zip) |
+| Mac · Apple silicon | [Studio for Apple silicon](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-macOS-aarch64.zip) |
+| Mac · Intel | [Studio for Intel Macs](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-macOS-x86_64.zip) |
+| Linux · Intel or AMD | [Debian / Ubuntu (.deb)](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-x86_64.deb) · [tar.gz](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-x86_64.tar.gz) |
+| Linux · ARM64 | [Debian / Ubuntu (.deb)](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-aarch64.deb) · [tar.gz](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-aarch64.tar.gz) |
+
+Platform notes and checksums live in [Install Studio](docs/studio.md#install-studio).
+
+With Rust and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md) installed, install the v0.1.0 release from crates.io or build the latest `main` branch (with live 3D part previews, floor grounding, and the full 144-part tray including [example creatures](examples/creatures/)):
+
+```sh
+# Released v0.1.0 (crates.io)
+cargo install --locked ferracotta
+ferracotta-studio
+
+# Latest main branch (GitHub)
+cargo install --locked --git https://github.com/BobertNeek/Ferracotta ferracotta
+ferracotta
+```
+
+Every editing tool works with the mouse — shortcuts are optional and listed in [Controls & Blender](docs/studio.md).
+
+**Ctrl + Shift + S** (Command on Mac) writes an editable PNG creature card with all five forms and any imported meshes. Drag [kilnivore.png](kilnivore.png) straight back onto Studio to verify the round-trip. Send the raw file when sharing — Discord, chat apps, and anything that resizes or re-encodes PNGs will silently strip the embedded blueprint.
+
+## Put a character creator inside your Bevy game
+
+Test it inside a standalone **Bevy 0.18** project before touching your own code. [Download the Bevy starter](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip), unzip it, and run `cargo run --locked --release`. Press **E** to open the editor, make an edit, and accept or cancel — your camera, lighting, and world state stay untouched. Build with `--features fixed` to compile a custom part and three locked paint swatches straight into the game binary.
+
+To add the in-game creator to an existing Bevy 0.18 project:
 
 ```sh
 cargo add bevy_ferracotta --features editor
@@ -52,23 +84,21 @@ fn install_creator(app: &mut App) -> Result<(), String> {
 }
 ```
 
-See [examples/game.rs](crates/bevy_ferracotta/examples/game.rs) for the full accept/cancel loop, or try the standalone [Bevy 0.18 starter](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip) (`cargo run --locked --release`; press **E** to edit the player, or build with `--features fixed` to compile a custom part and three locked swatches directly into the binary).
+See [examples/game.rs](crates/bevy_ferracotta/examples/game.rs) for the full accept/cancel loop, or load a custom folder with `StudioTemplate::from_directory("assets/creator")?` (sample folder layout in [templates/tidepool](templates/tidepool)).
 
 ![Unbranded neutral Studio theme with generic icons and volumetric shell fur](docs/neutral-studio.png)
 
-In code, `StudioTemplate::default()` keeps the smoked-brick kiln theme, `StudioTemplate::unbranded()` starts clean with generic icons and a neutral graphite backdrop, and `StudioTemplate::from_directory("assets/creator")?` loads your own colors (`theme.json`), replacement PNGs (`Icons/`), imported `.fpart` catalog (`Parts/`), and tool/swatch locks (`studio.json`) — see [templates/tidepool](templates/tidepool) for the folder layout.
+In code, `StudioTemplate::default()` keeps the smoked-brick kiln theme, `StudioTemplate::unbranded()` starts clean with generic icons and a neutral graphite backdrop, and `StudioTemplate::from_directory(...)` loads your own colors (`theme.json`), replacement PNGs (`Icons/`), imported `.fpart` catalog (`Parts/`), and tool/swatch locks (`studio.json`). Your game owns the player entity, controls, save files, and rules — players never see file dialogs, personal libraries, or branding you turned off. Full walkthrough: [Character creation in a Bevy game](docs/embedding.md).
 
-Your game keeps ownership of the player entity, camera, physics, save files, and rules — players never see file dialogs, personal libraries, or branding you turned off. Full walkthrough: [Character creation in a Bevy game](docs/embedding.md).
+## Just render and animate creatures (runtime only)
 
-## Render and animate creatures (runtime only)
-
-If players don't sculpt inside your game — you only need to load creature cards, render furred/skinned meshes, and drive procedural IK — skip the `editor` feature:
+If players don't sculpt inside your game — you just want to load cards, render furred/skinned creatures, and drive procedural IK animations — skip the `editor` feature:
 
 ```sh
 cargo add bevy_ferracotta
 ```
 
-Add `FerracottaRuntimePlugin` after `DefaultPlugins`. Your game provides the 3D camera, lights, movement, and physics:
+Add `FerracottaRuntimePlugin` after `DefaultPlugins`. Your game brings the 3D camera, lights, movement, and physics:
 
 ```rust
 use bevy::prelude::*;
@@ -88,66 +118,38 @@ That spawns Kilnivore. Swap `default()` for `CreatureBlueprintComponent::from_fi
 
 | Crate | What it does |
 | --- | --- |
+| [`ferracotta`](crates/ferracotta/README.md) | Standalone **Ferracotta Studio** desktop app + `ferracotta` CLI |
 | [`bevy_ferracotta`](crates/bevy_ferracotta/README.md) | Bevy 0.18 runtime plugin (PBR coats, fur shells, GPU skinning, IK) and optional `editor` feature |
 | [`ferracotta_core`](crates/ferracotta_core/README.md) | Engine-agnostic pure-Rust SDF/Surface Nets mesher, IK solver, genetics, and rigged glTF/GLB exporter |
-| [`ferracotta`](crates/ferracotta/README.md) | Standalone **Ferracotta Studio** test/authoring app + `ferracotta` CLI |
 
 There's also a minimal [host scene example](crates/bevy_ferracotta/examples/host.rs) with camera, lights, and animation driver.
 
-## Import custom parts & models (Blender, glTF, OBJ, FBX)
+## Import your own parts & models (Blender, glTF, OBJ, FBX)
 
-Drag a `.blend`, `.glb`, `.gltf`, `.obj`, or `.fbx` onto Studio:
+Drag a `.blend`, `.glb`, `.gltf`, `.obj`, or `.fbx` onto Studio.
 
-- **One part** saves the mesh as a self-contained `.fpart` with your chosen category, label, and mirroring. Drop that `.fpart` into a host game's `Parts/` folder to give players your own art — players never need Blender at runtime.
+- **One part** saves the mesh as a self-contained `.fpart` in your parts tray with your chosen category, label, and mirroring. Drop that `.fpart` into a host game's `Parts/` folder to give players your own custom art — players never need Blender at runtime.
 - **Whole creature** opens **Identify parts** so you can inspect and repaint the suggested body cuts. If an ear grabs a chunk of forehead, paint those triangles back onto the head before confirming.
 
-Games using `bevy_ferracotta` can also register rigid `.glb` scenes straight from `assets/` through `CreaturePartRegistry` without converting them first.
+Games using `bevy_ferracotta` can also register rigid `.glb` scenes straight from their own `assets/` folder through `CreaturePartRegistry` without converting them first.
 
 ![Reviewing the right ear of an imported Blender model](import.png)
 
-Model import and native `.blend` export shell out to a local Blender install with auto-run scripts disabled. Source armatures, custom animation clips, and Blender shader node graphs do not carry over — Ferracotta fits a fresh editable spine and rig. Exporting a rigged `.glb` with Walk and Greet clips needs no Blender. Limits and formats: [Blender and glTF](docs/studio.md#blender-and-gltf).
+Model import and native `.blend` export shell out to a local Blender install with auto-run scripts disabled. Ferracotta fits a new editable spine and rig — your source armature, custom animation clips, and node-graph shaders do not carry over. Exporting a skinned `.glb` with Walk and Greet clips needs no Blender at all. Limits and formats: [Blender and glTF](docs/studio.md#blender-and-gltf).
 
-## Script edits from the CLI
+## Script edits from the command line
 
-Every Studio edit also speaks plain JSON. From this repo, apply an edit script and export a card + rigged GLB headlessly:
+Every Studio edit also speaks plain JSON. From this repo, try giving Kilnivore a blue ceramic glaze and bigger horns:
 
 ```sh
 ferracotta kilnivore.png --apply cinders.fedit --dry-run
 ferracotta kilnivore.png --apply cinders.fedit --bundle Cinders
 ```
 
-See [cinders.fedit](cinders.fedit) and the [CLI reference](CLI.md) for part search, batch conversion, headless 4-view sheets, and custom theme/icon export.
-
-## Test-drive the editor (standalone Studio)
-
-To test the editor or author starter cards and `.fpart` assets without wiring up a Bevy project first, install from Cargo (requires Rust and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md)):
-
-```sh
-# Released v0.1.0 (crates.io)
-cargo install --locked ferracotta
-ferracotta-studio
-
-# Latest main branch (live 3D part previews, floor grounding, 144 bundled parts)
-cargo install --locked --git https://github.com/BobertNeek/Ferracotta ferracotta
-ferracotta
-```
-
-Prebuilt v0.1.0 test binaries (Studio, `ferracotta` CLI, sample card, edit script, and menu template):
-
-| Platform | Download (v0.1.0) |
-| --- | --- |
-| Windows · x86_64 | [Studio for Windows](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Windows-x86_64.zip) |
-| macOS · Apple silicon | [Studio for Apple silicon](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-macOS-aarch64.zip) |
-| macOS · Intel | [Studio for Intel Macs](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-macOS-x86_64.zip) |
-| Linux · x86_64 | [.deb](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-x86_64.deb) · [.tar.gz](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-x86_64.tar.gz) |
-| Linux · ARM64 | [.deb](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-aarch64.deb) · [.tar.gz](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-aarch64.tar.gz) |
-
-Platform notes, controls, and SHA-256 checksums live in [docs/studio.md](docs/studio.md); bundled example cards and parts live in [examples/creatures](examples/creatures/).
-
-Exporting a card (`Ctrl + Shift + S` / `Cmd + Shift + S`) embeds all five forms and any imported meshes inside the PNG. Drag [kilnivore.png](kilnivore.png) onto Studio to verify the round-trip. Send the raw file when sharing — Discord, chat apps, and anything that resizes or re-encodes PNGs strip the embedded blueprint.
+Open `Cinders/card.png` in Studio or drop `Cinders/rig.glb` into your favorite 3D viewer. Take a look at [cinders.fedit](cinders.fedit) and the [CLI reference](CLI.md) for part search, batch conversion, headless 4-view sheets, and custom theme/icon export.
 
 ## Contributing & license
 
-Build instructions and test commands live in [CONTRIBUTING.md](CONTRIBUTING.md). For bug reports in [Issues](https://github.com/BobertNeek/Ferracotta/issues), attach the raw PNG card and steps to reproduce — screenshots rarely reproduce geometry bugs. Integration questions and shared cards go in [Discussions](https://github.com/BobertNeek/Ferracotta/discussions).
+Build instructions and test commands live in [CONTRIBUTING.md](CONTRIBUTING.md). File bugs in [Issues](https://github.com/BobertNeek/Ferracotta/issues) — if a specific creature triggers a crash or bad mesh, attach the raw PNG card and steps to reproduce; screenshots rarely reproduce geometry bugs. Share PNG cards or ask Bevy integration questions in [Discussions](https://github.com/BobertNeek/Ferracotta/discussions).
 
-Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. [Fira Sans](crates/bevy_ferracotta/src/editor/fonts/FiraSans-License.txt) uses the SIL Open Font License. Anything you sculpt or import stays yours.
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option (standard for Rust and Bevy crates). [Fira Sans](crates/bevy_ferracotta/src/editor/fonts/FiraSans-License.txt) uses the SIL Open Font License. Anything you sculpt or import stays yours.
