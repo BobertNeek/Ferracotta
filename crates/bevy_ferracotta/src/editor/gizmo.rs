@@ -1,7 +1,7 @@
 //! Project each handle once for both drawing and hit testing. Ring curves use
 //! actual local axes but stay a comfortable size as the camera zooms.
 use super::*;
-use ferracotta_core::{PartRole, SolvedCreaturePose};
+use ferracotta_core::{PartRole, SolvedCreaturePose, SpineNode};
 use std::f32::consts::{PI, TAU};
 
 /// A turn from the mirrored handle must match a click on its step buttons.
@@ -64,10 +64,12 @@ pub(super) struct Drag {
     kind: Handle,
     before: CreatureBlueprint,
     cursor: Vec2,
+    last_cursor: Vec2,
     direction: Vec2,
     ring: Option<RingDrag>,
     x_step: Vec3,
     y_step: Vec3,
+    rope_lengths: Vec<f32>,
     started: bool,
 }
 
@@ -397,7 +399,25 @@ impl Drag {
             x_step.x = -x_step.x;
             y_step.x = -y_step.x;
         }
-        Self { kind, cursor, direction, ring: None, before: bp.clone(), started: false, x_step, y_step }
+        let rope_lengths = match &bp.core {
+            BodyCore::SdfSpine { nodes, .. } => nodes
+                .windows(2)
+                .map(|w| Vec3::from_array(w[1].position).distance(Vec3::from_array(w[0].position)).max(0.06))
+                .collect(),
+            _ => Vec::new(),
+        };
+        Self {
+            kind,
+            cursor,
+            last_cursor: cursor,
+            direction,
+            ring: None,
+            before: bp.clone(),
+            started: false,
+            x_step,
+            y_step,
+            rope_lengths,
+        }
     }
     pub(super) fn lift(
         cursor: Vec2,
@@ -494,12 +514,46 @@ impl Drag {
                     return Err("Keep the part closer to its socket");
                 }
             }
-            Handle::Move(_) | Handle::Lift | Handle::Extend(_) => {
-                let target = match self.kind {
-                    Handle::Move(i) => Some(i),
-                    Handle::Extend(front) => Some(topology::spine(&mut next, None, true, front)?),
-                    _ => None,
+            Handle::Move(_) | Handle::Extend(_) => {
+                let inc = cursor - self.last_cursor;
+                if inc.length_squared() < 1e-6 && self.started {
+                    return Ok(());
+                }
+                let mut current = if self.started { comp.blueprint.clone() } else { self.before.clone() };
+                let anchor = match self.kind {
+                    Handle::Move(i) => i,
+                    Handle::Extend(front) => {
+                        let i = topology::spine(&mut current, None, true, front)?;
+                        if let BodyCore::SdfSpine { nodes, .. } = &current.core {
+                            self.rope_lengths = nodes
+                                .windows(2)
+                                .map(|w| {
+                                    Vec3::from_array(w[1].position).distance(Vec3::from_array(w[0].position)).max(0.06)
+                                })
+                                .collect();
+                        }
+                        self.kind = Handle::Move(i);
+                        i
+                    }
+                    _ => unreachable!(),
                 };
+                let delta_px = if self.started { inc } else { movement };
+                let mut step = self.x_step * delta_px.x + self.y_step * delta_px.y;
+                if !shift {
+                    step.z = if self.x_step.z.abs() > 1e-5 {
+                        self.x_step.length() * delta_px.x * self.x_step.z.signum()
+                    } else {
+                        0.
+                    };
+                    step.x = 0.;
+                }
+                if let BodyCore::SdfSpine { nodes, .. } = &mut current.core {
+                    pull_spine_rope(nodes, anchor, step, &self.rope_lengths);
+                }
+                next = current;
+                self.last_cursor = cursor;
+            }
+            Handle::Lift => {
                 let mut step = self.x_step * movement.x + self.y_step * movement.y;
                 if !shift {
                     // Preserve symmetry. Project horizontal motion onto the sagittal plane.
@@ -510,29 +564,25 @@ impl Drag {
                     };
                     step.x = 0.;
                 }
-                if self.kind == Handle::Lift {
-                    // Raising the hips without extending the legs would be
-                    // cancelled by the floor correction in the pose solver.
-                    for part in &mut next.attachments {
-                        if part.role != PartRole::LocomotionLimb {
-                            continue;
-                        }
-                        let Some(chain) = &mut part.limb_chain else { continue };
-                        let scale = part.scale.iter().sum::<f32>() / 3.;
-                        let reach = chain.segments.iter().map(|s| s.length).sum::<f32>() * scale * 0.86;
-                        let ratio = 1. + step.y / reach.max(0.01);
-                        for s in &mut chain.segments {
-                            s.length = (s.length * ratio).clamp(0.05, 1.5);
-                        }
+                // Raising the hips without extending the legs would be
+                // cancelled by the floor correction in the pose solver.
+                for part in &mut next.attachments {
+                    if part.role != PartRole::LocomotionLimb {
+                        continue;
+                    }
+                    let Some(chain) = &mut part.limb_chain else { continue };
+                    let scale = part.scale.iter().sum::<f32>() / 3.;
+                    let reach = chain.segments.iter().map(|s| s.length).sum::<f32>() * scale * 0.86;
+                    let ratio = 1. + step.y / reach.max(0.01);
+                    for s in &mut chain.segments {
+                        s.length = (s.length * ratio).clamp(0.05, 1.5);
                     }
                 }
                 if let BodyCore::SdfSpine { nodes, .. } = &mut next.core {
-                    for (index, node) in nodes.iter_mut().enumerate() {
-                        if target.is_none() || target == Some(index) {
-                            node.position = (Vec3::from_array(node.position) + step)
-                                .clamp(Vec3::new(-3.8, 0.02, -3.8), Vec3::splat(3.8))
-                                .to_array();
-                        }
+                    for node in nodes.iter_mut() {
+                        node.position = (Vec3::from_array(node.position) + step)
+                            .clamp(Vec3::new(-3.8, 0.02, -3.8), Vec3::splat(3.8))
+                            .to_array();
                     }
                 }
             }
@@ -549,6 +599,75 @@ impl Drag {
             comp.mark_dirty();
         }
         Ok(())
+    }
+}
+
+/// Move one spine node and pull its neighbors along like a heavy rope: nearby
+/// nodes curve softly with the drag while distant nodes lag by inertia until
+/// the chain goes taut, keeping every segment within organic stretch/compression
+/// bounds instead of snapping rigidly or kinking at one vertebra.
+fn pull_spine_rope(nodes: &mut [SpineNode], anchor: usize, step: Vec3, rest_lengths: &[f32]) {
+    if anchor >= nodes.len() {
+        return;
+    }
+    let clamp_pos = |v: Vec3| v.clamp(Vec3::new(-3.8, 0.02, -3.8), Vec3::splat(3.8));
+    if nodes.len() == 1 {
+        nodes[0].position = clamp_pos(Vec3::from_array(nodes[0].position) + step).to_array();
+        return;
+    }
+    let move_len = step.length();
+    if move_len <= 1e-6 {
+        return;
+    }
+    let substeps = (move_len / 0.04).ceil().clamp(1., 32.) as usize;
+    let sub_step = step / substeps as f32;
+    let sub_len = sub_step.length();
+    let mut pos: Vec<Vec3> = nodes.iter().map(|n| Vec3::from_array(n.position)).collect();
+
+    let constrain_link = |pos: &mut [Vec3], parent: usize, child: usize, edge: usize| {
+        let rest = rest_lengths.get(edge).copied().unwrap_or(0.18).max(0.06);
+        let max_len = rest * 1.08;
+        let min_len = rest * 0.72;
+        let delta = pos[child] - pos[parent];
+        let dist = delta.length();
+        let dir = if dist > 1e-4 { delta / dist } else { Vec3::new(0., 0., if child > parent { 1. } else { -1. }) };
+        let target_dist = if dist > max_len {
+            max_len
+        } else if dist > rest {
+            let relax = (sub_len / rest).clamp(0., 0.5) * 0.35;
+            dist - (dist - rest) * relax
+        } else if dist < min_len {
+            min_len
+        } else {
+            return;
+        };
+        pos[child] = clamp_pos(pos[parent] + dir * target_dist);
+    };
+
+    for _ in 0..substeps {
+        pos[anchor] = clamp_pos(pos[anchor] + sub_step);
+        for (i, p) in pos.iter_mut().enumerate() {
+            if i == anchor {
+                continue;
+            }
+            let hops = i.abs_diff(anchor);
+            let bend_weight = 0.28 * 0.42_f32.powi(hops as i32 - 1);
+            if bend_weight > 0.004 {
+                *p = clamp_pos(*p + sub_step * bend_weight);
+            }
+        }
+        for _ in 0..2 {
+            for child in (0..anchor).rev() {
+                constrain_link(&mut pos, child + 1, child, child);
+            }
+            for child in (anchor + 1)..pos.len() {
+                constrain_link(&mut pos, child - 1, child, child - 1);
+            }
+        }
+    }
+
+    for (node, p) in nodes.iter_mut().zip(pos) {
+        node.position = p.to_array();
     }
 }
 
@@ -661,4 +780,76 @@ fn dragging_either_side_freely_tracks_the_cursor_at_the_selected_depth() {
         }
         assert_eq!(history.undo(comp.blueprint), Some(before.clone()));
     }
+}
+
+#[test]
+fn dragging_a_spine_node_pulls_neighbors_like_a_heavy_rope() {
+    let mut nodes: Vec<SpineNode> = (0..5).map(|i| SpineNode::new([0., 0.60, -0.50 + i as f32 * 0.25], 0.16)).collect();
+    let rest: Vec<f32> =
+        nodes.windows(2).map(|w| Vec3::from_array(w[1].position).distance(Vec3::from_array(w[0].position))).collect();
+    let initial: Vec<Vec3> = nodes.iter().map(|n| Vec3::from_array(n.position)).collect();
+
+    // Small upward lift of the head curves the neck without lifting the whole body rigidly.
+    pull_spine_rope(&mut nodes, 4, Vec3::new(0., 0.24, 0.), &rest);
+    assert!((nodes[4].position[1] - 0.84).abs() < 1e-4);
+    assert!(nodes[3].position[1] > initial[3].y + 0.04, "neck should curve up with the head");
+    assert!(
+        nodes[0].position[1] < initial[0].y + 0.03,
+        "tail should stay heavy on a short head lift: {:?}",
+        nodes[0].position
+    );
+    assert!(nodes.iter().all(|n| n.position[0].abs() < 1e-5), "symmetric drag stays on x = 0");
+
+    // Long forward-and-up pull drags the entire chain behind the grabbed node.
+    for _ in 0..12 {
+        pull_spine_rope(&mut nodes, 4, Vec3::new(0., 0.02, 0.09), &rest);
+    }
+    for (i, w) in nodes.windows(2).enumerate() {
+        let d = Vec3::from_array(w[1].position).distance(Vec3::from_array(w[0].position));
+        assert!(
+            d >= rest[i] * 0.70 && d <= rest[i] * 1.10,
+            "segment {i} length {d} strayed outside rope bounds around {}",
+            rest[i]
+        );
+    }
+    let head_y_travel = nodes[4].position[1] - initial[4].y;
+    let tail_y_travel = nodes[0].position[1] - initial[0].y;
+    let tail_z_travel = nodes[0].position[2] - initial[0].z;
+    assert!(tail_z_travel > 0.35, "taut rope should pull the tail forward, got {tail_z_travel}");
+    assert!(
+        tail_y_travel < head_y_travel * 0.75,
+        "tail should lag behind head's climb ({tail_y_travel} vs {head_y_travel}) instead of translating rigidly"
+    );
+
+    // Pushing inward compresses softly without collapsing nodes into each other.
+    for _ in 0..10 {
+        pull_spine_rope(&mut nodes, 4, Vec3::new(0., 0., -0.08), &rest);
+    }
+    for (i, w) in nodes.windows(2).enumerate() {
+        let d = Vec3::from_array(w[1].position).distance(Vec3::from_array(w[0].position));
+        assert!(d >= rest[i] * 0.70, "segment {i} collapsed to {d} below min spacing");
+    }
+
+    // Full drag gesture through Drag::update records a single undo snapshot.
+    let (mut app, _, actor, _) = super::tests::pointer_fixture();
+    let w = app.world_mut();
+    let before = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    let (camera, view) = w.query_filtered::<(&Camera, &GlobalTransform), With<StudioCamera>>().single(w).unwrap();
+    let visual = Transform::IDENTITY;
+    let BodyCore::SdfSpine { nodes: before_nodes, .. } = &before.core else { panic!("expected spine") };
+    let head_idx = before_nodes.len() - 1;
+    let start = camera.world_to_viewport(view, Vec3::from_array(before_nodes[head_idx].position)).unwrap();
+    let mut drag = Drag::new(Handle::Move(head_idx), start, Vec2::X, &before, &visual, camera, view);
+    let mut comp = CreatureBlueprintComponent::new(before.clone());
+    let mut history = StudioHistory::default();
+    for step in [Vec2::new(24., -16.), Vec2::new(64., -36.), Vec2::new(112., -48.)] {
+        drag.update(start + step, false, &mut comp, &mut history).unwrap();
+    }
+    let BodyCore::SdfSpine { nodes: after_nodes, .. } = &comp.blueprint.core else { panic!("expected spine") };
+    let neck_moved = Vec3::from_array(after_nodes[head_idx - 1].position)
+        .distance(Vec3::from_array(before_nodes[head_idx - 1].position));
+    assert!(neck_moved > 0.02, "dragging the head handle should pull the adjacent spine node, moved {neck_moved}");
+    comp.blueprint.validate().unwrap();
+    assert_eq!(history.undo_stack.len(), 1);
+    assert_eq!(history.undo(comp.blueprint), Some(before));
 }
