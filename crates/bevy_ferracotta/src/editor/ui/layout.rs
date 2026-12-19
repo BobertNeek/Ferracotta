@@ -283,6 +283,7 @@ fn build(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint, regi
     let current = bp.attachments.iter().find(|a| Some(a.id) == state.selected_attachment);
     use ferracotta_core::PartCategory as C;
     let groups = [
+        (C::Head, "head"),
         (C::Ears, "ear"),
         (C::Mouths, "mouth"),
         (C::Eyes, "eye"),
@@ -296,7 +297,6 @@ fn build(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint, regi
         (C::Wings, "wing"),
         (C::Slime, "drop"),
         (C::Body, "torso"),
-        (C::Head, "head"),
         (C::Arms, "arm"),
         (C::Other, "spark"),
     ];

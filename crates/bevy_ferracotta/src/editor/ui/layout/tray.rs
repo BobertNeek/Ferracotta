@@ -29,6 +29,12 @@ pub(super) fn tray(
             if !m.slots.values().any(|slot| slot.category == kind) {
                 continue;
             }
+        } else if matches!(kind, C::Body | C::Arms | C::Other) {
+            let label = library::label(kind);
+            let has_stock = t.shelf.sample_parts().any(|(_, item)| library::label(item.category()) == label);
+            if !has_stock && cat != label {
+                continue;
+            }
         }
         let label = if game.is_some() { kind.title() } else { library::label(kind) };
         options.push(Choice {

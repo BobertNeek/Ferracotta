@@ -82,23 +82,52 @@ type SubjectFilter = (With<StudioCreatureRoot>, Without<Stage>);
 type SurfaceFilter = (Or<(With<CreatureBodyMesh>, With<CreatureAttachmentMesh>)>, Without<Stage>);
 type Surface<'a> = (&'a Mesh3d, &'a ChildOf, &'a Transform, Option<&'a SkinnedMesh>);
 
+/// Keep a legless spine lifted at its authored height while sculpting or
+/// painting so players can orbit underneath and attach legs cleanly.
+pub(in crate::editor) fn sync_spine_lift(
+    state: Res<StudioState>,
+    mut subject: Query<
+        (&CreatureBlueprintComponent, &mut CreatureAnimationDriver, Option<&crate::runtime::PlacementPreview>),
+        With<StudioCreatureRoot>,
+    >,
+) {
+    let Ok((bp, mut driver, preview)) = subject.single_mut() else { return };
+    let active = preview.map_or(&bp.blueprint, |p| p.0.as_ref());
+    let legless = !active.attachments.iter().any(|a| a.role == ferracotta_core::PartRole::LocomotionLimb);
+    let lift = if state.active_tab != StudioTab::TestDrive && legless {
+        match &active.core {
+            ferracotta_core::BodyCore::SdfSpine { nodes, .. } => nodes
+                .iter()
+                .map(|n| n.position[1] - n.radius * n.stretch[1])
+                .fold(f32::INFINITY, f32::min)
+                .clamp(0.0, 2.5),
+            _ => 0.0,
+        }
+    } else {
+        0.0
+    };
+    if lift.is_finite() && (driver.ground_y - lift).abs() > 1e-5 {
+        driver.ground_y = lift;
+    }
+}
+
 pub(in crate::editor) fn seat(
     mut cache: Local<Bounds>,
-    subject: Query<(&crate::CreatureVisualRig, &Transform), SubjectFilter>,
+    subject: Query<(&crate::CreatureVisualRig, &Transform, &CreatureAnimationDriver), SubjectFilter>,
     pieces: Query<Surface, SurfaceFilter>,
     transforms: Query<&Transform, Without<Stage>>,
     meshes: Res<Assets<Mesh>>,
     mut stage: Query<(&Stage, &mut Transform, &Visibility)>,
 ) {
-    let Ok((rig, parent)) = subject.single() else { return };
+    let Ok((rig, parent, driver)) = subject.single() else { return };
     if stage.iter().all(|(_, _, v)| *v == Visibility::Hidden) {
         return;
     }
     let Ok(root) = transforms.get(rig.root) else { return };
     let model = parent.to_matrix() * root.to_matrix();
-    // Settle short hooves as well as long claws. Keep actual jumps and
-    // dances airborne instead of carrying the plinth up with the actor.
-    let mut floor = if parent.translation.y > 0. { 0. } else { f32::INFINITY };
+    // Settle short hooves as well as long claws. Keep actual jumps, dances
+    // and lifted legless spines airborne instead of carrying the plinth up.
+    let mut floor = if parent.translation.y > 0. || driver.ground_y > 0.005 { 0. } else { f32::INFINITY };
     let mut rows = Vec::new();
     if cache.0.len() > 128 {
         cache.0.retain(|id, _| meshes.contains(*id));
@@ -236,4 +265,52 @@ fn stand_keeps_every_posed_vertex_above_it_during_a_downward_hold_and_release() 
             assert!(stand < y + 0.025);
         }
     }
+}
+
+#[test]
+fn lifting_a_legless_spine_floats_the_torso_above_a_stationary_stand() {
+    use bevy::{asset::AssetPlugin, mesh::skinning::SkinnedMeshInverseBindposes};
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
+        .init_asset::<Mesh>()
+        .init_asset::<SkinnedMeshInverseBindposes>()
+        .init_asset::<Shader>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<Image>()
+        .insert_resource(StudioState::initial(std::env::temp_dir().join("floor_lift.json")))
+        .add_plugins(crate::FerracottaRuntimePlugin { mesh_config: ferracotta_core::MeshConfig::INTERACTIVE })
+        .add_systems(
+            PostUpdate,
+            (
+                sync_spine_lift.before(crate::FerracottaPresentation),
+                seat.after(crate::FerracottaPresentation).before(bevy::transform::TransformSystems::Propagate),
+            ),
+        );
+    let mut bp = CreatureBlueprint::preset_blank();
+    if let ferracotta_core::BodyCore::SdfSpine { nodes, .. } = &mut bp.core {
+        for n in nodes {
+            n.position[1] += 0.65;
+        }
+    }
+    let actor = app
+        .world_mut()
+        .spawn((
+            StudioCreatureRoot,
+            CreatureBlueprintComponent::new(bp),
+            CreatureAnimationDriver { paused: true, ..default() },
+            crate::RenderTier::Near,
+        ))
+        .id();
+    let top = app.world_mut().spawn((Stage(0.), Transform::IDENTITY, Visibility::Inherited)).id();
+    app.update();
+    let w = app.world();
+    let driver = w.get::<CreatureAnimationDriver>(actor).unwrap();
+    assert!(driver.ground_y > 0.60, "expected lifted legless spine ground_y > 0.60, got {}", driver.ground_y);
+    assert_eq!(w.get::<Transform>(top).unwrap().translation.y, 0.0, "stand should stay at y = 0");
+
+    // Switching to Test Drive grounds the legless creature back onto the arena floor.
+    app.world_mut().resource_mut::<StudioState>().active_tab = StudioTab::TestDrive;
+    app.update();
+    let driver = app.world().get::<CreatureAnimationDriver>(actor).unwrap();
+    assert_eq!(driver.ground_y, 0.0);
 }

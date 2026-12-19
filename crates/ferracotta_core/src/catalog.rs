@@ -11,8 +11,20 @@ use serde::{Deserialize, Serialize};
 use crate::blueprint::{EndEffectorKind, LimbChain, LimbSegment, PartRole, SymmetryMode};
 
 /// Canonical category display order for Studio palette tabs.
-pub const STARTER_PART_CATEGORIES: [&str; 11] =
-    ["Mouths", "Noses", "Eyes", "Ears", "Hands", "Legs", "Feet", "Horns", "Shells", "Tails & Wings", "Slime & Extra"];
+pub const STARTER_PART_CATEGORIES: [&str; 12] = [
+    "Head",
+    "Mouths",
+    "Noses",
+    "Eyes",
+    "Ears",
+    "Hands",
+    "Legs",
+    "Feet",
+    "Horns",
+    "Shells",
+    "Tails & Wings",
+    "Slime & Extra",
+];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PartDescriptor {
@@ -102,6 +114,33 @@ impl PartCatalog {
                 external_asset: None,
             });
         };
+
+        // ------------------------------------------------------------------
+        // 0. HEADS (6)
+        // ------------------------------------------------------------------
+        for (id, name, embed, vol) in [
+            ("head-fox", "Fox Head", 0.055, 0.018),
+            ("head-feline", "Feline Head", 0.055, 0.019),
+            ("head-dragon", "Dragon Head", 0.050, 0.020),
+            ("head-owl", "Avian Head", 0.055, 0.018),
+            ("head-axolotl", "Amphibian Head", 0.050, 0.019),
+            ("head-beast", "Horned Beast Head", 0.055, 0.022),
+        ] {
+            add(
+                id,
+                name,
+                "Head",
+                PartRole::ArmorOrOrnament,
+                SymmetryMode::Centerline,
+                [1.0; 3],
+                embed,
+                None,
+                vol,
+                0.4,
+                0.15,
+                0.0,
+            );
+        }
 
         // ------------------------------------------------------------------
         // 1. MOUTHS (6)

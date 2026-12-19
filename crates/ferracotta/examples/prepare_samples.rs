@@ -1,6 +1,8 @@
-//! Rebuild the bundled display cards and standalone recipes from the public examples.
-//! Run from the checkout with cargo run -p ferracotta --example prepare_samples -- --write
-use bevy_ferracotta::editor::{creature_parts, decode_card, encode_card, open_blueprint};
+//! Rebuild the bundled display cards and curated reusable part pack from the public examples.
+//! Run from the checkout with:
+//!   cargo run --locked --release -p ferracotta --example prepare_samples -- --write
+use bevy_ferracotta::editor::{creature_parts, decode_card, encode_card, open_blueprint, open_part};
+use ferracotta_core::{PartBlueprint, PartCategory, PartTag, SocketAlignment};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -18,11 +20,32 @@ fn publish(path: &Path, bytes: &[u8], write: bool) -> Result<(), String> {
     fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
+struct Spec {
+    id: &'static str,
+    stem: &'static str,
+    label: &'static str,
+    category: PartCategory,
+    paired: bool,
+    align: SocketAlignment,
+    extent: f32,
+    embed: f32,
+}
+
+fn curate(source: &BTreeMap<String, PartBlueprint>, spec: &Spec) -> Result<PartBlueprint, String> {
+    let mut item = source.get(spec.stem).cloned().ok_or_else(|| format!("Missing source recipe '{}'", spec.stem))?;
+    item.align_from_front_mesh(spec.align, spec.extent, spec.embed).map_err(|e| format!("{}: {e}", spec.stem))?;
+    let mut tag = PartTag::new(spec.label, spec.category);
+    tag.paired = spec.paired;
+    item.set_tag(tag).map_err(|e| format!("{}: {e}", spec.stem))?;
+    Ok(item)
+}
+
 fn main() -> Result<(), String> {
     let write = std::env::args().nth(1).as_deref() == Some("--write");
     let root = Path::new("examples/creatures");
     let target = Path::new("crates/ferracotta/assets/creatures");
     let mut files = BTreeSet::new();
+    let mut extracted = BTreeMap::new();
     for name in ["Pip", "Bramble", "Ochre", "Forest"] {
         let file = format!("{name}.png");
         let mut bp = open_blueprint(&root.join(&file))?;
@@ -37,31 +60,112 @@ fn main() -> Result<(), String> {
             return Err(format!("{name} needs its authored forms"));
         }
         let parts = creature_parts(&bp)?;
-        println!("{name}: {} recipes, {} bytes", parts.len(), bytes.len());
+        println!("{name}: {} raw recipes, {} bytes", parts.len(), bytes.len());
         publish(&target.join(file), &bytes, write)?;
         for item in parts {
             let stem = item.name.to_lowercase().replace(' ', "-");
             if !stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') || !files.insert(stem.clone()) {
                 return Err(format!("Expected a unique part name for {stem}"));
             }
-            let bytes = serde_json::to_vec(&item).map_err(|e| e.to_string())?;
-            publish(&root.join("Parts").join(format!("{stem}.fpart")), &bytes, write)?;
+            extracted.insert(stem, item);
         }
     }
-    // Cargo packages cannot include files outside the crate. Collect the
-    // template's standalone parts into one deterministic, portable pack.
-    let mut extra = BTreeMap::new();
-    for entry in fs::read_dir("templates/tidepool/Parts").map_err(|e| e.to_string())? {
-        let path = entry.map_err(|e| e.to_string())?.path();
-        if path.extension().is_none_or(|e| e != "fpart") {
-            continue;
-        }
-        let stem = path.file_stem().unwrap().to_str().ok_or("Expected UTF-8 part name")?;
-        let item = bevy_ferracotta::editor::open_part(&path)?;
-        extra.insert(format!("tidepool-{stem}"), item);
+
+    // Build the curated, socket-aligned reusable part pack bundled into Studio.
+    // Excludes procedural catalog duplicates, L/R mirror duplicates, rigid un-rigged
+    // limb slices, raw torsos and partial face masks.
+    let mut pack = BTreeMap::new();
+    let specs = [
+        Spec {
+            id: "forest-ear",
+            stem: "forest-ear-l",
+            label: "Tufted Forest ear",
+            category: PartCategory::Ears,
+            paired: true,
+            align: SocketAlignment::UprightEar,
+            extent: 0.25,
+            embed: 0.032,
+        },
+        Spec {
+            id: "pip-ear",
+            stem: "ochre-ear-l",
+            label: "Broad Fennec ear",
+            category: PartCategory::Ears,
+            paired: true,
+            align: SocketAlignment::SideEar,
+            extent: 0.27,
+            embed: 0.028,
+        },
+        Spec {
+            id: "bramble-crown",
+            stem: "bramble-crown",
+            label: "Shaggy crown",
+            category: PartCategory::Head,
+            paired: false,
+            align: SocketAlignment::TopCrown,
+            extent: 0.27,
+            embed: 0.022,
+        },
+        Spec {
+            id: "pip-tuft",
+            stem: "pip-tuft",
+            label: "Spiked head crest",
+            category: PartCategory::Head,
+            paired: false,
+            align: SocketAlignment::TopCrown,
+            extent: 0.22,
+            embed: 0.022,
+        },
+        Spec {
+            id: "bramble-plume",
+            stem: "bramble-plume",
+            label: "Plume tail",
+            category: PartCategory::Tails,
+            paired: false,
+            align: SocketAlignment::RearTail,
+            extent: 0.42,
+            embed: 0.030,
+        },
+        Spec {
+            id: "pip-tail",
+            stem: "pip-tail",
+            label: "Curled kit tail",
+            category: PartCategory::Tails,
+            paired: false,
+            align: SocketAlignment::RearTail,
+            extent: 0.36,
+            embed: 0.028,
+        },
+        Spec {
+            id: "bramble-mantle",
+            stem: "bramble-mantle",
+            label: "Fluffy chest ruff",
+            category: PartCategory::Slime,
+            paired: false,
+            align: SocketAlignment::Front,
+            extent: 0.30,
+            embed: 0.022,
+        },
+        Spec {
+            id: "ochre-nose",
+            stem: "ochre-nose",
+            label: "Sculpted kit nose",
+            category: PartCategory::Noses,
+            paired: false,
+            align: SocketAlignment::Front,
+            extent: 0.095,
+            embed: 0.015,
+        },
+    ];
+    for spec in &specs {
+        let item = curate(&extracted, spec)?;
+        pack.insert(spec.id.to_owned(), item);
     }
-    let bytes = serde_json::to_vec(&extra).map_err(|e| e.to_string())?;
+    let sail = open_part(Path::new("templates/tidepool/Parts/sail.fpart"))?;
+    pack.insert("tidepool-sail".to_owned(), sail);
+
+    let bytes = serde_json::to_vec(&pack).map_err(|e| e.to_string())?;
     publish(Path::new("crates/ferracotta/assets/parts.json"), &bytes, write)?;
-    println!("Verified {} reusable parts and {} template parts.", files.len(), extra.len());
+    println!("Verified {} curated sample parts in crates/ferracotta/assets/parts.json.", pack.len());
     Ok(())
 }

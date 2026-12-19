@@ -27,7 +27,10 @@ pub(crate) fn companion_parts() -> [PartDescriptor; 16] {
     let chain = |segments, pole_dir, end_effector| Some(LimbChain { segments, pole_dir, end_effector });
     let s = LimbSegment::new;
     [
-        piece("eye-dewdrop", "Dewdrop eye", "Eyes", VisionOrgan, BilateralX, 0.024, None),
+        PartDescriptor {
+            default_scale: [0.68; 3],
+            ..piece("eye-dewdrop", "Dewdrop eye", "Eyes", VisionOrgan, BilateralX, 0.024, None)
+        },
         piece("ear-brush", "Brush ear", "Ears", HearingOrgan, BilateralX, 0.045, None),
         piece("ear-fan", "Sunset frill", "Ears", HearingOrgan, BilateralX, 0.044, None),
         piece("mouth-kit", "Kit smile", "Mouths", Mouth, Centerline, 0.056, None),
@@ -113,7 +116,7 @@ fn mount(id: u32, key: &str, u: f32, offset: V, normal: V) -> ModularAttachment 
         role: part.default_role,
         anchor: AttachmentAnchor::Cage { u, offset, normal },
         symmetry: part.default_symmetry,
-        scale: part.default_scale,
+        scale: [1.; 3],
         rotation_xyz: [0.; 3],
         limb_chain: part.default_limb_chain,
     }

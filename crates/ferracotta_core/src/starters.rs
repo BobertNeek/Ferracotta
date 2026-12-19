@@ -57,7 +57,7 @@ impl CreatureBlueprint {
                     embed_depth: part.default_embed_depth,
                 },
                 symmetry: part.default_symmetry,
-                scale: part.default_scale,
+                scale: [1.; 3],
                 rotation_xyz,
                 limb_chain: part.default_limb_chain.clone(),
             }
@@ -122,7 +122,10 @@ pub(crate) fn kiln_parts() -> [PartDescriptor; 8] {
     let chain = |segments, pole_dir, end_effector| Some(LimbChain { segments, pole_dir, end_effector });
     let seg = LimbSegment::new;
     [
-        part("eye-ember", "Ember eye", "Eyes", VisionOrgan, BilateralX, 0.024, None),
+        PartDescriptor {
+            default_scale: [0.62; 3],
+            ..part("eye-ember", "Ember eye", "Eyes", VisionOrgan, BilateralX, 0.024, None)
+        },
         part("ear-imp", "Imp ear", "Ears", HearingOrgan, BilateralX, 0.099, None),
         part("mouth-underbite", "Grinning underbite", "Mouths", Mouth, Centerline, 0.089, None),
         part("horn-cinder", "Cinder horn", "Horns", ArmorOrOrnament, BilateralX, 0.026, None),

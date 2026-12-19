@@ -96,6 +96,10 @@ impl Plugin for FerracottaEditorPlugin {
             .add_systems(PostUpdate, placement::present.before(crate::FerracottaPresentation).run_if(game::active))
             .add_systems(
                 PostUpdate,
+                stage::floor::sync_spine_lift.before(crate::FerracottaPresentation).run_if(game::active),
+            )
+            .add_systems(
+                PostUpdate,
                 (joints::hold_height, stage::floor::seat, stage::contact::update)
                     .chain()
                     .after(crate::FerracottaPresentation)

@@ -13,6 +13,7 @@ use crate::sdf::SpineSdf;
 
 mod anatomy;
 mod companions;
+mod heads;
 mod imp;
 mod kiln;
 mod limb;
@@ -487,6 +488,9 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
 
     if let Some(profile) = companions::Smile::for_part(part_id) {
         return companions::smile(profile, primary, secondary, accent);
+    }
+    if let Some(head) = heads::bake_head(part_id, coat) {
+        return head;
     }
     match part_id {
         "mark-pearls" => companions::pearls(primary, accent),

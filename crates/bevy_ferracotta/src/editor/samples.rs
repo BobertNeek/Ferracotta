@@ -51,13 +51,14 @@ type Recipes = BTreeMap<String, PartBlueprint>;
 pub struct StudioSamples {
     cards: &'static [(&'static str, &'static [u8])],
     pack: Option<&'static [u8]>,
+    curated_only: bool,
     recipes: Arc<OnceLock<Result<Recipes, String>>>,
 }
 
 impl StudioSamples {
     /// Each entry pairs a stable starter ID with a self-contained PNG card.
     pub fn new(cards: &'static [(&'static str, &'static [u8])]) -> Self {
-        Self { cards, pack: None, recipes: default() }
+        Self { cards, pack: None, curated_only: false, recipes: default() }
     }
 
     /// Append loose parts without inventing a starter creature. The JSON
@@ -65,6 +66,12 @@ impl StudioSamples {
     /// The tray and programmatic edits address each one as sample-<id>.
     pub fn with_part_pack(self, pack: &'static [u8]) -> Self {
         Self { pack: Some(pack), recipes: default(), ..self }
+    }
+
+    /// Use only the curated JSON part pack for the tray instead of extracting
+    /// every raw attachment and torso from the starter cards.
+    pub fn with_curated_part_pack(self, pack: &'static [u8]) -> Self {
+        Self { pack: Some(pack), curated_only: true, recipes: default(), ..self }
     }
 
     pub fn ids(&self) -> impl Iterator<Item = &'static str> + '_ {
@@ -93,11 +100,13 @@ impl StudioSamples {
                         parts.insert(format!("sample-{id}"), item);
                     }
                 }
-                for id in self.ids() {
-                    for recipe in creature_parts(&self.open(id)?)? {
-                        let key = format!("sample-{}", recipe.name.to_lowercase().replace(' ', "-"));
-                        if parts.insert(key.clone(), recipe).is_some() {
-                            return Err(format!("Duplicate example part '{key}'"));
+                if !self.curated_only {
+                    for id in self.ids() {
+                        for recipe in creature_parts(&self.open(id)?)? {
+                            let key = format!("sample-{}", recipe.name.to_lowercase().replace(' ', "-"));
+                            if parts.insert(key.clone(), recipe).is_some() {
+                                return Err(format!("Duplicate example part '{key}'"));
+                            }
                         }
                     }
                 }

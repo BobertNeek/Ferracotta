@@ -21,7 +21,7 @@ mod part;
 pub mod regions;
 pub use regions::{bake_regions, SurfacePiece, SurfaceRegion};
 pub mod topology;
-pub use part::PartBlueprint;
+pub use part::{PartBlueprint, SocketAlignment};
 #[cfg(any(feature = "metrics", test))]
 pub mod metrics;
 pub mod sdf;
@@ -309,7 +309,7 @@ mod tests {
     #[test]
     fn all_starter_catalog_parts_bake_non_empty_procedural_meshes() {
         let catalog = PartCatalog::starter_library();
-        assert_eq!(catalog.len(), 90);
+        assert_eq!(catalog.len(), 96);
         for cat in STARTER_PART_CATEGORIES {
             let count = catalog.iter_category(cat).count();
             assert!(count >= 6, "category '{cat}' has only {count} starter parts");

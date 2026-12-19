@@ -15,7 +15,7 @@ pub(super) enum Stock<'a> {
 
 pub(super) fn label(kind: PartCategory) -> &'static str {
     if kind == PartCategory::Slime {
-        STARTER_PART_CATEGORIES[10]
+        "Slime & Extra"
     } else {
         kind.title()
     }

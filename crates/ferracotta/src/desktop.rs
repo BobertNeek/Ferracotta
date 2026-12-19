@@ -27,7 +27,7 @@ fn samples() -> bevy_ferracotta::editor::StudioSamples {
         ("ochre", include_bytes!("../assets/creatures/Ochre.png")),
         ("forest", include_bytes!("../assets/creatures/Forest.png")),
     ])
-    .with_part_pack(include_bytes!("../assets/parts.json"))
+    .with_curated_part_pack(include_bytes!("../assets/parts.json"))
 }
 
 fn starter_ids() -> Vec<&'static str> {
