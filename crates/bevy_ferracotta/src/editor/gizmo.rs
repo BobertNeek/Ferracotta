@@ -38,7 +38,7 @@ struct RingDrag {
 
 impl RingDrag {
     fn begin(path: &Path, cursor: Vec2) -> Option<Self> {
-        if !path.ring {
+        if !path.ring || path.points.len() < 5 || !cursor.is_finite() {
             return None;
         }
         let quarter = (path.points.len() - 1) / 4;
@@ -47,6 +47,9 @@ impl RingDrag {
         // An edge-on ring projects to a line. Drag along it instead of
         // amplifying tiny pointer movements across its narrow axis.
         let axis = basis.x_axis.length_squared().max(basis.y_axis.length_squared());
+        if !basis.is_finite() || !center.is_finite() {
+            return None;
+        }
         if basis.determinant().abs() < axis * 0.20 || axis <= f32::EPSILON {
             return None;
         }
@@ -75,7 +78,13 @@ pub(super) struct Drag {
 
 pub(super) fn plane(camera: &Camera, view: &GlobalTransform, p: Vec2) -> Option<Vec3> {
     let ray = camera.viewport_to_world(view, p).ok()?;
-    Some(ray.get_point(0.45 / ray.direction.dot(*view.forward())))
+    let denom = ray.direction.dot(*view.forward());
+    // Grazing or degenerate rays would place guides at infinity.
+    if !ray.origin.is_finite() || !ray.direction.is_finite() || denom.is_nan() || denom <= 1e-4 {
+        return None;
+    }
+    let point = ray.get_point(0.45 / denom);
+    point.is_finite().then_some(point)
 }
 /// Local-space distance per pixel on the plane through the grabbed point.
 /// A viewport ray starts on the near plane, not at the camera origin.
@@ -86,17 +95,28 @@ pub(super) fn drag_steps(
     point: Vec3,
     cursor: Vec2,
 ) -> Option<(Vec3, Vec3)> {
+    if !visual.scale.is_finite() || visual.scale.abs().min_element() <= 1e-5 || !cursor.is_finite() {
+        return None;
+    }
     let through = visual.transform_point(point);
+    if !through.is_finite() {
+        return None;
+    }
     let at = |p| {
         let ray = camera.viewport_to_world(view, p).ok()?;
+        if !ray.origin.is_finite() || !ray.direction.is_finite() {
+            return None;
+        }
         let distance = ray.intersect_plane(through, InfinitePlane3d::new(view.forward()))?;
-        Some(ray.get_point(distance))
+        // A grazing ray meets the plane absurdly far away.
+        (distance.is_finite() && distance < 1e4).then(|| ray.get_point(distance))
     };
     let origin = at(cursor)?;
     let step = |axis| {
         // Use a wider baseline to keep subpixel precision at high zoom.
         let delta = at(cursor + axis * 16.)? - origin;
-        Some(visual.rotation.inverse() * delta / (16. * visual.scale))
+        let step = visual.rotation.inverse() * delta / (16. * visual.scale);
+        step.is_finite().then_some(step)
     };
     Some((step(Vec2::X)?, step(Vec2::Y)?))
 }
@@ -274,7 +294,11 @@ impl Overlay {
                     let d = (pair[0] + v * t).distance(cursor);
                     if d < distance && d < 10. {
                         distance = d;
-                        nearest = Some((path, v.normalize_or(Vec2::X)));
+                        // Front and back arcs of an edge-on ring overlap with
+                        // opposite tangents; pick one sign deterministically.
+                        let t = v.normalize_or(Vec2::X);
+                        let flip = if t.x.abs() >= t.y.abs() { t.x < 0. } else { t.y < 0. };
+                        nearest = Some((path, if flip { -t } else { t }));
                     }
                 }
             } else if let Some(&tip) = path.points.last() {
@@ -528,7 +552,14 @@ impl Drag {
                     .first()
                     .copied()
                     .ok_or("Select a body socket")?;
-                let v = Vec3::from_array(p.position) + self.x_step * movement.x + self.y_step * movement.y;
+                let mut v = Vec3::from_array(p.position) + self.x_step * movement.x + self.y_step * movement.y;
+                if !v.is_finite() {
+                    return Ok(());
+                }
+                if a.symmetry == SymmetryMode::Centerline {
+                    // The surface keeps centerline parts on x = 0.
+                    v.x = 0.;
+                }
                 a.anchor = sdf.cage_anchor(v.clamp(Vec3::splat(-3.8), Vec3::splat(3.8)).to_array(), p.normal);
                 if next.validate().is_err() {
                     return Err("Keep the part closer to its socket");
@@ -560,11 +591,7 @@ impl Drag {
                 let delta_px = if self.started { inc } else { movement };
                 let mut step = self.x_step * delta_px.x + self.y_step * delta_px.y;
                 if !shift {
-                    step.z = if self.x_step.z.abs() > 1e-5 {
-                        self.x_step.length() * delta_px.x * self.x_step.z.signum()
-                    } else {
-                        0.
-                    };
+                    // Project onto the sagittal plane; z keeps both screen axes.
                     step.x = 0.;
                 }
                 if let BodyCore::SdfSpine { nodes, .. } = &mut current.core {
@@ -576,25 +603,44 @@ impl Drag {
             Handle::Lift => {
                 let mut step = self.x_step * movement.x + self.y_step * movement.y;
                 if !shift {
-                    // Preserve symmetry. Project horizontal motion onto the sagittal plane.
-                    step.z = if self.x_step.z.abs() > 1e-5 {
-                        self.x_step.length() * movement.x * self.x_step.z.signum()
-                    } else {
-                        0.
-                    };
+                    // Preserve symmetry. Project motion onto the sagittal plane.
                     step.x = 0.;
+                }
+                if !step.is_finite() {
+                    return Ok(());
                 }
                 // Raising the hips without extending the legs would be
                 // cancelled by the floor correction in the pose solver.
                 if let BodyCore::SdfSpine { nodes, .. } = &mut next.core {
+                    let leg_reach = |part: &ModularAttachment| {
+                        let chain = part.limb_chain.as_ref()?;
+                        (part.role == PartRole::LocomotionLimb).then(|| {
+                            let scale = part.scale.iter().sum::<f32>() / 3.;
+                            (chain.segments.iter().map(|s| s.length).sum::<f32>() * scale * 0.86).max(0.01)
+                        })
+                    };
+                    // Limit the lift to what both the torso and every leg can
+                    // follow so the legs never stretch for a clamped torso.
+                    let (mut lo, mut hi) = nodes.iter().fold((f32::NEG_INFINITY, f32::INFINITY), |(lo, hi), n| {
+                        (lo.max(0.02 - n.position[1]), hi.min(3.8 - n.position[1]))
+                    });
+                    for part in &next.attachments {
+                        let (Some(reach), Some(chain)) = (leg_reach(part), &part.limb_chain) else { continue };
+                        for s in &chain.segments {
+                            let len = s.length.max(1e-4);
+                            lo = lo.max((0.05 / len - 1.) * reach);
+                            hi = hi.min((1.5 / len - 1.) * reach);
+                        }
+                    }
+                    let (lo, hi) = (lo.min(0.), hi.max(0.));
+                    step.y = if lo <= hi { step.y.clamp(lo, hi) } else { 0. };
                     for part in &mut next.attachments {
-                        if part.role != PartRole::LocomotionLimb {
+                        let Some(reach) = leg_reach(&*part) else { continue };
+                        let Some(chain) = &mut part.limb_chain else { continue };
+                        let ratio = 1. + step.y / reach;
+                        if !ratio.is_finite() {
                             continue;
                         }
-                        let Some(chain) = &mut part.limb_chain else { continue };
-                        let scale = part.scale.iter().sum::<f32>() / 3.;
-                        let reach = chain.segments.iter().map(|s| s.length).sum::<f32>() * scale * 0.86;
-                        let ratio = 1. + step.y / reach.max(0.01);
                         for s in &mut chain.segments {
                             s.length = (s.length * ratio).clamp(0.05, 1.5);
                         }
@@ -627,7 +673,7 @@ impl Drag {
 /// the chain goes taut, keeping every segment within organic stretch/compression
 /// bounds instead of snapping rigidly or kinking at one vertebra.
 fn pull_spine_rope(nodes: &mut [SpineNode], anchor: usize, step: Vec3, rest_lengths: &[f32]) {
-    if anchor >= nodes.len() {
+    if anchor >= nodes.len() || !step.is_finite() {
         return;
     }
     let clamp_pos = |v: Vec3| v.clamp(Vec3::new(-3.8, 0.02, -3.8), Vec3::splat(3.8));
@@ -639,33 +685,68 @@ fn pull_spine_rope(nodes: &mut [SpineNode], anchor: usize, step: Vec3, rest_leng
     if move_len <= 1e-6 {
         return;
     }
-    let substeps = (move_len / 0.04).ceil().clamp(1., 32.) as usize;
-    let sub_step = step / substeps as f32;
-    let sub_len = sub_step.length();
+    // Keep the 0.04 resolution across the whole editable box (diagonal ~13.2).
+    let substeps = (move_len.min(16.) / 0.04).ceil().clamp(1., 400.) as usize;
+    let sub_step = step.clamp_length_max(16.) / substeps as f32;
     let mut pos: Vec<Vec3> = nodes.iter().map(|n| Vec3::from_array(n.position)).collect();
 
-    let constrain_link = |pos: &mut [Vec3], parent: usize, child: usize, edge: usize| {
+    let constrain_link = |pos: &mut [Vec3], parent: usize, child: usize, edge: usize, step_len: f32| {
         let rest = rest_lengths.get(edge).copied().unwrap_or(0.18).max(0.06);
         let max_len = rest * 1.08;
         let min_len = rest * 0.72;
         let delta = pos[child] - pos[parent];
         let dist = delta.length();
         let dir = if dist > 1e-4 { delta / dist } else { Vec3::new(0., 0., if child > parent { 1. } else { -1. }) };
+        let relax = (step_len / rest).clamp(0., 0.5) * 0.35;
         let target_dist = if dist > max_len {
             max_len
         } else if dist > rest {
-            let relax = (sub_len / rest).clamp(0., 0.5) * 0.35;
             dist - (dist - rest) * relax
         } else if dist < min_len {
             min_len
+        } else if dist < rest {
+            // Compressed links ease back toward rest like stretched ones.
+            dist + (rest - dist) * relax
         } else {
             return;
         };
-        pos[child] = clamp_pos(pos[parent] + dir * target_dist);
+        let desired = pos[parent] + dir * target_dist;
+        let mut placed = clamp_pos(desired);
+        if (placed - pos[parent]).length() < min_len {
+            // A floor or wall clipped the link: slide along the free axes
+            // instead of collapsing the segment into the boundary.
+            let clamped = desired.cmpne(placed);
+            let offset = placed - pos[parent];
+            let fixed = Vec3::select(clamped, offset, Vec3::ZERO);
+            let mut free = Vec3::select(clamped, Vec3::ZERO, offset);
+            if free.length_squared() < 1e-10 {
+                let s = if child > parent { 1. } else { -1. };
+                free = if !clamped.z {
+                    Vec3::Z * s
+                } else if !clamped.y {
+                    Vec3::Y
+                } else {
+                    Vec3::X * s
+                };
+            }
+            let need = target_dist * target_dist - fixed.length_squared();
+            if need > 0. {
+                placed = clamp_pos(pos[parent] + fixed + free * (need.sqrt() / free.length()));
+            }
+        }
+        pos[child] = placed;
     };
 
     for _ in 0..substeps {
-        pos[anchor] = clamp_pos(pos[anchor] + sub_step);
+        // Neighbors follow the anchor's actual travel, so a node pinned at a
+        // floor or wall cannot drag the rest of the spine flat against it.
+        let old = pos[anchor];
+        pos[anchor] = clamp_pos(old + sub_step);
+        let actual = pos[anchor] - old;
+        if actual.length_squared() <= 1e-12 {
+            continue;
+        }
+        let step_len = actual.length();
         for (i, p) in pos.iter_mut().enumerate() {
             if i == anchor {
                 continue;
@@ -673,15 +754,15 @@ fn pull_spine_rope(nodes: &mut [SpineNode], anchor: usize, step: Vec3, rest_leng
             let hops = i.abs_diff(anchor);
             let bend_weight = 0.28 * 0.42_f32.powi(hops as i32 - 1);
             if bend_weight > 0.004 {
-                *p = clamp_pos(*p + sub_step * bend_weight);
+                *p = clamp_pos(*p + actual * bend_weight);
             }
         }
         for _ in 0..2 {
             for child in (0..anchor).rev() {
-                constrain_link(&mut pos, child + 1, child, child);
+                constrain_link(&mut pos, child + 1, child, child, step_len);
             }
             for child in (anchor + 1)..pos.len() {
-                constrain_link(&mut pos, child - 1, child, child - 1);
+                constrain_link(&mut pos, child - 1, child, child - 1, step_len);
             }
         }
     }
@@ -877,4 +958,124 @@ fn dragging_a_spine_node_pulls_neighbors_like_a_heavy_rope() {
     comp.blueprint.validate().unwrap();
     assert_eq!(history.undo_stack.len(), 1);
     assert_eq!(history.undo(comp.blueprint), Some(before));
+}
+
+#[test]
+fn spine_rope_rejects_bad_steps_and_respects_floor_and_walls() {
+    let line = |y: f32, z0: f32, gap: f32| -> Vec<SpineNode> {
+        (0..5).map(|i| SpineNode::new([0., y, z0 + i as f32 * gap], 0.16)).collect()
+    };
+    let rest = vec![0.25; 4];
+    let positions = |nodes: &[SpineNode]| nodes.iter().map(|n| Vec3::from_array(n.position)).collect::<Vec<_>>();
+
+    // Non-finite steps leave the chain untouched.
+    for bad in [Vec3::NAN, Vec3::new(f32::INFINITY, 0., 0.), Vec3::new(0., f32::NAN, 0.1)] {
+        let mut nodes = line(0.6, -0.5, 0.25);
+        let before = positions(&nodes);
+        pull_spine_rope(&mut nodes, 4, bad, &rest);
+        assert_eq!(positions(&nodes), before);
+    }
+
+    // A large jump stays finite and inside the rope bounds.
+    let mut nodes = line(0.6, -0.5, 0.25);
+    pull_spine_rope(&mut nodes, 4, Vec3::new(0., 3., 4.), &rest);
+    assert!(positions(&nodes).iter().all(|p| p.is_finite()));
+    for (i, w) in nodes.windows(2).enumerate() {
+        let d = Vec3::from_array(w[1].position).distance(Vec3::from_array(w[0].position));
+        assert!(d >= rest[i] * 0.70 && d <= rest[i] * 1.10, "segment {i} length {d} after a large jump");
+    }
+
+    // A node already on the floor cannot drag its neighbors flat.
+    let mut nodes = line(0.6, -0.5, 0.25);
+    nodes[4].position[1] = 0.02;
+    let before = positions(&nodes);
+    pull_spine_rope(&mut nodes, 4, Vec3::new(0., -0.5, 0.), &rest);
+    assert_eq!(positions(&nodes), before, "floor-pinned anchor should not move the spine");
+
+    // Driving into the floor/wall corner slides links instead of collapsing them.
+    let mut nodes = line(0.3, 2.8, 0.25);
+    for _ in 0..5 {
+        pull_spine_rope(&mut nodes, 4, Vec3::new(0., -1., 1.), &rest);
+    }
+    for (i, w) in nodes.windows(2).enumerate() {
+        let d = Vec3::from_array(w[1].position).distance(Vec3::from_array(w[0].position));
+        assert!(d >= rest[i] * 0.70, "segment {i} collapsed to {d} in the corner");
+    }
+    assert!(nodes.iter().all(|n| n.position[1] >= 0.02 - 1e-6 && n.position[2] <= 3.8 + 1e-6));
+
+    // Compressed links ease back toward rest.
+    let mut nodes = line(0.6, -0.4, 0.2);
+    pull_spine_rope(&mut nodes, 4, Vec3::new(0., 0.05, 0.), &rest);
+    let d_near = Vec3::from_array(nodes[4].position).distance(Vec3::from_array(nodes[3].position));
+    let d_tail = Vec3::from_array(nodes[1].position).distance(Vec3::from_array(nodes[0].position));
+    assert!(d_near > 0.204, "compressed anchor link should relax toward rest, got {d_near}");
+    assert!(d_tail > 0.200, "compressed tail link should not shrink further, got {d_tail}");
+}
+
+#[test]
+fn sagittal_drag_is_continuous_near_front_view_and_keeps_pitched_depth() {
+    let (mut app, _, actor, _) = super::tests::pointer_fixture();
+    let w = app.world_mut();
+    let before = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    let (camera, view) = w.query_filtered::<(&Camera, &GlobalTransform), With<StudioCamera>>().single(w).unwrap();
+    let node = |bp: &CreatureBlueprint| match &bp.core {
+        BodyCore::SdfSpine { nodes, .. } => Vec3::from_array(nodes[0].position),
+        _ => panic!("expected spine"),
+    };
+    let start = Vec2::new(400., 300.);
+    let k = 0.004;
+    let run = |yaw: f32, pitch: f32, movement: Vec2| {
+        let mut drag = Drag::move_node(0, start, &before, &Transform::IDENTITY, camera, view);
+        drag.x_step = Vec3::new(yaw.cos(), 0., -yaw.sin()) * k;
+        drag.y_step = Vec3::new(0., -pitch.cos(), pitch.sin()) * k;
+        let mut comp = CreatureBlueprintComponent::new(before.clone());
+        let mut history = StudioHistory::default();
+        drag.update(start + movement, false, &mut comp, &mut history).unwrap();
+        node(&comp.blueprint) - node(&before)
+    };
+    let sideways = [0., 0.001, -0.001].map(|yaw| run(yaw, 0., Vec2::new(20., 0.)));
+    for d in sideways {
+        assert!(d.z.abs() < 1e-3 && d.x == 0., "front-view sideways drag rocketed along z: {d:?}");
+    }
+    assert!((sideways[1].z - sideways[2].z).abs() < 1e-3, "no sign flip across yaw = 0");
+    let pitched = run(0., 0.8, Vec2::new(0., 20.));
+    assert!((pitched.z - 0.8_f32.sin() * k * 20.).abs() < 1e-4, "pitched vertical drag lost depth: {pitched:?}");
+
+    // Degenerate projections return None instead of NaN steps.
+    assert!(drag_steps(camera, view, &Transform::from_scale(Vec3::ZERO), Vec3::ZERO, start).is_none());
+    assert!(drag_steps(camera, view, &Transform::IDENTITY, Vec3::ZERO, Vec2::NAN).is_none());
+    assert!(plane(camera, view, Vec2::NAN).is_none());
+    assert!(plane(camera, view, start).is_some_and(|p| p.is_finite()));
+}
+
+#[test]
+fn lifting_into_the_floor_scales_legs_only_as_far_as_the_torso_moves() {
+    let (mut app, _, actor, _) = super::tests::pointer_fixture();
+    let w = app.world_mut();
+    let before = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    let (camera, view) = w.query_filtered::<(&Camera, &GlobalTransform), With<StudioCamera>>().single(w).unwrap();
+    let start = Vec2::new(400., 300.);
+    let mut drag = Drag::lift(start, &before, &Transform::IDENTITY, camera, view);
+    drag.x_step = Vec3::X * 0.004;
+    drag.y_step = Vec3::NEG_Y * 0.01;
+    let mut comp = CreatureBlueprintComponent::new(before.clone());
+    let mut history = StudioHistory::default();
+    drag.update(start + Vec2::new(0., 2000.), false, &mut comp, &mut history).unwrap();
+    let (BodyCore::SdfSpine { nodes: old, .. }, BodyCore::SdfSpine { nodes: new, .. }) =
+        (&before.core, &comp.blueprint.core)
+    else {
+        panic!("expected spine")
+    };
+    assert!(new.iter().all(|n| n.position[1] >= 0.02 - 1e-6 && n.position[1].is_finite()));
+    let dy = new[0].position[1] - old[0].position[1];
+    for (a, b) in before.attachments.iter().zip(&comp.blueprint.attachments) {
+        let (PartRole::LocomotionLimb, Some(ca), Some(cb)) = (a.role, &a.limb_chain, &b.limb_chain) else { continue };
+        let scale = a.scale.iter().sum::<f32>() / 3.;
+        let reach = (ca.segments.iter().map(|s| s.length).sum::<f32>() * scale * 0.86).max(0.01);
+        for (sa, sb) in ca.segments.iter().zip(&cb.segments) {
+            assert!(sb.length >= 0.05 - 1e-6);
+            let ratio = sb.length / sa.length;
+            assert!((ratio - (1. + dy / reach)).abs() < 1e-3, "leg ratio {ratio} does not match torso drop {dy}");
+        }
+    }
 }

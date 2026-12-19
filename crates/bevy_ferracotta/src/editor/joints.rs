@@ -281,11 +281,21 @@ impl Handles<'_> {
     }
 
     pub fn snap(&self, desc: &ferracotta_core::PartDescriptor, cursor: Vec2) -> Option<HoverSnapTarget> {
-        let (limb, _) = self
-            .sockets(desc)
-            .map(|(l, p)| (l, p.distance(cursor)))
-            .filter(|&(_, d)| d <= self.scale() * 26.)
-            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        let s = self.scale();
+        let depth = |l: &SolvedLimbPose| {
+            let tip = Vec3::from_array(*l.joints.last()?);
+            let d = (self.visual.transform_point(tip) - self.view.translation()).dot(*self.view.forward());
+            d.is_finite().then_some(d)
+        };
+        let near: Vec<_> =
+            self.sockets(desc).map(|(l, p)| (l, p.distance(cursor))).filter(|&(_, d)| d <= s * 26.).collect();
+        let best = near.iter().map(|&(_, d)| d).min_by(f32::total_cmp)?;
+        // Left and right sockets overlap in side views. Prefer the one in
+        // front instead of snapping onto the occluded far limb.
+        let (limb, _) = near.into_iter().filter(|&(_, d)| d <= best + s * 10.).min_by(|a, b| {
+            let (da, db) = (depth(a.0).unwrap_or(f32::MAX), depth(b.0).unwrap_or(f32::MAX));
+            da.total_cmp(&db).then(a.1.total_cmp(&b.1))
+        })?;
         let seg = limb.joints.len().checked_sub(2)?;
         let tip = *limb.joints.last()?;
         let normal = math::normalize_or(math::sub(tip, limb.joints[seg]), [0., 0., -1.]);

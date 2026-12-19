@@ -134,26 +134,38 @@ pub(super) fn setup(mut cmd: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
 }
 
 fn goal(ray: Ray3d) -> Option<Vec2> {
+    let inside = |p: Vec3| (p.xz().length() < 5.62).then_some(p.xz().clamp_length_max(4.9));
     // March over the height field, then refine the first crossing. Looking
     // above the horizon should never send the subject to the far rim.
-    let mut t = 0.;
+    // Nothing stands above the platform, so a far camera starts just over it.
+    let mut t = if ray.direction.y < -1e-4 { ((ray.origin.y - HEIGHT - 0.02) / -ray.direction.y).max(0.) } else { 0. };
     for _ in 0..180 {
         let p = ray.get_point(t);
         let d = p.y - terrain(p.xz()).height;
         if d < 0.005 {
-            return (p.xz().length() < 5.62).then_some(p.xz().clamp_length_max(4.9));
+            return inside(p);
         }
         t += (d * 0.8).clamp(0.008, 0.14);
     }
-    // Analytic ground-plane fallback when zoomed far out beyond the raymarch span.
-    if ray.direction.y < -1e-4 && ray.origin.y > 0. {
-        let t_plane = -ray.origin.y / ray.direction.y;
-        let p = ray.get_point(t_plane);
-        if p.xz().length() < 5.62 {
-            return Some(p.xz().clamp_length_max(4.9));
-        }
+    // A grazing ray can outrun the march. Intersect the surfaces directly.
+    surface(ray).and_then(inside)
+}
+
+// The nearest crossing of the platform top, the ramp or the floor that lies
+// on the height field itself.
+fn surface(ray: Ray3d) -> Option<Vec3> {
+    let (o, d) = (ray.origin, *ray.direction);
+    if o.y <= 0. {
+        return None;
     }
-    None
+    let slope = HEIGHT / (RAMP_HIGH - RAMP_LOW);
+    [(HEIGHT - o.y) / d.y, (slope * (o.x - RAMP_LOW) - o.y) / (d.y - slope * d.x), -o.y / d.y]
+        .into_iter()
+        .filter(|t| t.is_finite() && *t > 0.)
+        .map(|t| (t, ray.get_point(t)))
+        .filter(|(_, p)| (p.y - terrain(p.xz()).height).abs() < 1e-3)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, p)| p)
 }
 
 impl Drive {
@@ -307,6 +319,9 @@ pub(super) fn update(
             driver.expression =
                 if drive.response > 0. { CreatureExpression::Curious } else { CreatureExpression::Neutral };
             let k = (drive.response * std::f32::consts::PI / 0.36).sin().max(0.) * 0.045;
+            // A released hold or tilt must not float through the bounce.
+            tf.translation = Vec3::ZERO;
+            tf.rotation = Quat::IDENTITY;
             tf.scale = Vec3::new(1. - k * 0.42, 1. + k, 1. - k * 0.42);
         } else if *tf != Transform::IDENTITY {
             *tf = Transform::IDENTITY;
@@ -472,9 +487,30 @@ fn movement_follows_the_view_honors_ramp_and_returns_to_ground() {
 }
 
 #[test]
+fn far_clicks_land_on_the_raised_platform_and_ramp() {
+    // A zoomed-out camera (framing::MAX_DISTANCE) aimed at the platform top.
+    let top = Vec3::new(RAMP_HIGH + 0.55, HEIGHT, RAMP_Z);
+    let back = Vec3::new(0., 0.35f32.sin(), 0.35f32.cos());
+    let ray = Ray3d::new(top + back * framing::MAX_DISTANCE, Dir3::new(-back).unwrap());
+    let hit = goal(ray).expect("far ray should land on the platform");
+    assert!(hit.distance(top.xz()) < 0.02, "expected {:?}, got {hit:?}", top.xz());
+    assert_eq!(terrain(hit).height, HEIGHT);
+    // A grazing ray onto the ramp intersects the ramp, not the floor beneath it.
+    let slope = HEIGHT / (RAMP_HIGH - RAMP_LOW);
+    let mid = Vec3::new(1.69, (1.69 - RAMP_LOW) * slope, RAMP_Z);
+    let dir = Vec3::new(0.05f32.cos(), -0.05f32.sin(), 0.);
+    let ray = Ray3d::new(mid - dir * framing::MAX_DISTANCE, Dir3::new(dir).unwrap());
+    let p = surface(ray).expect("grazing ray should meet the ramp");
+    assert!(p.distance(mid) < 1e-3, "expected {mid:?}, got {p:?}");
+    // Looking above the horizon still never lands.
+    let up = Ray3d::new(Vec3::new(0., 2., 9.), Dir3::new(Vec3::new(0., 0.2, -1.)).unwrap());
+    assert_eq!(surface(up), None);
+}
+
+#[test]
 fn arena_exit_while_performing_jump_pause_and_follower_ground() {
     use bevy::ecs::system::RunSystemOnce;
-    // 1. Analytic ground-plane fallback hits from a far/high camera beyond 180 raymarch steps (25.2m).
+    // 1. A far/high camera ray lands even though it starts beyond 180 raymarch steps (25.2m).
     let far_ray = Ray3d::new(Vec3::new(0.0, 35.0, 20.0), Dir3::new(Vec3::new(0.0, -35.0, -20.0)).unwrap());
     let hit = goal(far_ray).expect("far camera ray should land via analytic plane fallback");
     assert!(hit.length() < 0.1, "expected origin hit, got {hit:?}");

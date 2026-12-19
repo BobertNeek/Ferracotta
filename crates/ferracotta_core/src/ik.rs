@@ -10,7 +10,7 @@ use std::f32::consts::TAU;
 use serde::{Deserialize, Serialize};
 
 use crate::blueprint::{AttachmentAnchor, CreatureBlueprint, LimbChain, PartRole, SymmetryMode};
-use crate::math::{add, cross, distance, dot, len, lerp, lerp3, mirror_x, normalize_or, scale, sub};
+use crate::math::{add, all_finite, cross, distance, dot, len, lerp, lerp3, mirror_x, normalize_or, scale, sub};
 use crate::sdf::SpineSdf;
 
 /// High-level activity supplied by the host.
@@ -55,17 +55,19 @@ pub struct SolvedCreaturePose {
 ///
 /// Returns `[root, mid_joint, end_effector]` guaranteed to be finite and respect bone lengths.
 pub fn solve_two_bone_ik(root: [f32; 3], target: [f32; 3], len1: f32, len2: f32, pole_dir: [f32; 3]) -> [[f32; 3]; 3] {
-    let l1 = len1.max(1.0e-3);
-    let l2 = len2.max(1.0e-3);
+    let root = if all_finite(root) { root } else { [0.0; 3] };
+    let target = if all_finite(target) { target } else { root };
+    let l1 = if len1.is_finite() { len1.clamp(1.0e-3, 1.0e4) } else { 1.0e-3 };
+    let l2 = if len2.is_finite() { len2.clamp(1.0e-3, 1.0e4) } else { 1.0e-3 };
     let to_target = sub(target, root);
     let raw_dist = len(to_target);
     let dir = normalize_or(to_target, [0.0, -1.0, 0.0]);
 
     let min_reach = (l1 - l2).abs() + 1.0e-3;
-    let max_reach = (l1 + l2) - 1.0e-3;
-    let d = raw_dist.clamp(min_reach, max_reach);
+    let max_reach = ((l1 + l2) - 1.0e-3).max(min_reach);
+    let d = if raw_dist.is_finite() { raw_dist.clamp(min_reach, max_reach) } else { max_reach };
 
-    // Law of cosines for angle at root between `dir` and upper bone.
+    // Law of cosines for angle at root between `dir` and upper bone (l1, l2 <= 1e4 avoids f32 overflow).
     let cos_angle = ((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d)).clamp(-1.0, 1.0);
     let sin_angle = (1.0 - cos_angle * cos_angle).max(0.0).sqrt();
 
@@ -92,14 +94,18 @@ pub fn solve_fabrik(
     pole_dir: [f32; 3],
     iterations: u8,
 ) -> Vec<[f32; 3]> {
+    let root = if all_finite(root) { root } else { [0.0; 3] };
+    let target = if all_finite(target) { target } else { root };
     if segment_lengths.is_empty() {
         return vec![root];
     }
+    let clean_len = |l: f32| if l.is_finite() { l.clamp(1.0e-3, 1.0e4) } else { 1.0e-3 };
     if segment_lengths.len() == 2 {
-        return solve_two_bone_ik(root, target, segment_lengths[0], segment_lengths[1], pole_dir).to_vec();
+        return solve_two_bone_ik(root, target, clean_len(segment_lengths[0]), clean_len(segment_lengths[1]), pole_dir)
+            .to_vec();
     }
 
-    let total_len: f32 = segment_lengths.iter().map(|&l| if l.is_finite() { l.max(1.0e-3) } else { 1.0e-3 }).sum();
+    let total_len: f32 = segment_lengths.iter().map(|&l| clean_len(l)).sum();
     let to_target = sub(target, root);
     let dist = len(to_target);
     let dir = normalize_or(to_target, [0.0, -1.0, 0.0]);
@@ -111,17 +117,17 @@ pub fn solve_fabrik(
     let mut cur = root;
     for (i, &seg_len) in segment_lengths.iter().enumerate() {
         let bend = if i < segment_lengths.len() / 2 { 0.12 } else { -0.12 };
-        let seg_len = if seg_len.is_finite() { seg_len.max(1.0e-3) } else { 1.0e-3 };
+        let seg_len = clean_len(seg_len);
         let step_dir = normalize_or(add(dir, scale(pole, bend)), dir);
         cur = add(cur, scale(step_dir, seg_len));
         joints.push(cur);
     }
 
-    if dist >= total_len - 1.0e-4 {
+    if !dist.is_finite() || dist >= total_len - 1.0e-4 {
         let mut p = root;
         joints[0] = root;
         for (i, &seg_len) in segment_lengths.iter().enumerate() {
-            let seg_len = if seg_len.is_finite() { seg_len.max(1.0e-3) } else { 1.0e-3 };
+            let seg_len = clean_len(seg_len);
             p = add(p, scale(dir, seg_len));
             joints[i + 1] = p;
         }
@@ -133,7 +139,7 @@ pub fn solve_fabrik(
         // Backward pass from target to root.
         joints[n - 1] = target;
         for i in (0..n - 1).rev() {
-            let seg_len = if segment_lengths[i].is_finite() { segment_lengths[i].max(1.0e-3) } else { 1.0e-3 };
+            let seg_len = clean_len(segment_lengths[i]);
             let d = normalize_or(sub(joints[i], joints[i + 1]), [0.0, 1.0, 0.0]);
             joints[i] = add(joints[i + 1], scale(d, seg_len));
         }
@@ -141,7 +147,7 @@ pub fn solve_fabrik(
         // Forward pass pinning root back in place.
         joints[0] = root;
         for i in 0..n - 1 {
-            let seg_len = if segment_lengths[i].is_finite() { segment_lengths[i].max(1.0e-3) } else { 1.0e-3 };
+            let seg_len = clean_len(segment_lengths[i]);
             let d = normalize_or(sub(joints[i + 1], joints[i]), [0.0, -1.0, 0.0]);
             joints[i + 1] = add(joints[i], scale(d, seg_len));
         }
@@ -165,7 +171,8 @@ pub fn solve_leg_chain(
     mirrored: bool,
     iterations: u8,
 ) -> Vec<[f32; 3]> {
-    let clamped: Vec<f32> = segment_lengths.iter().map(|&l| l.max(0.03)).collect();
+    let clamped: Vec<f32> =
+        segment_lengths.iter().map(|&l| if l.is_finite() { l.clamp(0.03, 1.0e4) } else { 0.03 }).collect();
     if part_id == "leg-insect" && clamped.len() == 3 {
         let side = if mirrored { -1.0 } else { 1.0 };
         let lower_span = (clamped[1] + clamped[2]) * 0.94;
@@ -203,10 +210,14 @@ pub fn resolve_limb_joint_points(
     let Some(chain) = &parent.limb_chain else {
         return Vec::new();
     };
-    let seg_idx = usize::from(*segment_index).min(chain.segments.len().saturating_sub(1));
+    if chain.segments.is_empty() {
+        return Vec::new();
+    }
+    let t_clamped = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
+    let seg_idx = usize::from(*segment_index).min(chain.segments.len() - 1);
     let seg = chain.segments[seg_idx];
     let mean_scale = ((parent.scale[0] + parent.scale[1] + parent.scale[2]) / 3.0).max(0.1);
-    let radius = lerp(seg.start_radius, seg.end_radius, t.clamp(0.0, 1.0)) * mean_scale;
+    let radius = lerp(seg.start_radius, seg.end_radius, t_clamped) * mean_scale;
 
     let matching_limbs: Vec<&SolvedLimbPose> =
         pose.limbs.iter().filter(|l| l.attachment_id == *parent_attachment_id).collect();
@@ -222,12 +233,17 @@ pub fn resolve_limb_joint_points(
         }
         let a = solved.joints[seg_idx];
         let b = solved.joints[seg_idx + 1];
-        let center = lerp3(a, b, t.clamp(0.0, 1.0));
+        let center = lerp3(a, b, t_clamped);
         let bone_axis = normalize_or(sub(b, a), [0.0, -1.0, 0.0]);
 
         let push_point = |dir_in: [f32; 3], is_mirrored: bool, dst: &mut Vec<SolvedLimbAttachmentPoint>| {
             let perp = sub(dir_in, scale(bone_axis, dot(dir_in, bone_axis)));
-            let normal = normalize_or(perp, dir_in);
+            let fallback = if bone_axis[0].abs() < 0.9 {
+                normalize_or(cross(bone_axis, [1.0, 0.0, 0.0]), [1.0, 0.0, 0.0])
+            } else {
+                normalize_or(cross(bone_axis, [0.0, 0.0, 1.0]), [0.0, 0.0, 1.0])
+            };
+            let normal = normalize_or(perp, fallback);
             let pos = add(center, scale(normal, radius * 0.86));
             dst.push(SolvedLimbAttachmentPoint { position: pos, normal, mirrored: is_mirrored });
         };
@@ -555,6 +571,7 @@ pub fn solve_creature_pose(
         }
     }
 
+    let ground_y = if ground_y.is_finite() { ground_y } else { 0.0 };
     let root_y_offset = if lowest_point_y.is_finite() { ground_y - lowest_point_y } else { 0.0 };
 
     SolvedCreaturePose { root_y_offset, root_rotation_xyz, spine_positions, limbs }

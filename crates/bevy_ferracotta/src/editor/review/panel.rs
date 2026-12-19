@@ -206,7 +206,10 @@ pub(super) fn build(
                 Action::Through,
                 s.through,
             );
-            if let Some(at) = mouse.filter(|&at| layout.viewport.contains(at) && hover.is_none() && s.menu.is_none()) {
+            // Typing a label after New must not show a paint cursor.
+            if let Some(at) = mouse
+                .filter(|&at| layout.viewport.contains(at) && hover.is_none() && s.menu.is_none() && s.entry.is_none())
+            {
                 let size = Vec2::splat(2. * s.radius * layout.scale);
                 let ring =
                     p.add([0.; 4], None, Some(if s.tool == Brush::Erase { style.warning } else { style.accent }), 200.);

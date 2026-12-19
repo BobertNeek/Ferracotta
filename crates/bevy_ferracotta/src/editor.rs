@@ -1404,6 +1404,7 @@ fn handle_viewport_sculpt_and_snap(
     cam_q: Query<(&Camera, &GlobalTransform), With<StudioCamera>>,
     registry: Res<CreaturePartRegistry>,
     mut creature_q: Query<(&mut CreatureBlueprintComponent, &CreatureAnimationDriver), With<StudioCreatureRoot>>,
+    hud: Option<Res<ui::Hud>>,
 ) {
     let Ok(window) = windows.single() else {
         return;
@@ -1506,8 +1507,8 @@ fn handle_viewport_sculpt_and_snap(
 
     let palette_drop = released && state.tools.palette_start.take().is_some_and(|start| start.distance(cursor) > 8.);
     let ui_scale = ui::scale(window.size());
-    let over_catalog = (16. * ui_scale..=292. * ui_scale).contains(&cursor.x)
-        && (cursor.y - window.height() * 0.5).abs() < 264. * ui_scale;
+    // Only the rendered parts tray deletes; its header buttons never do.
+    let over_catalog = hud.as_ref().is_some_and(|hud| hud.over_trash(cursor, window.size()));
     if let Some(id) = state.dragging_attachment {
         let moved = drag_start.is_none_or(|p| cursor.distance_squared(p) > 36.);
         if over_catalog && state.tools.over_ui && moved && !state.tools.copy_on_move {

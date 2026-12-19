@@ -103,6 +103,9 @@ impl BodyDesign {
         let mut mesh = self.extract(Some(r)).map_err(|_| "Invalid region")?;
         for v in &mut mesh.vertices {
             *v = sub(*v, r.pivot);
+            if !v.iter().all(|c| c.is_finite() && c.abs() <= 8.0) {
+                return Err("Detached region exceeds bounds");
+            }
         }
         mesh.fit_contacts();
         a.part_id = a.part_id.replacen("region-", "model-", 1);

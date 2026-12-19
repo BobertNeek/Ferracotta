@@ -56,7 +56,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let cof1 = cross(c2, c0);
     let cof2 = cross(c0, c1);
     let det = dot(c0, cof0);
-    let inv_det = sign(det) / max(abs(det), 1e-10);
+    // sign(0) is 0, which would zero the sample position and the normal.
+    let singular = abs(det) < 1e-8;
+    let inv_det = select(1.0, -1.0, det < 0.0) / max(abs(det), 1e-10);
     let sample_pos = vec3<f32>(dot(d, cof0), dot(d, cof1), dot(d, cof2)) * inv_det;
     let world_n = unit(pbr.N);
     let local_n = unit(vec3<f32>(
@@ -65,7 +67,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         dot(world_n, c2),
     ));
     let abs_n = abs(local_n);
-    let pow_n = pow(abs_n, vec3<f32>(4.0));
+    let n2 = abs_n * abs_n;
+    let pow_n = n2 * n2;
     let blend = pow_n / max(pow_n.x + pow_n.y + pow_n.z, 1e-5);
 
     let tiling = params.x;
@@ -95,7 +98,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Apply triplanar micro-bump in local space, then transform back to world space.
     let local_bumped = triplanar_normal(sample_pos, local_n, blend, tiling, bump * (1. - enamel));
-    pbr.N = unit((cof0 * local_bumped.x + cof1 * local_bumped.y + cof2 * local_bumped.z) * inv_det);
+    pbr.N = select(unit((cof0 * local_bumped.x + cof1 * local_bumped.y + cof2 * local_bumped.z) * inv_det), world_n, singular);
 
     pbr.material.perceptual_roughness = mix(pbr.material.perceptual_roughness, 0.31, enamel);
 
@@ -107,6 +110,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Emission is intrinsic to the insert. Pigment changes and surface
     // overrides can never light the surrounding shell or its grate.
     let heat = max(-in.uv_b.x, 0.);
+    // Radiant inserts are never wet, even on a slick creature.
+    wet *= 1.0 - step(0.001, heat);
     // Flames are made of light. They shed the flecked clay response
     // as they get hotter, while the firebox still shows its texture.
     let glow = heat * pigment * vec3<f32>(1.56, 1.02, 0.20);
@@ -127,7 +132,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Soft fur velvet rim & optional iridescent beetle sheen.
     let v = unit(view.world_position - in.world_position.xyz);
-    let fresnel = pow(1.0 - clamp(dot(pbr.N, v), 0.0, 1.0), 2.8);
+    let fresnel = pow(max(1.0 - clamp(dot(pbr.N, v), 0.0, 1.0), 1e-5), 2.8);
     if velvet > 0.01 {
         let warm_rim = mix(pbr.material.base_color.rgb, vec3<f32>(0.96, 0.86, 0.72), 0.36);
         lit = vec4<f32>(lit.rgb + warm_rim * fresnel * velvet * 0.34, lit.a);

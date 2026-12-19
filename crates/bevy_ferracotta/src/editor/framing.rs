@@ -85,7 +85,8 @@ pub(super) fn frame_subject(
     // under a held handle. A deliberate pan or zoom lasts until Frame/Open.
     if !state.tools.frame {
         if state.tools.manual_view || state.active_tab != StudioTab::Sculpt || state.tools.hidden {
-            fit.pending = false;
+            // Recheck the fit for the restored tray once the HUD or Sculpt returns.
+            fit.pending = !state.tools.manual_view;
             return;
         }
         fit.pending |= bp.is_changed() || resized;
@@ -102,7 +103,7 @@ pub(super) fn frame_subject(
     }
     // A file drop can leave the previous rig on screen until the new
     // procedural mesh is ready. Keep the request pending during that bake.
-    if bp.dirty || window.size().min_element() <= 0. {
+    if bp.dirty || !usable(window.size()) {
         return;
     }
     let view = *orbit;
@@ -150,8 +151,23 @@ pub(super) fn frame_subject(
     if let Some(camera) = frame.finish(basis) {
         state.tools.manual_view = false;
         *orbit = StudioOrbitCamera { yaw: view.yaw, pitch: view.pitch, ..camera };
-        state.tools.frame = false;
     }
+    // An empty surface can't be framed. Don't rescan it every frame.
+    state.tools.frame = false;
+}
+
+// `f32::min` skips NaN, so check every axis.
+fn usable(size: Vec2) -> bool {
+    size.is_finite() && size.min_element() > 0.
+}
+
+#[test]
+fn degenerate_viewports_and_empty_surfaces_are_not_framed() {
+    assert!(!usable(Vec2::new(f32::NAN, 760.)));
+    assert!(!usable(Vec2::new(1280., f32::INFINITY)));
+    assert!(!usable(Vec2::new(0., 760.)));
+    assert!(usable(Vec2::new(1280., 760.)));
+    assert!(Frame::new(Vec2::new(1280., 760.), false).finish(Quat::IDENTITY).is_none());
 }
 
 #[test]

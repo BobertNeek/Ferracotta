@@ -94,7 +94,9 @@ def pigment(mat):
     return srgb(color), None
 
 
-@lru_cache(maxsize=1)
+# A hair ribbon and its alpha mask, or a few material slots, alternate per
+# triangle. A one-entry cache would re-read each buffer on every switch.
+@lru_cache(maxsize=8)
 def pixels(image):
     # Reading even a slice of Image.pixels can copy the entire buffer
     # through RNA. Bulk-transfer one texture at a time.
@@ -103,10 +105,20 @@ def pixels(image):
     return values
 
 
-def sample(image, uv):
+def sample(image, uv, shade):
+    # Float buffers hold linear values. Byte buffers already hold sRGB.
     w, h = image.size
-    start = ((int(uv.y % 1 * h) % h) * w + (int(uv.x % 1 * w) % w)) * image.channels
-    return srgb(pixels(image)[start:start + 3])
+    channels = image.channels
+    if not (math.isfinite(uv.x) and math.isfinite(uv.y)) or channels < 3:
+        return shade
+    data = pixels(image)
+    if len(data) < w * h * channels:
+        return shade
+    start = ((int(uv.y % 1 * h) % h) * w + (int(uv.x % 1 * w) % w)) * channels
+    rgb = data[start:start + 3]
+    if image.is_float:
+        return srgb(rgb)
+    return tuple(round(min(1.0, max(0.0, c)) * 255) for c in rgb)
 
 
 @lru_cache(maxsize=4096)
@@ -186,19 +198,30 @@ def extract(name, mesh, transform, group_names):
     labels = [""]
     assignments = []
     names = {}
+    # Only finite, positive weights count. Helper groups that carry no
+    # weight (Pin, Mask, ...) must not hide material names.
+    def group_weights(tri):
+        weights = {}
+        for vertex in tri.vertices:
+            for group in mesh.vertices[vertex].groups:
+                w = group.weight
+                if 0 <= group.group < len(group_names) and math.isfinite(w) and w > 0.:
+                    weights[group.group] = weights.get(group.group, 0.) + w
+        return weights
+    use_groups = bool(group_names) and any(group_weights(tri) for tri in mesh.loop_triangles)
     def label_for(tri):
-        if group_names:
-            weights = {}
-            for vertex in tri.vertices:
-                for group in mesh.vertices[vertex].groups:
-                    if group.group < len(group_names):
-                        weights[group.group] = weights.get(group.group, 0.) + group.weight
+        if use_groups:
+            weights = group_weights(tri)
             if weights:
-                best = max(weights, key=weights.get)
-                if weights[best] >= 0.5:
+                # Deterministic: highest weight, then lowest group index.
+                best = max(weights, key=lambda g: (weights[g], -g))
+                # A group must cover the triangle on average, not through one
+                # borderline vertex.
+                top = weights[best]
+                if top >= 1.5 or (top >= 1.0 and 2 * top > sum(weights.values())):
                     return group_names[best]
             return ""
-        if len(materials) > 1 and tri.material_index < len(mesh.materials):
+        if len(materials) > 1 and 0 <= tri.material_index < len(mesh.materials):
             material = mesh.materials[tri.material_index]
             if material:
                 return material.name
@@ -206,16 +229,16 @@ def extract(name, mesh, transform, group_names):
     for tri in mesh.loop_triangles:
         if tri.area <= 1e-15:
             continue
-        shade, image = materials[tri.material_index] if tri.material_index < len(materials) else ((235, 229, 216), None)
+        shade, image = materials[tri.material_index] if 0 <= tri.material_index < len(materials) else ((235, 229, 216), None)
         polygon = []
         for vertex, loop in zip(tri.vertices, tri.loops):
             # Split material boundaries. Evaluate the pigment once for
             # each exported vertex instead of once per incident face.
             corner = (vertex, tri.material_index)
-            if image and uv:
+            if image and uv and image.channels >= 3:
                 key = (*corner, *uv.data[loop].uv)
             elif paint and paint.domain == 'CORNER':
-                key = (*corner, *rgba[4 * loop:4 * loop + 3])
+                key = (*corner, *srgb(rgba[4 * loop:4 * loop + 3]))
             else:
                 key = corner
             if key not in indices:
@@ -223,7 +246,7 @@ def extract(name, mesh, transform, group_names):
                 if image and uv and image.channels >= 3:
                     # An explicitly connected base-color texture takes
                     # precedence over unrelated vertex masks on the mesh.
-                    rgb = sample(image, uv.data[loop].uv)
+                    rgb = sample(image, uv.data[loop].uv, shade)
                 elif paint and paint.domain in {'POINT', 'CORNER'}:
                     start = 4 * (loop if paint.domain == 'CORNER' else vertex)
                     rgb = srgb(rgba[start:start + 3])

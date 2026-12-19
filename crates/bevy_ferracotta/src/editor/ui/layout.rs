@@ -528,7 +528,7 @@ fn paint(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint) {
         let (icon, tip) = if t.part_paint {
             ("target", "Part finish • Click a part on the creature")
         } else {
-            ("brush", "Brush color • Choose a color to switch to the paintbrush")
+            ("brush", "Brush color • Show or hide the color picker")
         };
         l.add(30., top + 12., 58., 53., Shape::Flat, Art::Glyph(icon), tool(Cmd::CustomColor), tip, t.picker);
         if let Some(rgb) = target {
@@ -645,7 +645,7 @@ fn paint(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint) {
         ("sun", BrushKind::Dry, "Dry wet skin"),
         ("trim", BrushKind::Trim, "Trim fur"),
         ("fur", BrushKind::Grow, "Restore fur"),
-        ("wing", BrushKind::Comb, "Comb fur along your stroke"),
+        ("comb", BrushKind::Comb, "Comb fur along your stroke"),
     ] {
         tools.push((icon, tool(Cmd::Brush(Some(kind))), tip, t.brush == Some(kind)));
     }
@@ -753,15 +753,15 @@ fn test(l: &mut Rail, y: f32, state: &StudioState, driver: &CreatureAnimationDri
         false,
     );
     l.line(34., y + 326., 240.);
-    for (i, (name, e)) in [
-        ("idle", CreatureExpression::Neutral),
-        ("happy", CreatureExpression::Happy),
-        ("tired", CreatureExpression::Tired),
-        ("afraid", CreatureExpression::Afraid),
-        ("hurt", CreatureExpression::Pained),
-        ("curious", CreatureExpression::Curious),
-        ("hungry", CreatureExpression::Hungry),
-        ("spark", CreatureExpression::Energized),
+    for (i, (name, e, label)) in [
+        ("idle", CreatureExpression::Neutral, "Calm"),
+        ("happy", CreatureExpression::Happy, "Happy"),
+        ("tired", CreatureExpression::Tired, "Tired"),
+        ("afraid", CreatureExpression::Afraid, "Afraid"),
+        ("hurt", CreatureExpression::Pained, "Hurt"),
+        ("curious", CreatureExpression::Curious, "Curious"),
+        ("hungry", CreatureExpression::Hungry, "Hungry"),
+        ("spark", CreatureExpression::Energized, "Excited"),
     ]
     .into_iter()
     .enumerate()
@@ -774,7 +774,7 @@ fn test(l: &mut Rail, y: f32, state: &StudioState, driver: &CreatureAnimationDri
             Shape::Flat,
             Art::Glyph(name),
             tool(Cmd::Emotion(e)),
-            format!("Expression • {e:?}"),
+            format!("Expression • {label}"),
             driver.expression == e,
         );
     }
@@ -910,7 +910,7 @@ fn gallery(l: &mut Rail, state: &StudioState) {
         ("parent_left", Cmd::Parent(0), "Choose first parent"),
         ("parent_right", Cmd::Parent(1), "Choose second parent"),
         ("love", Cmd::Breed, "Create a child from both parents"),
-        ("export", Cmd::File(FileAction::Card), "Export editable PNG • Ctrl Shift S"),
+        ("export", Cmd::File(FileAction::Card), "Export an editable creature card PNG"),
     ];
     if t.cards.len() > 10 {
         actions.insert(0, ("back", Cmd::Page(-1), "Previous page"));

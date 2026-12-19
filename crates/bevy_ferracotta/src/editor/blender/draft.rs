@@ -80,7 +80,7 @@ impl ImportDraft {
                 for v in &mut piece.vertices {
                     *v = math::add(*v, center);
                 }
-                append_mesh(&mut mesh, piece);
+                append_mesh(&mut mesh, piece)?;
                 assignments.resize(mesh.triangles.len(), slot);
             }
         }

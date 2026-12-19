@@ -83,6 +83,17 @@ pub fn all_finite(v: [f32; 3]) -> bool {
     v[0].is_finite() && v[1].is_finite() && v[2].is_finite()
 }
 
+/// True when `v` has all finite components and a finite Euclidean length `>= min_len`.
+/// Rejects huge finite vectors like `[1e20, 0, 0]` whose squared norm overflows to `+inf`.
+#[inline]
+pub fn is_valid_dir(v: [f32; 3], min_len: f32) -> bool {
+    if !all_finite(v) {
+        return false;
+    }
+    let l = len(v);
+    l.is_finite() && l >= min_len
+}
+
 #[inline]
 pub fn mirror_x(v: [f32; 3]) -> [f32; 3] {
     [-v[0], v[1], v[2]]
@@ -93,7 +104,7 @@ pub fn mirror_x(v: [f32; 3]) -> [f32; 3] {
 /// indicating how much `b` dominates (`0` = pure `a`, `1` = pure `b`).
 #[inline]
 pub fn smin_poly(a: f32, b: f32, k: f32) -> (f32, f32) {
-    if k <= 1.0e-6 {
+    if !k.is_finite() || k <= 1.0e-6 || !(b - a).is_finite() {
         return if a <= b { (a, 0.0) } else { (b, 1.0) };
     }
     let h = (0.5 + 0.5 * (b - a) / k).clamp(0.0, 1.0);

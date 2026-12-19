@@ -22,6 +22,9 @@ impl Placement {
     }
 
     pub fn at(&mut self, raw: &str) -> Result<(), String> {
+        if self.socket.is_some() {
+            return Err("Use --at once per --attach".into());
+        }
         let values = raw.split(',').collect::<Vec<_>>();
         let fail = "--at expects SEGMENT,T,X,Y,Z, for example 3,1,0.6,1,-0.2";
         let [index, t, x, y, z] = values[..] else { return Err(fail.into()) };
@@ -54,9 +57,13 @@ pub(super) fn apply(
         let reader: Box<dyn Read> = if path.as_os_str() == "-" {
             Box::new(std::io::stdin())
         } else {
+            let meta = std::fs::metadata(path).map_err(|e| format!("{} • {e}", path.display()))?;
+            if !meta.is_file() {
+                return Err(format!("{} is not a file", path.display()));
+            }
             Box::new(std::fs::File::open(path).map_err(|e| format!("{} • {e}", path.display()))?)
         };
-        reader.take(MAX + 1).read_to_end(&mut data).map_err(|e| e.to_string())?;
+        reader.take(MAX + 1).read_to_end(&mut data).map_err(|e| format!("{} • {e}", path.display()))?;
         if data.len() as u64 > MAX {
             return Err("Edit program exceeds 2 MiB".into());
         }
@@ -82,6 +89,140 @@ pub(super) fn suffix(path: &Path) -> String {
 
 pub(super) fn is_model(path: &Path) -> bool {
     matches!(suffix(path).as_str(), "blend" | "glb" | "gltf" | "obj" | "fbx")
+}
+
+pub(super) fn strip_trailing_seps(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    let trimmed = raw.trim_end_matches(['/', '\\']);
+    if trimmed.is_empty() || trimmed.ends_with(':') || trimmed.len() == raw.len() {
+        path.to_path_buf()
+    } else {
+        PathBuf::from(trimmed)
+    }
+}
+
+pub(super) fn validate_output_name(path: &Path, is_dir_target: bool) -> Result<(), String> {
+    let raw = path.to_string_lossy();
+    if raw.is_empty() {
+        return Err("Output path must not be empty".into());
+    }
+    if !is_dir_target && (raw.ends_with('/') || raw.ends_with('\\')) {
+        return Err(format!("Output path {} must name a file, not a directory", path.display()));
+    }
+    let clean = if is_dir_target { strip_trailing_seps(path) } else { path.to_path_buf() };
+    let Some(name_os) = clean.file_name() else {
+        return Err(format!("Invalid output path {}", path.display()));
+    };
+    let name = name_os.to_string_lossy();
+    if name.ends_with('.') || name.ends_with(' ') {
+        return Err(format!("Output name {} must not end with a dot or space", path.display()));
+    }
+    let stem = name.split('.').next().unwrap_or(&name);
+    let upper = stem.to_ascii_uppercase();
+    let reserved = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((upper.starts_with("COM") || upper.starts_with("LPT"))
+            && upper.len() == 4
+            && matches!(upper.as_bytes()[3], b'1'..=b'9'));
+    if reserved {
+        return Err(format!("Output name {} uses a reserved Windows device name", path.display()));
+    }
+    Ok(())
+}
+
+pub(super) fn path_exists_any(path: &Path) -> Result<bool, String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+pub(super) fn check_output_preflight(path: &Path, is_dir_target: bool) -> Result<(), String> {
+    validate_output_name(path, is_dir_target)?;
+    let clean = if is_dir_target { strip_trailing_seps(path) } else { path.to_path_buf() };
+    if let Some(parent) = clean.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if !parent.is_dir() {
+            return Err(format!("Parent directory {} does not exist", parent.display()));
+        }
+    }
+    if path_exists_any(&clean)? {
+        return Err(format!("Choose a new destination. {} already exists", clean.display()));
+    }
+    Ok(())
+}
+
+pub(super) fn check_showcase_preflight(path: &Path) -> Result<(), String> {
+    validate_output_name(path, true)?;
+    let clean = strip_trailing_seps(path);
+    match std::fs::symlink_metadata(&clean) {
+        Ok(meta) => {
+            if !meta.is_dir() {
+                return Err("Choose an empty showcase folder".into());
+            }
+            if std::fs::read_dir(&clean).map_err(|e| format!("{}: {e}", clean.display()))?.next().is_some() {
+                return Err("Choose an empty showcase folder".into());
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Some(parent) = clean.parent().filter(|p| !p.as_os_str().is_empty()) {
+                if !parent.is_dir() {
+                    return Err(format!("Parent directory {} does not exist", parent.display()));
+                }
+            }
+        }
+        Err(e) => return Err(format!("{}: {e}", clean.display())),
+    }
+    Ok(())
+}
+
+pub(super) fn write_new_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    check_output_preflight(path, false)?;
+    let tmp = path.with_file_name(format!(
+        ".ferracotta-tmp-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos()
+    ));
+    let write_res = (|| -> std::io::Result<()> {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()
+    })();
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("{}: {e}", path.display()));
+    }
+    match std::fs::hard_link(&tmp, path) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&tmp);
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(format!("Choose a new destination. {} already exists", path.display()))
+        }
+        Err(_) => {
+            if path_exists_any(path)? {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(format!("Choose a new destination. {} already exists", path.display()));
+            }
+            if let Err(e) = std::fs::rename(&tmp, path) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(format!("{}: {e}", path.display()));
+            }
+            Ok(())
+        }
+    }
+}
+
+pub(super) fn validated_root(custom: Option<PathBuf>, desktop: bool) -> Result<PathBuf, String> {
+    let dir = root(custom, desktop);
+    if let Ok(meta) = std::fs::symlink_metadata(&dir) {
+        if !meta.is_dir() {
+            return Err(format!("Library path {} is not a directory", dir.display()));
+        }
+    }
+    Ok(dir)
 }
 
 pub(super) fn root(custom: Option<PathBuf>, desktop: bool) -> PathBuf {
@@ -181,17 +322,14 @@ pub(super) fn bundle(
     style: &StudioTheme,
 ) -> Result<(), String> {
     use std::fs;
-    if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
-        if !parent.try_exists().map_err(|e| e.to_string())? {
-            return Err(format!("Parent directory {} does not exist", parent.display()));
-        }
-    }
+    let dest = strip_trailing_seps(dest);
+    check_output_preflight(&dest, true)?;
     let tmp = dest.with_file_name(format!(
         ".ferracotta-{}-{}",
         std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos()
     ));
-    fs::create_dir(&tmp).map_err(|e| e.to_string())?;
+    fs::create_dir(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
     let names = ["creature.json", "card.png", "rig.glb", "views.png", "manifest.json"];
     let result = (|| {
         for name in &names[..2] {
@@ -201,16 +339,13 @@ pub(super) fn bundle(
         bevy_ferracotta::save_blueprint(selected, &tmp.join(names[2]))?;
         fs::write(tmp.join(names[3]), view_sheet_with_theme(selected, 384, style)?).map_err(|e| e.to_string())?;
         fs::write(tmp.join(names[4]), inspect(bp, form).to_string()).map_err(|e| e.to_string())?;
-        if dest.try_exists().map_err(|e| e.to_string())? {
+        if path_exists_any(&dest)? {
             return Err("Choose an unused output directory".into());
         }
-        fs::rename(&tmp, dest).map_err(|e| e.to_string())
+        fs::rename(&tmp, &dest).map_err(|e| format!("{}: {e}", dest.display()))
     })();
     if result.is_err() {
-        for name in &names {
-            let _ = fs::remove_file(tmp.join(name));
-        }
-        let _ = fs::remove_dir(tmp);
+        let _ = fs::remove_dir_all(&tmp);
     }
     result
 }
@@ -229,7 +364,7 @@ pub(super) enum Launch {
 
 pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> Result<Launch, String> {
     use bevy_ferracotta::{open_blueprint, save_part};
-    let dir = root(options.library.clone(), desktop);
+    let dir = validated_root(options.library.clone(), desktop)?;
     let lib = PartLibrary::new(&dir).with_theme(*style);
     if options.list {
         println!("{}", list(&lib, options.query.as_deref().unwrap_or(""))?);
@@ -243,12 +378,26 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         println!("{guide}");
         return Ok(Launch::Done);
     }
-    let outputs = [options.export.as_ref(), options.sheet.as_ref(), options.capture.as_ref(), options.bundle.as_ref()];
-    for p in outputs.into_iter().flatten() {
-        if p.try_exists().map_err(|e| e.to_string())? {
-            return Err(format!("Choose a new destination. {} already exists", p.display()));
-        }
+    let file_outputs = [options.export.as_ref(), options.sheet.as_ref(), options.capture.as_ref()];
+    for p in file_outputs.into_iter().flatten() {
+        check_output_preflight(p, false)?;
     }
+    if let Some(p) = &options.bundle {
+        check_output_preflight(p, true)?;
+    }
+    if let Some(p) = &options.plan_out {
+        check_output_preflight(p, false)?;
+    }
+    if let Some(p) = &options.showcase {
+        check_showcase_preflight(p)?;
+    }
+    let outputs = [
+        options.export.as_ref(),
+        options.sheet.as_ref(),
+        options.capture.as_ref(),
+        options.bundle.as_ref(),
+        options.showcase.as_ref(),
+    ];
     if let Some(p) = options.input.as_deref().filter(|p| suffix(p) == "fpart" && options.inspect) {
         if outputs.iter().any(|p| p.is_some())
             || options.apply.is_some()
@@ -311,7 +460,8 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         {
             return Err("A single part can be saved to .fpart or opened with --review".into());
         }
-        let Imported::Part(item) = (if options.dry { draft.resolve(plan)? } else { lib.commit_import(draft, plan)? })
+        let persist_lib = !options.dry && !options.inspect;
+        let Imported::Part(item) = (if persist_lib { lib.commit_import(draft, plan)? } else { draft.resolve(plan)? })
         else {
             unreachable!()
         };
@@ -320,7 +470,7 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         }
         println!(
             "{}",
-            json!({"ok":true,"name":item.name,"tag":item.part.design.tag,"id":item.key(),"saved":!options.dry,"vertices":item.part.design.source.as_ref().map(|s|s.vertices.len())})
+            json!({"ok":true,"name":item.name,"tag":item.part.design.tag,"id":item.key(),"saved":persist_lib,"vertices":item.part.design.source.as_ref().map(|s|s.vertices.len())})
         );
         return Ok(Launch::Done);
     }
@@ -362,7 +512,7 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
     let subject = active(&bp, form);
     let extracted = if part_out { Some(selected(subject, options.part_id)?) } else { None };
     let mut ids = vec![];
-    if !options.dry {
+    if !options.dry && !options.inspect {
         if let Some((draft, plan)) = &proposal {
             lib.commit_import(draft, plan)?;
         }
@@ -392,24 +542,7 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
     }
     if let Some(path) = &options.sheet {
         let bytes = view_sheet_with_theme(subject, 384, style)?;
-        let tmp = path.with_file_name(format!(
-            ".ferracotta-sheet-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos()
-        ));
-        let write_res = std::fs::write(&tmp, &bytes).map_err(|e| e.to_string());
-        if let Err(e) = write_res {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e);
-        }
-        if path.try_exists().map_err(|e| e.to_string())? {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(format!("Choose a new destination. {} already exists", path.display()));
-        }
-        if let Err(e) = std::fs::rename(&tmp, path) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e.to_string());
-        }
+        write_new_atomic(path, &bytes)?;
     }
     let receipt = if headless || scripted || options.mode.is_some() || options.plan_in.is_some() {
         let mut report = inspect(&bp, form);
@@ -417,7 +550,7 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         report["stored_parts"] = json!(ids);
         report["dry_run"] = json!(options.dry);
         if let Some(path) = outputs.iter().find_map(|p| *p) {
-            report["output"] = json!(path);
+            report["output"] = json!(path.to_string_lossy());
         }
         Some(report)
     } else {
@@ -491,6 +624,103 @@ mod tests {
         let bp = ferracotta_core::CreatureBlueprint::preset_kilnivore();
         let report = inspect(&bp, ferracotta_core::CreatureFormId::AdultFemale);
         assert!(report["attachments"].as_array().unwrap().iter().all(|a| a.get("frame").is_some()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn preflight_validates_parents_overwrites_library_file_and_showcase_before_mutating() {
+        let dir = std::env::temp_dir().join(format!(
+            "fc-parts-preflight-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lib_root = dir.join("lib");
+
+        // Regular file as --library is rejected.
+        let bad_lib = dir.join("not_a_dir.txt");
+        std::fs::write(&bad_lib, b"x").unwrap();
+        let lib_err = prepare(
+            &Options { list: true, library: Some(bad_lib), ..Default::default() },
+            false,
+            &StudioTheme::default(),
+        )
+        .err()
+        .unwrap();
+        assert!(lib_err.contains("not a directory"), "{lib_err}");
+
+        // Missing parent on --export and --bundle fails preflight without creating Parts/.
+        let pip_card = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/creatures/Pip.png");
+        let missing_export = Options {
+            input: Some(pip_card.clone()),
+            export: Some(dir.join("missing_parent/out.png")),
+            library: Some(lib_root.clone()),
+            ..Default::default()
+        };
+        assert!(prepare(&missing_export, false, &StudioTheme::default()).is_err());
+        assert!(!lib_root.join("Parts").exists());
+
+        let missing_bundle = Options {
+            input: Some(pip_card.clone()),
+            bundle: Some(dir.join("missing_parent/out_bundle")),
+            library: Some(lib_root.clone()),
+            ..Default::default()
+        };
+        assert!(prepare(&missing_bundle, false, &StudioTheme::default()).is_err());
+        assert!(!lib_root.join("Parts").exists());
+
+        // Non-empty showcase folder fails preflight before mutating library.
+        let non_empty = dir.join("non_empty_showcase");
+        std::fs::create_dir_all(&non_empty).unwrap();
+        std::fs::write(non_empty.join("existing.txt"), b"hi").unwrap();
+        let showcase_err = prepare(
+            &Options {
+                input: Some(pip_card),
+                showcase: Some(non_empty),
+                library: Some(lib_root.clone()),
+                ..Default::default()
+            },
+            false,
+            &StudioTheme::default(),
+        );
+        assert!(showcase_err.is_err());
+        assert!(!lib_root.join("Parts").exists());
+
+        // --sheet refuses overwrite & missing parent, and --apply on a directory fails with path.
+        let existing_sheet = dir.join("exists.png");
+        std::fs::write(&existing_sheet, b"old").unwrap();
+        assert!(prepare(
+            &Options {
+                starter: Some("blank".into()),
+                sheet: Some(existing_sheet),
+                library: Some(lib_root.clone()),
+                ..Default::default()
+            },
+            false,
+            &StudioTheme::default()
+        )
+        .is_err());
+
+        let apply_dir_err = prepare(
+            &Options {
+                starter: Some("blank".into()),
+                apply: Some(dir.clone()),
+                library: Some(lib_root),
+                ..Default::default()
+            },
+            false,
+            &StudioTheme::default(),
+        )
+        .err()
+        .unwrap();
+        assert!(apply_dir_err.contains("not a file"), "{apply_dir_err}");
+
+        // Reserved Windows names and trailing slashes rejected cleanly.
+        assert!(validate_output_name(Path::new("out.png/"), false).is_err());
+        assert!(validate_output_name(Path::new("CON.json"), false).is_err());
+        assert!(validate_output_name(Path::new("NUL.png"), false).is_err());
+        assert!(validate_output_name(Path::new("LPT1.fpart"), false).is_err());
+        assert!(validate_output_name(Path::new("bad. "), false).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -136,13 +136,14 @@ impl Session {
             .iter()
             .position(|g| g.category == PartCategory::Ears)
             .unwrap_or_else(|| usize::from(plan.groups.len() > 1));
+        let first = current.saturating_sub(3).min(plan.groups.len().saturating_sub(5));
         let view = View::new(&draft);
         Self {
             draft,
             plan,
             view,
             current,
-            first: current.saturating_sub(3),
+            first,
             tool: Brush::Pick,
             through: false,
             radius: 26.,
@@ -217,6 +218,16 @@ impl Session {
         }
         if action == Action::Abort {
             self.cancel = true;
+            return;
+        }
+        // Region editing belongs to a whole-creature import. A part import
+        // keeps exactly one group.
+        if !self.whole()
+            && matches!(
+                action,
+                Action::New | Action::Remove | Action::Brush(_) | Action::Through | Action::Pick(_) | Action::Scroll(_)
+            )
+        {
             return;
         }
         if !self.submit_text() {
@@ -355,8 +366,10 @@ impl Session {
                         self.submit_text();
                     }
                     Tab => {
-                        let next = if e.field == Field::Label { Field::Kind } else { Field::Label };
-                        self.act(Action::Focus(next));
+                        if !event.repeat {
+                            let next = if e.field == Field::Label { Field::Kind } else { Field::Label };
+                            self.act(Action::Focus(next));
+                        }
                     }
                     _ => e.key(event, ctrl, if e.field == Field::Label { 48 } else { 32 }),
                 }
@@ -374,7 +387,8 @@ impl Session {
                     BracketLeft => self.act(Action::Resize(-1)),
                     BracketRight => self.act(Action::Resize(1)),
                     Tab => self.act(Action::Focus(Field::Label)),
-                    Enter | NumpadEnter => self.act(Action::Commit),
+                    // Like a click outside it, Enter first dismisses a menu.
+                    Enter | NumpadEnter if self.menu.take().is_none() => self.act(Action::Commit),
                     _ => {}
                 }
             }
@@ -411,9 +425,6 @@ pub(super) fn update(
     };
     let Ok(window) = windows.single() else { return };
     let layout = Layout::new(window.size());
-    if skin.theme.is_changed() {
-        s.view.size = UVec2::ZERO;
-    }
     let mouse = state.cursor(window);
     s.keys(&keys, &mut events);
     let scroll = wheel
@@ -454,6 +465,9 @@ pub(super) fn update(
             let delta = cursor - previous.unwrap_or(cursor);
             let wh = layout.viewport.size();
             let uv = (cursor - layout.viewport.min) / wh;
+            // Navigating with the right or middle button never paints, even
+            // with the left button also held.
+            let navigating = buttons.pressed(MouseButton::Right) || buttons.pressed(MouseButton::Middle);
             if buttons.pressed(MouseButton::Right) && delta != Vec2::ZERO {
                 s.view.orbit(delta / layout.scale);
             } else if buttons.pressed(MouseButton::Middle) && delta != Vec2::ZERO {
@@ -466,7 +480,9 @@ pub(super) fn update(
                     s.view.zoom(scroll, uv - Vec2::splat(0.5));
                 }
             }
-            if pressed || ((left || released) && s.last_paint.is_some() && delta != Vec2::ZERO) {
+            if navigating {
+                s.last_paint = None;
+            } else if pressed || ((left || released) && s.last_paint.is_some() && delta != Vec2::ZERO) {
                 s.view.project(wh, &skin.theme);
                 s.stroke(uv, s.radius * layout.scale * s.view.size.x as f32 / wh.x, pressed);
             }

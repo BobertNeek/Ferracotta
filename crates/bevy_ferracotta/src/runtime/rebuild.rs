@@ -217,7 +217,10 @@ impl Baker<'_, '_> {
         }
         let Some(mat) = shell else { return };
         for i in 0..n {
-            let tag = if instanced { layers } else { (i + 1) as u32 * FUR_SHELL_LAYERS / layers };
+            // Direct draws pack the layer count above bit 16 and the 1-based
+            // index below it, so the shader spaces any tier evenly at
+            // (i + 1) / layers instead of truncating against 20.
+            let tag = if instanced { layers } else { (layers << 16) | (i + 1) as u32 };
             let mut layer = if let Some(&e) = piece.shells.get(i) {
                 self.commands.entity(e)
             } else {
@@ -390,8 +393,6 @@ pub(super) fn sync_creature_blueprints(
             let id = &att.part_id;
             let coat = att.coat(&bp.coat);
             let (finish, grows) = bake.finish(att, &coat);
-            let fur =
-                if grows && tier.layers() > 0 { bake.shell_material(&coat, [Vec4::ZERO; 8], instanced) } else { None };
             if bp.design.region(att).is_some() {
                 if let (Some(mesh), Some(skin)) = (regions.remove(&Some(att.id)), shared.as_ref()) {
                     let key = PartKey::Region(att.id);
@@ -410,6 +411,10 @@ pub(super) fn sync_creature_blueprints(
                 }
                 continue;
             }
+            // Region pieces use torso clearance above; only free parts take
+            // the unobstructed shell, so regions never cache an unused one.
+            let fur =
+                if grows && tier.layers() > 0 { bake.shell_material(&coat, [Vec4::ZERO; 8], instanced) } else { None };
             if let Some(chain) = &att.limb_chain {
                 let scale = att.scale.iter().sum::<f32>() / 3.;
                 for limb in pose.limbs.iter().filter(|l| l.attachment_id == att.id) {

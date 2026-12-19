@@ -19,12 +19,18 @@ pub(super) fn draft(
     single: bool,
 ) -> topology::Change<Draft> {
     let symmetry = if single { SymmetryMode::Single } else { desc.default_symmetry };
+    // Cage offsets are stored in the node's rolled frame; the hit itself
+    // is creature-local, so its x decides the side.
+    let local_x = match &snap {
+        HoverSnapTarget::Converted(hit) => Some(hit.position[0]),
+        _ => None,
+    };
     let mut anchor = snap.anchor(sdf, desc.default_embed_depth);
     let mirrored_tip = matches!(anchor, AttachmentAnchor::LimbJoint { parent_mirrored: true, .. });
     let left = symmetry == SymmetryMode::BilateralX
         && match &anchor {
             AttachmentAnchor::SdfSurface { radial_dir, .. } => radial_dir[0] < 0.,
-            AttachmentAnchor::Cage { offset, .. } => offset[0] < 0.,
+            AttachmentAnchor::Cage { offset, .. } => local_x.map_or(offset[0] < 0., |x| x < 0.),
             _ => false,
         };
     if left {

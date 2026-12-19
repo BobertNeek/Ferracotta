@@ -1158,4 +1158,228 @@ mod tests {
         assert!(sdf.raycast([f32::NAN, 0.5, 0.0], [0.0, 0.0, -1.0], 5.0).is_none());
         assert!(sdf.raycast([0.0, 0.5, -2.0], [0.0, 0.0, 1.0], f32::NAN).is_none());
     }
+
+    #[test]
+    fn wave7_core_math_ik_sdf_blueprint_edit_invariants() {
+        // 1. IK solvers remain finite and never panic on extreme / non-finite / empty inputs.
+        for (l1, l2) in [(f32::INFINITY, f32::INFINITY), (32768.0, 1.0e-3), (1.0e20, 1.0e20), (f32::NAN, 0.2)] {
+            let tri = solve_two_bone_ik([0.0, 0.5, 0.0], [0.4, 0.0, -0.2], l1, l2, [0.0, 0.0, -1.0]);
+            assert!(tri.iter().all(|&p| math::all_finite(p)), "non-finite 2-bone IK for ({l1}, {l2}): {tri:?}");
+        }
+        let nan_tri = solve_two_bone_ik([f32::NAN, 0.0, 0.0], [0.0, f32::NAN, 0.0], 0.3, 0.3, [0.0, 0.0, -1.0]);
+        assert!(nan_tri.iter().all(|&p| math::all_finite(p)));
+
+        let fab2 = solve_fabrik([f32::NAN, 0.0, 0.0], &[f32::INFINITY, 0.2], [0.0, -0.3, 0.0], [0.0, 0.0, -1.0], 6);
+        assert_eq!(fab2.len(), 3);
+        assert!(fab2.iter().all(|&p| math::all_finite(p)));
+
+        let leg = solve_leg_chain(
+            "leg-insect",
+            [0.0, 0.5, 0.0],
+            &[f32::INFINITY, 0.2, 0.2],
+            [0.3, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+            false,
+            6,
+        );
+        assert_eq!(leg.len(), 4);
+        assert!(leg.iter().all(|&p| math::all_finite(p)));
+
+        let pose_nan_ground =
+            solve_creature_pose(&CreatureBlueprint::preset_biped(), AnimationActivity::Idle, 0.0, 0.0, f32::NAN);
+        assert!(pose_nan_ground.root_y_offset.is_finite());
+
+        let mut empty_chain_bp = CreatureBlueprint::preset_biped();
+        if let Some(leg_att) = empty_chain_bp.attachments.iter_mut().find(|a| a.limb_chain.is_some()) {
+            let parent_id = leg_att.id;
+            leg_att.limb_chain.as_mut().unwrap().segments.clear();
+            let pts = resolve_limb_joint_points(
+                &empty_chain_bp,
+                &pose_nan_ground,
+                &AttachmentAnchor::LimbJoint {
+                    parent_attachment_id: parent_id,
+                    segment_index: 0,
+                    t: f32::NAN,
+                    radial_dir: [1.0, 0.0, 0.0],
+                    parent_mirrored: false,
+                },
+                SymmetryMode::Single,
+            );
+            assert!(pts.is_empty());
+        }
+        // Collinear radial_dir and NaN t produce finite orthogonal normals on valid limbs.
+        let biped = CreatureBlueprint::preset_biped();
+        let biped_pose = solve_creature_pose(&biped, AnimationActivity::Idle, 0.0, 0.0, 0.0);
+        let parent_id = biped.attachments.iter().find(|a| a.limb_chain.is_some()).unwrap().id;
+        let pts = resolve_limb_joint_points(
+            &biped,
+            &biped_pose,
+            &AttachmentAnchor::LimbJoint {
+                parent_attachment_id: parent_id,
+                segment_index: 0,
+                t: f32::NAN,
+                radial_dir: [0.0, -1.0, 0.0],
+                parent_mirrored: false,
+            },
+            SymmetryMode::Single,
+        );
+        assert!(!pts.is_empty());
+        assert!(pts.iter().all(|p| math::all_finite(p.position) && math::all_finite(p.normal)));
+
+        // Zero-scale limb with_joint_offset returns Err instead of NaN.
+        let mut zero_limb = biped.attachments.iter().find(|a| a.limb_chain.is_some()).unwrap().clone();
+        zero_limb.scale = [0.0; 3];
+        let solved_limb = biped_pose.limbs.iter().find(|l| l.attachment_id == zero_limb.id).unwrap();
+        assert!(zero_limb.with_joint_offset(solved_limb, 1, [0.01, 0.0, 0.0]).is_err());
+
+        // 2. Blueprint rejects LimbJoint with limb_chain (including mutual cycles), huge finite vectors,
+        // RiggedBase spine_segment >= 3, and nested variants with dedicated error.
+        let mut limb_on_limb = CreatureBlueprint::preset_biped();
+        let p_id = limb_on_limb.attachments.iter().find(|a| a.limb_chain.is_some()).unwrap().id;
+        let mut child_limb = limb_on_limb.attachments.iter().find(|a| a.limb_chain.is_some()).unwrap().clone();
+        child_limb.id = limb_on_limb.next_attachment_id();
+        child_limb.anchor = AttachmentAnchor::LimbJoint {
+            parent_attachment_id: p_id,
+            segment_index: 0,
+            t: 0.5,
+            radial_dir: [1.0, 0.0, 0.0],
+            parent_mirrored: false,
+        };
+        limb_on_limb.attachments.push(child_limb);
+        assert!(matches!(
+            limb_on_limb.validate(),
+            Err(BlueprintError::InvalidAttachment { field: "anchor.limb_on_limb", .. })
+        ));
+
+        let mut huge_dir = CreatureBlueprint::preset_biped();
+        huge_dir
+            .attachments
+            .iter_mut()
+            .find(|a| a.limb_chain.is_some())
+            .unwrap()
+            .limb_chain
+            .as_mut()
+            .unwrap()
+            .pole_dir = [1.0e20, 0.0, 0.0];
+        assert!(huge_dir.validate().is_err());
+
+        let mut huge_radial = CreatureBlueprint::preset_biped();
+        huge_radial.attachments[0].anchor = AttachmentAnchor::SdfSurface {
+            spine_segment: 0,
+            t: 0.5,
+            radial_dir: [1.0e20, 0.0, 0.0],
+            embed_depth: 0.01,
+        };
+        assert!(huge_radial.validate().is_err());
+
+        let mut huge_cage = CreatureBlueprint::preset_biped();
+        huge_cage.attachments[0].anchor =
+            AttachmentAnchor::Cage { u: 0.5, offset: [0.0; 3], normal: [1.0e20, 0.0, 0.0] };
+        assert!(huge_cage.validate().is_err());
+
+        let mut rigged = CreatureBlueprint::preset_blank();
+        rigged.core = BodyCore::RiggedBase {
+            base_id: "base-test".into(),
+            slots: Default::default(),
+            bone_scales: [("Spine".into(), [2.5, 0.35, 1.0]), ("Head".into(), [2.5, 1.0, 1.0])].into_iter().collect(),
+        };
+        rigged.attachments.push(ModularAttachment {
+            design: Default::default(),
+            id: 1,
+            part_id: "horn-straight".into(),
+            role: PartRole::ArmorOrOrnament,
+            anchor: AttachmentAnchor::SdfSurface {
+                spine_segment: 3,
+                t: 0.5,
+                radial_dir: [0.0, 1.0, 0.0],
+                embed_depth: 0.02,
+            },
+            symmetry: SymmetryMode::Centerline,
+            scale: [1.0; 3],
+            rotation_xyz: [0.0; 3],
+            limb_chain: None,
+        });
+        assert!(rigged.validate().is_err());
+        rigged.attachments[0].anchor =
+            AttachmentAnchor::SdfSurface { spine_segment: 2, t: 0.5, radial_dir: [0.0, 1.0, 0.0], embed_depth: 0.02 };
+        assert!(rigged.validate().is_ok());
+        // RiggedBase fallback SDF stays monotonic in Y and does not double-scale head radius.
+        let rigged_sdf = SpineSdf::from_blueprint_spine_only(&rigged);
+        for w in rigged_sdf.nodes().windows(2) {
+            assert!(w[1].position[1] > w[0].position[1], "RiggedBase spine inverted: {:?}", rigged_sdf.nodes());
+        }
+        assert!((rigged_sdf.nodes()[3].radius - 0.19).abs() < 1e-5);
+
+        let mut nested = CreatureBlueprint::preset_blank();
+        nested.auto_generate_variants();
+        nested.variants.as_mut().unwrap().baby.auto_generate_variants();
+        assert_eq!(nested.validate(), Err(BlueprintError::NestedVariants));
+
+        // 3. SDF bounds cover 12 clustered nodes at smooth_k=0.65, stretched SdfSurface escapes cleanly,
+        // raycast rejects zero/NaN dir, Cage+Centerline zeros normal.x, and smin_poly handles NaN/inf k.
+        let clustered: Vec<SpineNode> =
+            (0..12).map(|i| SpineNode::new([0.0, 0.5 + i as f32 * 0.01, 0.0], 0.25)).collect();
+        let clustered_sdf = SpineSdf::new(clustered, 0.65);
+        let (vol, _) = clustered_sdf.estimate_volume_and_centroid(16);
+        assert!(vol > 0.0);
+        assert!(clustered_sdf.raycast([0.0, 0.55, -4.0], [0.0, 0.0, 1.0], 10.0).is_some());
+        assert!(clustered_sdf.raycast([0.0, 0.55, -4.0], [0.0, 0.0, 0.0], 10.0).is_none());
+        assert!(clustered_sdf.raycast([0.0, 0.55, -4.0], [f32::NAN, 0.0, 1.0], 10.0).is_none());
+
+        let stretched = SpineSdf::new(
+            vec![
+                SpineNode::new([0.0, 0.5, 0.0], 0.85).with_stretch([2.75, 0.35, 0.35]),
+                SpineNode::new([0.0, 0.6, 0.0], 0.85).with_stretch([2.75, 0.35, 0.35]),
+            ],
+            0.65,
+        );
+        let resolved = stretched.resolve_anchor_scaled(
+            &AttachmentAnchor::SdfSurface { spine_segment: 0, t: 0.5, radial_dir: [1.0, 0.0, 0.0], embed_depth: 0.0 },
+            SymmetryMode::Single,
+            [1.0; 3],
+        );
+        assert!(stretched.eval(resolved[0].position).abs() < 0.02, "stretched march stalled inside SDF");
+
+        let cage_center = stretched.resolve_anchor(
+            &AttachmentAnchor::Cage { u: 0.5, offset: [0.3, 0.0, 0.0], normal: [0.6, 0.0, 0.8] },
+            SymmetryMode::Centerline,
+        );
+        assert_eq!(cage_center[0].position[0], 0.0);
+        assert_eq!(cage_center[0].normal[0], 0.0);
+
+        let (sm_nan, _) = math::smin_poly(1.0, 2.0, f32::NAN);
+        let (sm_inf, _) = math::smin_poly(1.0, 2.0, f32::INFINITY);
+        assert_eq!(sm_nan, 1.0);
+        assert_eq!(sm_inf, 1.0);
+
+        // 4. Edit::Part with only `at` emits in Edited.parts; no-op Joint/Segment do not.
+        let base = CreatureBlueprint::preset_kilnivore();
+        let part_at = edit::apply(
+            &base,
+            br#"{"version":1,"operations":[{"op":"part","target":1,"at":{"segment":3,"t":1.0,"direction":[0.5,0.3,-0.9],"embed":0.03}}]}"#,
+            |_| Err("unused".into()),
+        )
+        .unwrap();
+        assert_eq!(part_at.parts.len(), 1);
+        let noop_joint = edit::apply(
+            &base,
+            br#"{"version":1,"operations":[{"op":"joint","target":"arm-stubclaw","index":1,"delta":[0,0,0]}]}"#,
+            |_| Err("unused".into()),
+        )
+        .unwrap();
+        assert!(noop_joint.parts.is_empty());
+        let noop_seg = edit::apply(
+            &base,
+            br#"{"version":1,"operations":[{"op":"segment","target":"arm-stubclaw","index":0}]}"#,
+            |_| Err("unused".into()),
+        )
+        .unwrap();
+        assert!(noop_seg.parts.is_empty());
+        assert!(edit::apply(
+            &base,
+            br#"{"version":1,"operations":[{"op":"part","target":1,"at":{"segment":3,"t":1.0,"direction":[1e20,0,0]}}]}"#,
+            |_| Err("unused".into()),
+        )
+        .is_err());
+    }
 }

@@ -115,27 +115,41 @@ fn run(exe: &Path, dir: &Path, script: &str, args: &[&Path]) -> Result<(), Strin
         .stdout(out.try_clone().map_err(|e| e.to_string())?)
         .stderr(out);
     let mut child = cmd.spawn().map_err(|e| format!("Could not start Blender • {e}"))?;
+    let op = if script == WORKER { "conversion" } else { "export" };
     let start = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(code)) if code.success() => return Ok(()),
-            Ok(Some(_)) => {
-                let log = fs::read_to_string(&trace).unwrap_or_default();
-                let message = log
-                    .lines()
-                    .rev()
-                    .find(|l| l.contains("Error:") || l.contains("Exception:"))
-                    .unwrap_or("Check the Blender file and visible objects");
-                return Err(message.chars().take(220).collect());
-            }
+            Ok(Some(_)) => return Err(log_error(&fs::read(&trace).unwrap_or_default())),
             Ok(None) if start.elapsed() < Duration::from_secs(180) => std::thread::sleep(Duration::from_millis(50)),
-            _ => {
+            Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("Blender conversion timed out".into());
+                return Err(format!("Blender {op} timed out"));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(wait_error(op, &e));
             }
         }
     }
+}
+
+fn wait_error(op: &str, e: &std::io::Error) -> String {
+    format!("Lost track of the Blender {op} • {e}")
+}
+
+/// A Windows codepage can put non-UTF-8 bytes in the log. Keep the
+/// readable lines instead of discarding the real error.
+fn log_error(bytes: &[u8]) -> String {
+    let log = String::from_utf8_lossy(bytes);
+    let message = log
+        .lines()
+        .rev()
+        .find(|l| l.contains("Error:") || l.contains("Exception:"))
+        .unwrap_or("Check the Blender file and visible objects");
+    message.chars().take(220).collect()
 }
 
 /// Run Blender in the background with automatic script execution disabled.
@@ -157,17 +171,54 @@ pub fn convert_part(path: &Path) -> Result<PartBlueprint, String> {
 fn combine(title: &str, objects: Vec<Object>) -> Result<PartBlueprint, String> {
     let mut all = objects.into_iter();
     let (_, mut single, _) = all.next().ok_or("No mesh objects to convert")?;
+    check_mesh(&single)?;
     for (_, mesh, _) in all {
-        append_mesh(&mut single, mesh);
+        check_mesh(&mesh)?;
+        append_mesh(&mut single, mesh)?;
     }
     PartBlueprint::from_mesh(title, single).map_err(|e| e.to_string())
 }
 
-fn append_mesh(to: &mut SourceMesh, from: SourceMesh) {
-    let base = to.vertices.len() as u32;
+fn check_mesh(m: &SourceMesh) -> Result<(), String> {
+    if m.vertices.len() > MAX_SOURCE_VERTICES {
+        return Err("Vertex limit exceeded".into());
+    }
+    if m.vertices.iter().flatten().any(|f| !f.is_finite())
+        || m.triangles.iter().flatten().any(|&i| i as usize >= m.vertices.len())
+        || !(m.colors.is_empty() || m.colors.len() == m.vertices.len())
+    {
+        return Err("Invalid mesh data from Blender".into());
+    }
+    Ok(())
+}
+
+fn append_mesh(to: &mut SourceMesh, from: SourceMesh) -> Result<(), String> {
+    let total = to.vertices.len().checked_add(from.vertices.len()).ok_or("Vertex limit exceeded")?;
+    if total > MAX_SOURCE_VERTICES {
+        return Err("Vertex limit exceeded".into());
+    }
+    let base = u32::try_from(to.vertices.len()).map_err(|_| "Vertex limit exceeded")?;
+    let mut triangles = Vec::with_capacity(from.triangles.len());
+    for t in &from.triangles {
+        let mut out = [0; 3];
+        for (o, &v) in out.iter_mut().zip(t) {
+            if v as usize >= from.vertices.len() {
+                return Err("Invalid mesh data from Blender".into());
+            }
+            *o = v.checked_add(base).ok_or("Vertex limit exceeded")?;
+        }
+        triangles.push(out);
+    }
+    // Keep one color per vertex, even when only one mesh carries colors.
+    if to.colors.len() != to.vertices.len() {
+        to.colors.resize(to.vertices.len(), [255; 3]);
+    }
+    let mut colors = from.colors;
+    colors.resize(from.vertices.len(), [255; 3]);
     to.vertices.extend(from.vertices);
-    to.colors.extend(from.colors);
-    to.triangles.extend(from.triangles.iter().map(|t| t.map(|v| v + base)));
+    to.colors.extend(colors);
+    to.triangles.extend(triangles);
+    Ok(())
 }
 
 /// A fully validated proposal. Saving to the library is an explicit step.
@@ -262,9 +313,12 @@ fn fit_spine(m: &SourceMesh) -> Vec<SpineNode> {
 // Restrict the heuristic to a single unrigged floor quad below a character.
 // Part imports always include all visible geometry, even a lone plane.
 fn exclude_studio_floor(objects: &mut Vec<Object>) {
-    if objects.len() < 2 {
-        return;
-    }
+    // A scene can carry several ground quads (Floor + Ground). Remove each,
+    // always keeping at least one object.
+    while objects.len() >= 2 && remove_studio_floor(objects) {}
+}
+
+fn remove_studio_floor(objects: &mut Vec<Object>) -> bool {
     let Some(i) = objects.iter().enumerate().position(|(i, (name, m, (_, tags)))| {
         let name = name.to_ascii_lowercase();
         let word = name.split(|c: char| !c.is_ascii_alphanumeric()).any(|s| matches!(s, "ground" | "floor" | "plane"));
@@ -285,9 +339,10 @@ fn exclude_studio_floor(objects: &mut Vec<Object>) {
             && b.x > hi.x
             && b.z > hi.z
     }) else {
-        return;
+        return false;
     };
     objects.remove(i);
+    true
 }
 
 fn score(obj: &Object) -> (bool, f32) {
@@ -344,7 +399,7 @@ fn fit(title: &str, mut objects: Vec<Object>) -> Result<CreatureBlueprint, Strin
         if !labels.1.is_empty() {
             labels.1.resize(body.triangles.len() + object.triangles.len(), 0);
         }
-        append_mesh(&mut body, object);
+        append_mesh(&mut body, object)?;
     }
     let regions = segment::group(&mut body, labels, guess, MAX_ATTACHMENTS - objects.len());
     assemble(title, body, objects, regions)
@@ -735,4 +790,68 @@ fn non_ascii_names_and_plane_prop_before_studio_floor() {
     draft.plan().check(draft.plan()).expect("non-ASCII draft plan should validate");
     let resolved = draft.resolve(draft.plan()).expect("non-ASCII draft should resolve");
     assert!(matches!(resolved, Imported::Creature(_)));
+}
+
+#[test]
+fn log_errors_survive_non_utf8_bytes_and_wait_failures_name_the_operation() {
+    let mut log = b"Read blend: \xE9t\xE9\n".to_vec();
+    log.extend_from_slice(b"ValueError: The model has non-finite coordinates \xFF\n");
+    let message = log_error(&log);
+    assert!(message.starts_with("ValueError: The model has non-finite coordinates"), "{message}");
+    assert_eq!(log_error(b"\xFF\xFE"), "Check the Blender file and visible objects");
+    let e = std::io::Error::other("handle closed");
+    let text = wait_error("export", &e);
+    assert!(text.contains("export") && text.contains("handle closed") && !text.contains("timed out"));
+}
+
+#[test]
+fn append_mesh_keeps_color_parity_and_rejects_bad_indices_and_budget() {
+    let tri = |colors: Vec<[u8; 3]>| SourceMesh {
+        vertices: vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+        triangles: vec![[0, 1, 2]],
+        colors,
+        rest: vec![],
+        contacts: vec![],
+    };
+    let mut to = tri(vec![[10; 3]; 3]);
+    append_mesh(&mut to, tri(vec![])).unwrap();
+    assert_eq!(to.vertices.len(), 6);
+    assert_eq!(to.colors.len(), 6);
+    assert_eq!(to.triangles[1], [3, 4, 5]);
+    let mut bad = tri(vec![[0; 3]; 3]);
+    bad.triangles[0] = [0, 1, 3];
+    assert!(append_mesh(&mut to, bad.clone()).is_err());
+    assert!(check_mesh(&bad).is_err());
+    assert_eq!(to.vertices.len(), 6, "a rejected mesh must not be partially appended");
+    let mut nan = tri(vec![]);
+    nan.vertices[0][1] = f32::NAN;
+    assert!(check_mesh(&nan).is_err());
+    let mut huge = tri(vec![]);
+    huge.vertices = vec![[0.; 3]; MAX_SOURCE_VERTICES];
+    assert!(append_mesh(&mut to, huge).is_err());
+    let objects: Vec<Object> = vec![("A".into(), tri(vec![]), default()), ("B".into(), bad, default())];
+    assert!(combine("Broken", objects).is_err());
+}
+
+#[test]
+fn floor_exclusion_removes_every_stacked_ground_quad() {
+    let quad = |name: &str, r: f32, y: f32| -> Object {
+        (
+            name.into(),
+            SourceMesh {
+                vertices: vec![[-r, y, -r], [r, y, -r], [r, y, r], [-r, y, r]],
+                triangles: vec![[0, 1, 2], [0, 2, 3]],
+                colors: vec![[255; 3]; 4],
+                rest: vec![],
+                contacts: vec![],
+            },
+            default(),
+        )
+    };
+    let mut body = quad("Body", 1., 0.);
+    body.1.vertices[0][1] = 2.;
+    let mut source = vec![quad("Floor", 400., 0.), quad("Ground", 4000., -0.01), body];
+    exclude_studio_floor(&mut source);
+    assert_eq!(source.len(), 1);
+    assert_eq!(source[0].0, "Body");
 }

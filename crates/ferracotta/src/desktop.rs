@@ -10,7 +10,7 @@ mod parts;
 use bevy::{
     app::AppExit,
     prelude::*,
-    render::view::screenshot::{save_to_disk, Screenshot},
+    render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured},
 };
 use bevy_ferracotta::{
     CreatureAnimationDriver, CreatureBlueprintComponent, FerracottaEditorPlugin, StudioCreatureRoot, StudioFormBank,
@@ -40,10 +40,52 @@ struct SmokeGuard {
 }
 
 #[derive(Resource)]
+struct CaptureGuard {
+    path: PathBuf,
+    warmup_frames: u32,
+    timeout_frames: u32,
+    requested: bool,
+    captured: bool,
+    post_frames: u32,
+}
+
+#[derive(Resource)]
 struct ShowcaseRunner {
     out_dir: PathBuf,
     step: usize,
     wait_frames: u32,
+    ready_wait: u32,
+}
+
+const SHOWCASE_FILES: [&str; 21] = [
+    "01_sculpt_sdf_fur.png",
+    "02_paint_panda_fur.png",
+    "03_paint_viper_scales.png",
+    "04_form_pregnant_fur.png",
+    "05_form_baby_fur.png",
+    "06_form_elder_fur.png",
+    "07_wave_detail.png",
+    "08_half_blink.png",
+    "09_closed_lids.png",
+    "10_portrait.png",
+    "11_rotate.png",
+    "12_morph.png",
+    "13_spine.png",
+    "14_sculptiary.png",
+    "15_drive.png",
+    "16_kilnivore.png",
+    "17_palms_up.png",
+    "18_controls.png",
+    "19_preview.png",
+    "20_legs.png",
+    "21_cancel.png",
+];
+
+fn is_valid_png(path: &std::path::Path) -> bool {
+    let Ok(bytes) = std::fs::read(path) else { return false };
+    bytes.len() >= 33
+        && bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        && bytes[bytes.len() - 12..].windows(4).any(|w| w == b"IEND")
 }
 
 const HELP: &str = "\
@@ -92,7 +134,9 @@ Model import and .blend export require Blender.
   --capture-showcase DIR  Capture the example poses in a new or empty directory
   --size WIDTHxHEIGHT     Window size, default 1280x760
   --clean                 Hide the editor controls
-  --smoke                 Render six hidden frames, then exit";
+  --smoke                 Render six hidden frames, then exit
+  -h, --help              Print this help and exit
+  --version               Print the application version and exit";
 
 #[derive(Default, Debug)]
 struct Options {
@@ -235,7 +279,7 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
                     }
                 });
             }
-            "--size" => {
+            "--size" if options.size.is_none() => {
                 let raw = value()?;
                 let raw = raw.to_string_lossy();
                 let pair = raw.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
@@ -273,7 +317,14 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
         [options.list_icons, options.print_theme, options.export_icons.is_some()].into_iter().filter(|x| *x).count();
     if design > 1
         || (design == 1
-            && (options.list || options.schema || options.dry || options.starter.is_some() || options.smoke))
+            && (options.list
+                || options.schema
+                || options.dry
+                || options.starter.is_some()
+                || options.smoke
+                || options.clean
+                || options.size.is_some()))
+        || (options.list_icons && (options.theme.is_some() || options.icons.is_some()))
     {
         return Err("Run theme and icon discovery separately".into());
     }
@@ -283,11 +334,30 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
             || !options.add.is_empty()
             || options.input.is_some()
             || options.inspect
+            || options.starter.is_some()
+            || options.smoke
+            || options.clean
+            || options.size.is_some()
             || options.list && options.schema)
+        || ((options.list || options.schema) && (options.theme.is_some() || options.icons.is_some()))
     {
         return Err("Run discovery commands separately from creature edits".into());
     }
+    if options.smoke && (outputs != 0 || options.inspect || options.dry || options.plan_out.is_some()) {
+        return Err("Run --smoke without file exports, captures, or dry-run inspection".into());
+    }
     import::validate(&options, outputs)?;
+    let no_window = options.list
+        || options.schema
+        || design != 0
+        || options.plan_out.is_some()
+        || options.export.is_some()
+        || options.sheet.is_some()
+        || options.bundle.is_some()
+        || ((options.inspect || options.dry) && options.capture.is_none() && options.showcase.is_none());
+    if no_window && (options.clean || options.size.is_some()) {
+        return Err("--clean and --size apply only when opening a window or capture".into());
+    }
     if options.form.is_some()
         && (options.apply.is_some()
             || options.review
@@ -301,14 +371,28 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
         return Err("Use --form for inspection, attachment or output. Put form inside an edit program.".into());
     }
     if let Some(p) = options.export.as_deref() {
+        parts::validate_output_name(p, false)?;
         if !matches!(parts::suffix(p).as_str(), "json" | "png" | "fpart" | "glb" | "blend") {
             return Err("Choose .json, .png, .fpart, .glb or .blend for export".into());
         }
     }
+    if let Some(p) = options.bundle.as_deref() {
+        parts::validate_output_name(p, true)?;
+    }
+    if let Some(p) = options.showcase.as_deref() {
+        parts::validate_output_name(p, true)?;
+    }
+    if let Some(p) = options.export_icons.as_deref() {
+        parts::validate_output_name(p, true)?;
+    }
     if let Some(path) = options.capture.as_ref() {
+        parts::validate_output_name(path, false)?;
         if path.parent().is_some_and(|p| !p.as_os_str().is_empty() && !p.is_dir()) {
             return Err("Choose an existing screenshot directory".into());
         }
+    }
+    if let Some(path) = options.sheet.as_ref() {
+        parts::validate_output_name(path, false)?;
     }
     let part_output = options.export.as_ref().is_some_and(|p| parts::suffix(p) == "fpart");
     if options.part_id.is_some() && !part_output {
@@ -334,6 +418,28 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
     Ok(options)
 }
 
+fn help_or_version_arg(args: &[std::ffi::OsString]) -> Option<&'static str> {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let s = arg.to_string_lossy();
+        match s.as_ref() {
+            "--help" | "-h" => return Some(HELP),
+            "--version" => return Some(env!("CARGO_PKG_VERSION")),
+            "--template" | "--theme" | "--icons" | "--export-icons" | "--open" | "--starter" | "--export"
+            | "--capture" | "--capture-showcase" | "--plan-in" | "--plan-out" | "--label" | "--category" | "--type"
+            | "--form" | "--search" | "--apply" | "--library" | "--bundle" | "--sheet" | "--as" | "--part-id"
+            | "--attach" | "--at" | "--pose" | "--time" | "--view" | "--size" => {
+                let _ = iter.next();
+            }
+            "--print-theme" | "--list-icons" | "--review" | "--pair" | "--no-pair" | "--inspect" | "--schema"
+            | "--list-parts" | "--dry-run" | "--single" | "--clean" | "--smoke" => {}
+            other if !other.starts_with('-') => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
 pub fn run(desktop: bool, dialogs: bool) -> AppExit {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let interactive = dialogs && !args.iter().any(|s| s.to_string_lossy().starts_with('-'));
@@ -342,31 +448,7 @@ pub fn run(desktop: bool, dialogs: bool) -> AppExit {
             rfd::MessageDialog::new().set_title("Ferracotta Studio").set_level(level).set_description(message).show();
         }
     };
-    let mut help_or_version: Option<&'static str> = None;
-    {
-        let mut iter = args.iter();
-        while let Some(arg) = iter.next() {
-            let s = arg.to_string_lossy();
-            match s.as_ref() {
-                "--help" | "-h" => {
-                    help_or_version = Some(HELP);
-                    break;
-                }
-                "--version" => {
-                    help_or_version = Some(env!("CARGO_PKG_VERSION"));
-                    break;
-                }
-                "--template" | "--theme" | "--icons" | "--export-icons" | "--open" | "--starter" | "--export"
-                | "--capture" | "--capture-showcase" | "--plan-in" | "--plan-out" | "--label" | "--category"
-                | "--type" | "--form" | "--search" | "--apply" | "--library" | "--bundle" | "--sheet" | "--as"
-                | "--part-id" | "--attach" | "--at" | "--pose" | "--time" | "--view" | "--size" => {
-                    let _ = iter.next();
-                }
-                _ => {}
-            }
-        }
-    }
-    if let Some(message) = help_or_version {
+    if let Some(message) = help_or_version_arg(&args) {
         println!("{message}");
         show(message, rfd::MessageLevel::Info);
         return AppExit::Success;
@@ -401,7 +483,11 @@ fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
     if appearance::discover(&options, desktop)? {
         return Ok(AppExit::Success);
     }
-    let style = appearance::theme(&options, &parts::root(options.library.clone(), desktop))?;
+    let style = if options.list || options.schema {
+        bevy_ferracotta::StudioTheme::default()
+    } else {
+        appearance::theme(&options, &parts::validated_root(options.library.clone(), desktop)?)?
+    };
     let (initial_blueprint, save_path, queued, proposal, form, receipt) =
         match parts::prepare(&options, desktop, &style)? {
             parts::Launch::Start { family, save, queued, form, receipt } => {
@@ -527,6 +613,7 @@ fn window(options: &Options, title: &str) -> App {
 fn run_window(mut app: App, options: Options) -> Result<AppExit, String> {
     let Options { smoke, view, pose, phase, .. } = options;
     let output = options.capture.clone();
+    let showcase_out = options.showcase.clone();
     if let Some(path) = options.capture {
         if let Some(yaw) = view {
             app.world_mut().resource_mut::<StudioOrbitCamera>().yaw = yaw;
@@ -539,21 +626,54 @@ fn run_window(mut app: App, options: Options) -> Result<AppExit, String> {
                 d.activity = pose.unwrap_or_default();
             }
         });
-        app.insert_resource(SmokeGuard { frames_remaining: 48 }).add_systems(
+        app.insert_resource(CaptureGuard {
+            path,
+            warmup_frames: 16,
+            timeout_frames: 240,
+            requested: false,
+            captured: false,
+            post_frames: 4,
+        })
+        .add_systems(
             Update,
-            move |mut commands: Commands, mut guard: ResMut<SmokeGuard>, mut exit: MessageWriter<AppExit>| {
-                if guard.frames_remaining == 24 {
-                    commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path.clone()));
+            |mut commands: Commands,
+             mut guard: ResMut<CaptureGuard>,
+             subject: Query<&CreatureBlueprintComponent, With<StudioCreatureRoot>>,
+             mut exit: MessageWriter<AppExit>| {
+                if guard.timeout_frames == 0 {
+                    exit.write(AppExit::error());
+                    return;
                 }
-                if guard.frames_remaining == 0 {
-                    exit.write(AppExit::Success);
-                } else {
-                    guard.frames_remaining -= 1;
+                guard.timeout_frames -= 1;
+                if guard.captured {
+                    if guard.post_frames == 0 || is_valid_png(&guard.path) {
+                        exit.write(AppExit::Success);
+                    } else {
+                        guard.post_frames -= 1;
+                    }
+                    return;
                 }
+                if guard.requested {
+                    return;
+                }
+                if subject.single().is_ok_and(|bp| bp.dirty) {
+                    return;
+                }
+                if guard.warmup_frames > 0 {
+                    guard.warmup_frames -= 1;
+                    return;
+                }
+                guard.requested = true;
+                let dest = guard.path.clone();
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(dest)).observe(
+                    |_: On<ScreenshotCaptured>, mut g: ResMut<CaptureGuard>| {
+                        g.captured = true;
+                    },
+                );
             },
         );
     } else if let Some(dir) = options.showcase {
-        app.insert_resource(ShowcaseRunner { out_dir: dir, step: 0, wait_frames: 8 })
+        app.insert_resource(ShowcaseRunner { out_dir: dir, step: 0, wait_frames: 8, ready_wait: 300 })
             .add_systems(Update, run_showcase_capture);
     } else if smoke {
         app.insert_resource(SmokeGuard { frames_remaining: 6 }).add_systems(Update, smoke_exit);
@@ -562,8 +682,16 @@ fn run_window(mut app: App, options: Options) -> Result<AppExit, String> {
     let exit = app.run();
     if exit.is_success() {
         if let Some(path) = output {
-            if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 8) {
+            if !is_valid_png(&path) {
                 return Err(format!("Could not save screenshot to {}", path.display()));
+            }
+        }
+        if let Some(dir) = showcase_out {
+            for name in SHOWCASE_FILES {
+                let file = dir.join(name);
+                if !is_valid_png(&file) {
+                    return Err(format!("Missing or incomplete showcase screenshot {}", file.display()));
+                }
             }
         }
     }
@@ -593,7 +721,15 @@ fn run_showcase_capture(
         return;
     };
 
-    if bp_comp.dirty || runner.step == 27 && !state.sculptiary_ready() {
+    if bp_comp.dirty {
+        return;
+    }
+    if runner.step == 27 && !state.sculptiary_ready() {
+        if runner.ready_wait == 0 {
+            exit.write(AppExit::error());
+            return;
+        }
+        runner.ready_wait -= 1;
         return;
     }
     if runner.wait_frames > 0 {
@@ -966,10 +1102,11 @@ mod tests {
     #[test]
     fn desktop_accepts_a_dropped_path_and_requires_unambiguous_actions() {
         let args = |s: &[&str]| parse(s.iter().map(|s| std::ffi::OsString::from(*s)));
-        let opts = args(&["my fox.blend", "--size", "1024x700", "--export", "fox.json"]).unwrap();
+        let opts = args(&["my fox.blend", "--export", "fox.json"]).unwrap();
         assert_eq!(opts.input, Some(PathBuf::from("my fox.blend")));
-        assert_eq!(opts.size, Some((1024, 700)));
         assert_eq!(opts.export, Some(PathBuf::from("fox.json")));
+        let sized = args(&["my fox.blend", "--size", "1024x700"]).unwrap();
+        assert_eq!(sized.size, Some((1024, 700)));
         assert!(args(&["--open", "--clean"]).is_err());
         assert!(args(&["--export"]).is_err());
         assert!(args(&["--open", "a.png", "b.png"]).is_err());
@@ -978,11 +1115,46 @@ mod tests {
         assert!(args(&["--size", "huge"]).is_err());
         assert!(args(&["--template", "game", "--capture", "preview.png"]).is_ok());
         assert!(args(&["--template", "game", "--capture", "preview.png", "--view", "45"]).is_ok());
+        assert!(args(&["--capture", "preview.png", "--view", "-45"]).is_ok());
+        assert!(args(&["--starter", "blank", "--apply", "-"]).is_ok());
         for bad in ["inf", "NaN", "right-ish"] {
             assert!(args(&["--capture", "preview.png", "--view", bad]).is_err());
         }
         assert!(args(&["--template", "game", "--open", "user.png"]).is_err());
         assert!(args(&["--icons", "kilnivore", "--template", "game"]).is_err());
         assert!(args(&["--template", "game", "--export", "save.json"]).is_err());
+
+        // Wave 7 flag conflict, duplicate, Windows output path, and --help precedence checks.
+        assert!(args(&["--size", "800x600", "--size", "1024x768"]).is_err());
+        assert!(args(&["--attach", "ear-imp", "--at", "2,0.5,1,0,0", "--at", "2,0.8,1,0,0"]).is_err());
+        for combo in [
+            &["--list-parts", "--starter", "pip"][..],
+            &["--list-parts", "--smoke"][..],
+            &["--list-parts", "--clean"][..],
+            &["--list-parts", "--icons", "neutral"][..],
+            &["--list-parts", "--theme", "neutral"][..],
+            &["--schema", "--starter", "pip"][..],
+            &["--schema", "--smoke"][..],
+            &["--smoke", "--export", "a.json"][..],
+            &["--smoke", "--sheet", "a.png"][..],
+            &["--smoke", "--bundle", "out_dir"][..],
+            &["--smoke", "--capture", "a.png"][..],
+            &["--smoke", "--dry-run"][..],
+            &["--clean", "--export", "a.json"][..],
+            &["--clean", "--sheet", "a.png"][..],
+            &["--clean", "--inspect"][..],
+            &["--size", "800x600", "--sheet", "a.png"][..],
+            &["--export", "out.json/"][..],
+            &["--sheet", "out.png/"][..],
+            &["--export", "CON.json"][..],
+            &["--sheet", "NUL.png"][..],
+            &["--export", "LPT1.fpart"][..],
+        ] {
+            assert!(args(combo).is_err(), "expected error for {combo:?}");
+        }
+        let bad_help = ["--badflag", "--help"].map(std::ffi::OsString::from);
+        assert!(help_or_version_arg(&bad_help).is_none());
+        let good_help = ["--help"].map(std::ffi::OsString::from);
+        assert!(help_or_version_arg(&good_help).is_some());
     }
 }

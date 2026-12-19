@@ -271,3 +271,149 @@ fn noop_background_stroke_and_category_leave_history_clean_and_reuse_texture() {
     assert!(s.undo.is_empty(), "background click pushed empty undo");
     assert!(!s.view.dirty, "no-op background stroke dirtied view");
 }
+
+fn send_key(w: &mut World, win: Entity, key_code: KeyCode, logical_key: bevy::input::keyboard::Key, repeat: bool) {
+    w.write_message(KeyboardInput {
+        window: win,
+        key_code,
+        state: ButtonState::Pressed,
+        logical_key,
+        text: None,
+        repeat,
+    });
+    w.run_system_cached(update).unwrap();
+}
+
+#[test]
+fn enter_dismisses_a_menu_tab_ignores_repeat_and_escape_unwinds_in_order() {
+    use bevy::input::keyboard::Key;
+    let (mut app, win, _, _) = super::super::tests::pointer_fixture();
+    let w = app.world_mut();
+    w.init_resource::<Assets<Image>>();
+    w.init_resource::<Messages<KeyboardInput>>();
+    w.init_resource::<Messages<MouseWheel>>();
+    w.resource_mut::<ImportReview>().open(draft(ImportMode::Creature), None).unwrap();
+    w.run_system_cached(update).unwrap();
+    fn session(w: &mut World) -> &mut Session {
+        w.resource_mut::<ImportReview>().into_inner().current.as_mut().unwrap()
+    }
+    session(w).act(Action::New);
+    assert!(session(w).entry.as_ref().unwrap().field == Field::Label);
+    send_key(w, win, KeyCode::Tab, Key::Tab, true);
+    assert!(session(w).entry.as_ref().unwrap().field == Field::Label, "a held Tab must not cycle fields");
+    send_key(w, win, KeyCode::Tab, Key::Tab, false);
+    assert!(session(w).entry.as_ref().unwrap().field == Field::Kind);
+    // Escape closes the text entry first.
+    send_key(w, win, KeyCode::Escape, Key::Escape, false);
+    assert!(session(w).entry.is_none());
+    // Enter with an open menu only dismisses it.
+    session(w).menu = Some(Menu::Category);
+    send_key(w, win, KeyCode::Enter, Key::Enter, false);
+    assert!(session(w).menu.is_none());
+    assert!(!session(w).accept);
+    // Escape closes a menu before aborting the review.
+    session(w).menu = Some(Menu::Types);
+    send_key(w, win, KeyCode::Escape, Key::Escape, false);
+    assert!(session(w).menu.is_none());
+    assert!(w.resource::<ImportReview>().active());
+    send_key(w, win, KeyCode::Escape, Key::Escape, false);
+    assert!(!w.resource::<ImportReview>().active());
+}
+
+#[test]
+fn part_mode_ignores_region_actions_and_undo_is_capped() {
+    let source = draft(ImportMode::Part);
+    let plan = source.plan().clone();
+    let mut s = Session::new(source, plan);
+    for action in
+        [Action::New, Action::Remove, Action::Through, Action::Brush(Brush::Assign), Action::Pick(3), Action::Scroll(2)]
+    {
+        s.act(action);
+    }
+    assert_eq!(s.plan.groups.len(), 1);
+    assert!(!s.through);
+    assert!(s.tool == Brush::Pick);
+    assert_eq!((s.current, s.first), (0, 0));
+    assert!(s.undo.is_empty());
+    for _ in 0..40 {
+        s.act(Action::Pair);
+    }
+    assert_eq!(s.undo.len(), 32);
+    s.act(Action::Undo);
+    assert_eq!(s.redo.len(), 1);
+    s.act(Action::Pair);
+    assert!(s.redo.is_empty());
+}
+
+#[test]
+fn the_list_opens_without_a_blank_row_on_the_last_group() {
+    let source = draft(ImportMode::Creature);
+    let mut plan = source.plan().clone();
+    while plan.groups.len() > 1 {
+        plan.remove(1);
+    }
+    for n in 1..5 {
+        plan.groups.push(PartTag::new(&format!("Part {n}"), PartCategory::Other));
+    }
+    plan.groups.push(PartTag::new("Ear", PartCategory::Ears));
+    let mut s = Session::new(source, plan);
+    assert_eq!(s.current, 5);
+    assert_eq!(s.first, 1);
+    s.act(Action::Scroll(9));
+    assert_eq!(s.first, 1);
+    s.act(Action::Scroll(-9));
+    assert_eq!(s.first, 0);
+}
+
+#[test]
+fn view_rejects_bad_input_clamps_pan_and_redraws_on_a_theme_change() {
+    let source = draft(ImportMode::Creature);
+    let plan = source.plan().clone();
+    let mut s = Session::new(source, plan);
+    let size = Vec2::new(384., 300.);
+    let theme = StudioTheme::default();
+    s.view.project(size, &theme);
+    let center = Vec2::splat(0.5);
+    assert!(s.view.pick(center).is_some());
+    for uv in [Vec2::new(-0.2, 0.5), Vec2::new(0.5, -0.01), Vec2::NAN, Vec2::new(1., 0.5), Vec2::INFINITY] {
+        assert!(s.view.pick(uv).is_none(), "{uv}");
+    }
+    let before = s.view.camera();
+    s.view.zoom(f32::NAN, Vec2::ZERO);
+    s.view.zoom(1., Vec2::NAN);
+    assert_eq!(s.view.camera(), before);
+    for _ in 0..20 {
+        s.view.zoom(-3., Vec2::splat(40.));
+        s.view.zoom(3., Vec2::splat(-40.));
+    }
+    let (zoom, pan) = s.view.camera();
+    assert!(zoom.is_finite() && pan.abs().max_element() <= 3.);
+    s.view.reset();
+    s.view.project(size, &theme);
+    assert!(s.view.pick(center).is_some());
+    s.view.dirty = false;
+    s.view.project(size, &theme);
+    assert!(!s.view.dirty, "an unchanged view is not redrawn");
+    let mut other = theme;
+    other.ink = [200, 10, 10];
+    s.view.project(size, &other);
+    assert!(s.view.dirty, "a theme change redraws the backdrop");
+}
+
+#[test]
+fn brush_ring_hides_while_typing_a_label() {
+    let theme = StudioTheme::default();
+    let source = draft(ImportMode::Creature);
+    let plan = source.plan().clone();
+    let mut s = Session::new(source, plan);
+    let layout = Layout::new(Vec2::new(960., 600.));
+    let at = layout.viewport.center();
+    s.tool = Brush::Assign;
+    let ring = Rect::from_center_size(at, Vec2::splat(2. * s.radius * layout.scale));
+    let has_ring = |s: &Session| {
+        panel::build(&layout, &theme, s, default(), None, Some(at)).iter().any(|c| c.action.is_none() && c.rect == ring)
+    };
+    assert!(has_ring(&s));
+    s.focus(Field::Label);
+    assert!(!has_ring(&s));
+}

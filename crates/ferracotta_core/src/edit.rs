@@ -210,7 +210,7 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
     }
 
     fn socket(&self, s: Socket, default_depth: f32) -> Result<AttachmentAnchor, String> {
-        if !(0.0..=1.).contains(&s.t) || math::len(s.direction) < 1e-4 || !math::all_finite(s.direction) {
+        if !(0.0..=1.).contains(&s.t) || !math::is_valid_dir(s.direction, 1e-4) {
             return Err("Use t in [0,1] and a nonzero direction".into());
         }
         if let Some(parent) = s.limb {
@@ -296,6 +296,7 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                         _ => None,
                     })
                     .unwrap_or(0.018);
+                let anchor_changed = at.is_some();
                 let anchor = at.map(|s| self.socket(s, default_embed)).transpose()?;
                 let a = self.bp.attachments.iter_mut().find(|a| a.id == id).unwrap();
                 set(&mut a.anchor, anchor);
@@ -315,7 +316,8 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                 if surface.is_some() {
                     a.design.surface = surface;
                 }
-                if scale.is_some()
+                if anchor_changed
+                    || scale.is_some()
                     || rotation.is_some()
                     || symmetry.is_some()
                     || morph.is_some()
@@ -338,7 +340,9 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                     .ok_or("No limb on that side")?;
                 let part = self.bp.attachments.iter_mut().find(|a| a.id == id).ok_or("Missing limb")?;
                 *part = part.with_joint_offset(limb, index, delta)?;
-                self.changed.insert(id);
+                if delta != [0.; 3] {
+                    self.changed.insert(id);
+                }
             }
             Edit::Segment { target, index, length, start_radius, end_radius } => {
                 let id = self.id(target)?;
@@ -353,7 +357,9 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                 set(&mut seg.length, length);
                 set(&mut seg.start_radius, start_radius);
                 set(&mut seg.end_radius, end_radius);
-                self.changed.insert(id);
+                if length.is_some() || start_radius.is_some() || end_radius.is_some() {
+                    self.changed.insert(id);
+                }
             }
             Edit::Duplicate { target, alias } => {
                 let src = self.id(target)?;
@@ -502,13 +508,13 @@ pub fn guide() -> Value {
             "rename":"name","node":"index, position?, radius?, stretch?, roll?",
             "insert_node":"index (0 to node count)","remove_node":"index","blend":"smooth_k",
             "attach":"part, at, symmetry?, as?",
-            "part":"target, at?, scale?, rotation?, morph? [bend,flare,twist] in -1..1, pigment?, surface?, clear_finish?, symmetry?, flipped?",
+            "part":"target, at?, scale?, rotation?, morph? [bend,flare,twist] in -1..1, pigment?, surface?, clear_finish?, symmetry?, frame?, flipped?",
             "joint":"target, index (1 = first bend, segment count = tip), delta [x,y,z] in metres, mirrored?",
             "segment":"target, index, length?, start_radius?, end_radius?",
             "duplicate":"target, as","unpair":"target, mirrored?, as","transplant":"target, index, at","remove":"target",
             "coat":"primary?, secondary?, accent?, iris? (RGB bytes), surface?, pattern?, marking_density?, fur_fluff?, belly_patch?",
             "paint":{"stamp":{"kind":"color | wet | dry | trim | grow | comb","center":"[x,y,z]","radius":"metres","rgb":"RGB bytes","strength":"0..1","bilateral":"boolean","angle":"optional radians"}},
-            "clear_paint":""
+            "clear_paint":"no fields ({ \"op\": \"clear_paint\" })"
         },
         "example":{"version":1,"operations":[
             {"op":"rename","name":"Cinders"},

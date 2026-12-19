@@ -163,6 +163,15 @@ fn init_texture_library(
     });
 }
 
+/// Public constructors accept any coat; a NaN or infinite fluff falls back to bare.
+fn finite_fluff(coat: &CoatAppearance) -> f32 {
+    if coat.fur_fluff.is_finite() {
+        coat.fur_fluff
+    } else {
+        0.0
+    }
+}
+
 /// Build a configured triplanar PBR surface material for a creature's coat.
 pub fn create_surface_material(
     coat: &CoatAppearance,
@@ -170,14 +179,11 @@ pub fn create_surface_material(
     materials: &mut Assets<CreatureSurfaceMaterial>,
 ) -> Handle<CreatureSurfaceMaterial> {
     let detail_tex = lib.detail_maps.get(&coat.surface).cloned().expect("all SurfaceTexture maps initialized");
+    let fluff = finite_fluff(coat);
 
     let (roughness, metallic, tiling, bump, velvet, irid) = match coat.surface {
-        SurfaceTexture::Fur => {
-            ((0.68 + coat.fur_fluff * 0.24).clamp(0.45, 0.96), 0.0, 4.2, 0.13, 0.42 + coat.fur_fluff * 0.35, 0.0)
-        }
-        SurfaceTexture::Woolly => {
-            ((0.80 + coat.fur_fluff * 0.16).clamp(0.60, 0.98), 0.0, 5.2, 0.48, 0.55 + coat.fur_fluff * 0.35, 0.0)
-        }
+        SurfaceTexture::Fur => ((0.68 + fluff * 0.24).clamp(0.45, 0.96), 0.0, 4.2, 0.13, 0.42 + fluff * 0.35, 0.0),
+        SurfaceTexture::Woolly => ((0.80 + fluff * 0.16).clamp(0.60, 0.98), 0.0, 5.2, 0.48, 0.55 + fluff * 0.35, 0.0),
         SurfaceTexture::Scales => (0.28, 0.08, 4.8, 0.55, 0.08, 0.22),
         SurfaceTexture::SmoothSkin => (0.32, 0.02, 3.6, 0.16, 0.18, 0.05),
         SurfaceTexture::Slime => (0.06, 0.05, 3.4, 0.28, 0.22, 0.45),
@@ -208,17 +214,18 @@ pub fn create_fur_shell_material(
         SurfaceTexture::Feathery => (1.0, 0.98, 4.0),
         _ => return None,
     };
-    if coat.fur_fluff < 0.06 {
+    let fluff = finite_fluff(coat);
+    if fluff < 0.06 {
         return None;
     }
 
     let strand_tex = if feather_mode > 0.5 { lib.feather_strand_map.clone() } else { lib.fur_strand_map.clone() };
 
     // Keep regular fur short enough to reveal shoulders and ankles.
-    let max_len = (0.012 + coat.fur_fluff * 0.030) * loft_mult;
+    let max_len = (0.012 + fluff * 0.030) * loft_mult;
     let tiling = tiling_base;
-    let droop = if feather_mode > 0.5 { 0.72 } else { 0.44 + coat.fur_fluff * 0.26 };
-    let density = (0.52 + coat.fur_fluff * 0.42).clamp(0.32, 0.94);
+    let droop = if feather_mode > 0.5 { 0.72 } else { 0.44 + fluff * 0.26 };
+    let density = (0.52 + fluff * 0.42).clamp(0.32, 0.94);
 
     Some(materials.add(CreatureFurShellMaterial {
         base: StandardMaterial {
@@ -579,4 +586,75 @@ fn generate_strand_height_image(size: usize, feathers: bool) -> Image {
     );
     image.sampler = repeat_linear_sampler();
     image
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tileable map's wrap step must look like an ordinary interior step.
+    fn assert_wraps(img: &Image, name: &str) {
+        let size = img.width() as usize;
+        let px = img.data.as_deref().expect("CPU pixels");
+        assert_eq!(px.len(), size * size * 4, "{name} pixel count");
+        let at = |x: usize, y: usize, c: usize| i32::from(px[(y * size + x) * 4 + c]);
+        for c in 0..4 {
+            let mut interior = 0;
+            let mut seam = 0;
+            for a in 0..size {
+                for b in 0..size - 1 {
+                    interior =
+                        interior.max((at(a, b, c) - at(a, b + 1, c)).abs()).max((at(b, a, c) - at(b + 1, a, c)).abs());
+                }
+                seam = seam.max((at(a, 0, c) - at(a, size - 1, c)).abs()).max((at(0, a, c) - at(size - 1, a, c)).abs());
+            }
+            assert!(seam <= interior + 16, "{name} channel {c}: seam step {seam} exceeds interior {interior}");
+        }
+    }
+
+    #[test]
+    fn every_detail_and_strand_map_wraps_seamlessly() {
+        for (i, surface) in SurfaceTexture::ALL.into_iter().enumerate() {
+            assert_wraps(&generate_surface_detail_image(surface, 192), &format!("surface #{i}"));
+        }
+        assert_wraps(&generate_strand_height_image(256, false), "fur strands");
+        assert_wraps(&generate_strand_height_image(256, true), "feather strands");
+    }
+
+    fn library() -> CreatureTextureLibrary {
+        CreatureTextureLibrary {
+            detail_maps: SurfaceTexture::ALL.into_iter().map(|s| (s, Handle::default())).collect(),
+            fur_strand_map: Handle::default(),
+            feather_strand_map: Handle::default(),
+            eye_gloss_material: Handle::default(),
+            keratin_material: Handle::default(),
+            wet_nose_material: Handle::default(),
+            slime_gloss_material: Handle::default(),
+            glow_bulb_material: Handle::default(),
+        }
+    }
+
+    #[test]
+    fn non_finite_or_zero_fur_fluff_never_reaches_a_uniform() {
+        let lib = library();
+        let mut surfaces = Assets::<CreatureSurfaceMaterial>::default();
+        let mut furs = Assets::<CreatureFurShellMaterial>::default();
+        for surface in [SurfaceTexture::Fur, SurfaceTexture::Woolly, SurfaceTexture::Feathery] {
+            for fluff in [f32::NAN, f32::INFINITY, 0.0] {
+                let coat = CoatAppearance { surface, fur_fluff: fluff, ..CoatAppearance::default() };
+                let handle = create_surface_material(&coat, &lib, &mut surfaces);
+                let mat = surfaces.get(&handle).expect("surface material");
+                assert!(mat.extension.params.is_finite(), "fluff {fluff} leaked into surface params");
+                assert!(mat.base.perceptual_roughness.is_finite(), "fluff {fluff} leaked into roughness");
+                assert!(
+                    create_fur_shell_material(&coat, [Vec4::ZERO; 8], &lib, &mut furs).is_none(),
+                    "fluff {fluff} must not grow shells"
+                );
+            }
+            let coat = CoatAppearance { surface, fur_fluff: 0.6, ..CoatAppearance::default() };
+            let handle = create_fur_shell_material(&coat, [Vec4::ZERO; 8], &lib, &mut furs).expect("fluffy coat grows");
+            let ext = &furs.get(&handle).expect("shell material").extension;
+            assert!(ext.fur_params.is_finite() && ext.fur_style.is_finite());
+        }
+    }
 }

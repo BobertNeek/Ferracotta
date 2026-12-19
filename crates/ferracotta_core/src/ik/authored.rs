@@ -21,6 +21,7 @@ impl ModularAttachment {
             || index == 0
             || index >= pose.joints.len()
             || !all_finite(delta)
+            || !pose.joints.iter().all(|&p| all_finite(p))
         {
             return Err("Choose a joint between the socket and the tip");
         }
@@ -30,6 +31,9 @@ impl ModularAttachment {
         let mut joints = pose.joints.clone();
         joints[index] = add(joints[index], delta);
         let old_scale = self.scale.iter().sum::<f32>() / 3.;
+        if !all_finite(self.scale) || !old_scale.is_finite() || old_scale <= 0.0 {
+            return Err("Invalid limb scale");
+        }
         let mut next_scale = old_scale.max(MIN_SCALE);
         let mut maximum = MAX_SCALE;
         let mut lengths = Vec::with_capacity(chain.segments.len());

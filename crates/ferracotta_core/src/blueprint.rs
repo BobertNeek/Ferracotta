@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::math::{all_finite, len};
+use crate::math::{all_finite, is_valid_dir, len};
 
 /// Stable v1 digest namespace. Changing it would invalidate every existing card ID.
 pub const CREATURE_BLUEPRINT_SCHEMA: &str = "creature_forge.blueprint.v1";
@@ -50,6 +50,8 @@ pub enum BlueprintError {
     InvalidAttachment { id: u32, field: &'static str },
     #[error("coat parameter '{field}' is out of bounds")]
     InvalidCoat { field: &'static str },
+    #[error("nested creature variants are not supported")]
+    NestedVariants,
     #[error("blueprint JSON error: {0}")]
     Json(String),
 }
@@ -235,7 +237,7 @@ impl LimbChain {
                 });
             }
         }
-        if !all_finite(self.pole_dir) || len(self.pole_dir) < 1.0e-4 {
+        if !is_valid_dir(self.pole_dir, 1.0e-4) {
             return Err(BlueprintError::InvalidAttachment { id: attachment_id, field: "limb_chain.pole_dir" });
         }
         Ok(())
@@ -551,7 +553,7 @@ impl CreatureBlueprint {
                         return Err(BlueprintError::InvalidBoneScale { bone: bone.clone() });
                     }
                 }
-                Some((MAX_SPINE_NODES - 2) as u8)
+                Some(2)
             }
         };
 
@@ -611,7 +613,7 @@ impl CreatureBlueprint {
                     if !t.is_finite() || !(0.0..=1.0).contains(t) {
                         return Err(BlueprintError::InvalidAttachment { id: att.id, field: "anchor.t" });
                     }
-                    if !all_finite(*radial_dir) || len(*radial_dir) < 1.0e-4 {
+                    if !is_valid_dir(*radial_dir, 1.0e-4) {
                         return Err(BlueprintError::InvalidAttachment { id: att.id, field: "anchor.radial_dir" });
                     }
                     if !embed_depth.is_finite() || !(-0.25..=0.25).contains(embed_depth) {
@@ -622,8 +624,7 @@ impl CreatureBlueprint {
                     if !(0.0..=1.).contains(u)
                         || !all_finite(*offset)
                         || offset.iter().any(|v| v.abs() > 256.)
-                        || !all_finite(*normal)
-                        || len(*normal) < 1.0e-5
+                        || !is_valid_dir(*normal, 1.0e-5)
                     {
                         return Err(BlueprintError::InvalidAttachment { id: att.id, field: "anchor.cage" });
                     }
@@ -637,6 +638,9 @@ impl CreatureBlueprint {
                     }
                 }
                 AttachmentAnchor::LimbJoint { parent_attachment_id, segment_index, t, radial_dir, .. } => {
+                    if att.limb_chain.is_some() {
+                        return Err(BlueprintError::InvalidAttachment { id: att.id, field: "anchor.limb_on_limb" });
+                    }
                     let Some(parent) =
                         self.attachments.iter().find(|p| p.id == *parent_attachment_id && p.id != att.id)
                     else {
@@ -657,7 +661,7 @@ impl CreatureBlueprint {
                     if !t.is_finite() || !(0.0..=1.0).contains(t) {
                         return Err(BlueprintError::InvalidAttachment { id: att.id, field: "anchor.t" });
                     }
-                    if !all_finite(*radial_dir) || len(*radial_dir) < 1.0e-4 {
+                    if !is_valid_dir(*radial_dir, 1.0e-4) {
                         return Err(BlueprintError::InvalidAttachment { id: att.id, field: "anchor.radial_dir" });
                     }
                 }
@@ -671,7 +675,7 @@ impl CreatureBlueprint {
         if let Some(variants) = &self.variants {
             for sub in [&variants.baby, &variants.male, &variants.pregnant, &variants.elder] {
                 if sub.variants.is_some() {
-                    return Err(BlueprintError::InvalidName);
+                    return Err(BlueprintError::NestedVariants);
                 }
                 sub.validate()?;
             }

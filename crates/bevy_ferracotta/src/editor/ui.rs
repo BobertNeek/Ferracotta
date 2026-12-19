@@ -42,6 +42,7 @@ pub(super) struct Hud {
     carried: Option<(Entity, String)>,
     tip: Option<Entity>,
     tip_text: String,
+    tip_font: f32,
     message: Option<(String, f32)>,
 }
 
@@ -273,7 +274,7 @@ impl Artwork {
 
 fn shortcuts(tab: StudioTab, game: Option<&game::Menu>) -> String {
     let mode = match tab {
-        StudioTab::Sculpt => "BUILD\nDrag from the tray to add a part.\nMove   Drag parts, joints, or spine\nBody   Spine, limbs and joints  (B)\nRotate  (R)   Resize  (S)   Reshape  (M)\nSymmetry  (X)   Flip  (Ctrl F)   Scale  ([ / ])\nInsert / Delete  Add or remove   Ctrl D  Duplicate\nCtrl P  Save part   Spark  Copy, separate or join",
+        StudioTab::Sculpt => "BUILD\nDrag from the tray to add a part.\nMove   Drag parts, joints, or spine\nBody   Spine, limbs and joints  (B)\nRotate  (R)   Resize  (S)   Reshape  (M)\nSymmetry  (X)   Flip  (Ctrl F)   Scale  ([ / ])\nBody tool:  Insert / Delete  Add or remove a vertebra\nCtrl D  Duplicate   Ctrl P  Save part\nSpark  Copy, separate or join",
         StudioTab::Paint if game.is_some_and(|m| m.rules.palette.is_some()) =>
             "PAINT\nChoose which color to change in the top row.\nPick a replacement from the tray below.",
         StudioTab::Paint => "PAINT\nChoose a brush, then a swatch.\nDrag over the body to paint.\n[  Smaller brush      ]  Larger brush\nUse Part Finish to recolor a part.",
@@ -289,7 +290,80 @@ fn shortcuts(tab: StudioTab, game: Option<&game::Menu>) -> String {
                 .join("     ");
         return format!("{mode}\n\nRight drag to orbit. Middle drag to pan.\nScroll on empty space to zoom. F to frame.\n{tabs}\n\nEnter  Use this creature\nF1, Esc or click to close");
     }
-    format!("{mode}\n\nRight drag to orbit. Middle drag to pan.\nScroll on empty space to zoom. F to frame. Space/P  Pause\n1  Build     2  Paint     3  Test Drive     G  Gallery\n\nCtrl Z  Undo     Ctrl S  Save JSON     Ctrl Shift S  Save Card\nCtrl I  Import   Ctrl E  Blend   Ctrl Shift E  GLB   F12  Photo\n\nF1, Esc or click to close")
+    let pause = if tab == StudioTab::TestDrive { "" } else { "   Space/P  Pause" };
+    format!("{mode}\n\nRight drag to orbit. Middle drag to pan.\nScroll on empty space to zoom. F to frame.{pause}\n1  Build     2  Paint     3  Test Drive     G  Gallery\n\nCtrl Z  Undo     Ctrl Y / Ctrl Shift Z  Redo\nCtrl O  Open     Ctrl S  Save JSON     Ctrl Shift S  Save Card\nCtrl I  Import   Ctrl E  Blend   Ctrl Shift E  GLB   F12  Photo\n\nF1, Esc or click to close")
+}
+
+const HELP_PAD: Vec2 = Vec2::new(24., 16.);
+
+/// Place the pinned shortcut card so every line stays on screen: widen to
+/// the longest line first, then shrink the font until the wrapped text fits.
+fn help_box(text: &str, size: Vec2, s: f32) -> (Vec2, Vec2, f32) {
+    let room = (size - Vec2::splat(12.)).max(Vec2::new(80., 40.));
+    let mut f = (14.5 * s).clamp(12., 22.);
+    loop {
+        let glyph = f * 0.58;
+        let longest = text.lines().map(|l| l.chars().count()).max().unwrap_or(0) as f32;
+        let w = (longest * glyph + HELP_PAD.x).min(room.x);
+        let inner = (w - HELP_PAD.x).max(glyph);
+        let lines: f32 = text.lines().map(|l| (l.chars().count() as f32 * glyph / inner).ceil().max(1.)).sum();
+        let h = lines * f * 1.2 + HELP_PAD.y;
+        if h <= room.y || f <= 6. {
+            let x = (size.x - w - 16. * s).max(6.);
+            let y = (84. * s).min(size.y - h - 6.).max(6.);
+            return (Vec2::new(x, y), Vec2::new(w, h.min(room.y)), f);
+        }
+        f = (f * 0.92).max(6.);
+    }
+}
+
+fn outline(s: f32, lit: bool) -> f32 {
+    (s * if lit { 2.45 } else { 1.35 }).max(1.)
+}
+
+/// Art drawn inside a cell. Sized against the thick hover/active border so
+/// the image never collides with the rim in either state.
+fn art_size(key: &Art, shape: Shape, r: Rect, s: f32) -> Vec2 {
+    let fraction = match key {
+        Art::Glyph(_) if shape == Shape::Flat => 0.72,
+        Art::Glyph(_) => 0.63,
+        Art::Swatch(_) => 0.83,
+        _ => 0.93,
+    };
+    let side =
+        if matches!(key, Art::Value | Art::Spectrum) { r.size() } else { Vec2::splat(r.width().min(r.height())) };
+    let inner = (r.size() - Vec2::splat(2. * outline(s, true))).max(Vec2::ZERO);
+    (side * fraction).min(inner)
+}
+
+/// Map a slider press to the gradient actually drawn, not the cell rim.
+fn slider_uv(item: &Cell, s: f32, cursor: Vec2) -> Vec2 {
+    let key = item.art.as_ref().unwrap_or(&Art::Value);
+    let drawn = art_size(key, item.shape, item.rect, s).max(Vec2::ONE);
+    ((cursor - (item.rect.center() - drawn * 0.5)) / drawn).clamp(Vec2::ZERO, Vec2::ONE)
+}
+
+impl Hud {
+    /// Dropping a dragged part here removes it: only the rendered parts tray
+    /// panel, never its header buttons or empty space beside a small tray.
+    /// Without a laid-out HUD (headless drivers) keep the classic left strip.
+    pub(super) fn over_trash(&self, cursor: Vec2, size: Vec2) -> bool {
+        if self.items.is_empty() {
+            let s = scale(size);
+            return (16. * s..=292. * s).contains(&cursor.x) && (cursor.y - size.y * 0.5).abs() < 264. * s;
+        }
+        trash_zone(&self.items, cursor)
+    }
+}
+
+fn trash_zone(items: &[Cell], cursor: Vec2) -> bool {
+    let part = |c: &Cell| matches!(c.action, Some(Act::SelectPart(_)));
+    let tray = items.iter().any(|p| {
+        p.shape == Shape::Panel
+            && p.rect.contains(cursor)
+            && items.iter().any(|c| part(c) && p.rect.contains(c.rect.center()))
+    });
+    tray && !items.iter().any(|c| c.action.is_some() && !part(c) && c.rect.contains(cursor))
 }
 
 // Prefer the nearby clear space. Clamping a tooltip to the right edge
@@ -351,10 +425,12 @@ pub(super) fn input(
     if bank.is_changed() || history.context.is_none() {
         history.sync(&bank);
     }
-    let Some(cursor) = state.cursor(window) else {
+    let Some(cursor) = state.cursor(window).filter(|_| window.focused) else {
+        // Cursor left or the window lost focus: drop every hover-driven state.
         state.tools.over_ui = false;
         hud.hover = None;
         hud.suppress_hover = false;
+        hud.color_drag = None;
         state.tools.category_open = false;
         return;
     };
@@ -363,6 +439,9 @@ pub(super) fn input(
         // Closing help must not place, delete, or select whatever is behind it.
         state.tools.quick_help = false;
         state.tools.over_ui = true;
+        hud.color_drag = None;
+        // Restart the hover delay so the tooltip under the card cannot flash.
+        hud.changed = time.elapsed_secs();
         return;
     }
     if state.tools.category_open && keys.just_pressed(KeyCode::Escape) {
@@ -425,7 +504,7 @@ pub(super) fn input(
     let Some(item) = item else { return };
     let Some(mut action) = item.action.clone() else { return };
     if slider {
-        let uv = ((cursor - item.rect.min) / item.rect.size()).clamp(Vec2::ZERO, Vec2::ONE);
+        let uv = slider_uv(item, scale(window.size()), cursor);
         // Preserve hue even if a brightness drag passes through black.
         let rgb = hud.color_source;
         let rgb = if item.art == Some(Art::Value) {
@@ -544,7 +623,7 @@ pub(super) fn render(
             let r = cell.rect;
             let hover = hud.hover == Some(i);
             let (stroke, a, b) = colors(&theme, cell, hover);
-            let outline = if cell.active || hover { 2.45 } else { 1.35 };
+            let rim = outline(s, cell.active || hover);
             let radius = match cell.shape {
                 Shape::Button | Shape::Category => r.height() / 2.,
                 Shape::Panel | Shape::Bubble => (s * 23.).min(r.height() * 0.5),
@@ -552,9 +631,14 @@ pub(super) fn render(
                 Shape::Divider => s,
                 Shape::Scrim => 0.,
             };
-            let border = if cell.shape == Shape::Divider { 0. } else { (s * outline).max(1.) };
+            let border = if cell.shape == Shape::Divider { 0. } else { rim };
             let mut e = commands.spawn((
-                Node { border: UiRect::all(px(border)), border_radius: BorderRadius::all(px(radius)), ..position(r) },
+                Node {
+                    border: UiRect::all(px(border)),
+                    border_radius: BorderRadius::all(px(radius)),
+                    overflow: if cell.art.is_some() { Overflow::clip() } else { Overflow::visible() },
+                    ..position(r)
+                },
                 BackgroundGradient::from(LinearGradient::new(
                     LinearGradient::TO_BOTTOM,
                     vec![ColorStop::new(a, percent(0)), ColorStop::new(b, percent(100))],
@@ -592,30 +676,37 @@ pub(super) fn render(
                     }
                     _ => ImageNode::new(artwork.handle(key, &registry, &state.tools.shelf, &mut images)),
                 };
-                let fraction = match key {
-                    Art::Glyph(_) => {
-                        if cell.shape == Shape::Flat {
-                            0.72
-                        } else {
-                            0.63
-                        }
-                    }
-                    Art::Swatch(_) => 0.83,
-                    _ => 0.93,
-                };
-                let w = if matches!(key, Art::Value | Art::Spectrum) { r.width() } else { r.width().min(r.height()) };
-                let h = if matches!(key, Art::Value | Art::Spectrum) { r.height() } else { w };
+                let drawn = art_size(key, cell.shape, r, s);
                 commands.spawn((
                     art,
                     Node {
-                        width: px(w * fraction),
-                        height: px(h * fraction),
+                        width: px(drawn.x),
+                        height: px(drawn.y),
                         margin: UiRect::right(px(if cell.shape == Shape::Category { 39. * s } else { 0. })),
                         ..default()
                     },
                     Pickable::IGNORE,
                     ChildOf(parent),
                 ));
+                if cell.shape == Shape::Category {
+                    // The chevron belongs to the pill, so the whole capsule is one
+                    // hit target with one hover frame.
+                    let k = r.height() / 72.;
+                    let side = 32. * k;
+                    commands.spawn((
+                        skin.node("next", rgb(theme.text), &mut images),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            right: px((10. * k - border).max(0.)),
+                            top: px(((r.height() - side) * 0.5 - border).max(0.)),
+                            width: px(side),
+                            height: px(side),
+                            ..default()
+                        },
+                        Pickable::IGNORE,
+                        ChildOf(parent),
+                    ));
+                }
             }
         }
         hud.items = items;
@@ -623,7 +714,13 @@ pub(super) fn render(
         // Keep the menu hierarchy and loaded art stable as the cursor moves.
         for index in [*prev_hover, hud.hover].into_iter().flatten() {
             if let (Some(cell), Some(&entity)) = (hud.items.get(index), hud.cells.get(index)) {
-                let (border, top, bottom) = colors(&theme, cell, hud.hover == Some(index));
+                let lit = hud.hover == Some(index);
+                let (border, top, bottom) = colors(&theme, cell, lit);
+                if cell.shape != Shape::Divider {
+                    if let Ok(mut node) = tooltip.get_mut(entity) {
+                        node.border = UiRect::all(px(outline(s, cell.active || lit)));
+                    }
+                }
                 commands.entity(entity).insert((
                     bevel(border),
                     BackgroundGradient::from(LinearGradient::new(
@@ -651,8 +748,8 @@ pub(super) fn render(
         }
     }
     if let (Some(id), Some(pos)) = (carried, state.cursor(window)) {
-        let side = 60. * s.clamp(0.74, 1.6);
-        let x = if pos.x + side + 30. < size.x { pos.x + 22. } else { pos.x - side - 22. };
+        let side = 60. * s.clamp(0.5, 1.6);
+        let x = (if pos.x + side + 30. < size.x { pos.x + 22. } else { pos.x - side - 22. }).max(4.);
         let y = (pos.y - side - 12.).max(4.);
         if let Some((e, _)) = &hud.carried {
             if let Ok(mut n) = tooltip.get_mut(*e) {
@@ -735,16 +832,18 @@ pub(super) fn render(
     let tip_size = Vec2::new(width, lines * f * 1.4 + 18.);
     let Vec2 { x, y } =
         if text.is_empty() || pinned { Vec2::ZERO } else { tip_origin(size, pos, tip_size, &hud.items) };
-    let (x, y, width) = if pinned {
-        let w = (f * 19. + 24.).min((size.x - 12.).max(80.));
-        ((size.x - w - 16. * s).max(6.), (84. * s).min((size.y - 19. * f).max(4.)), w)
+    let (x, y, width, f) = if pinned {
+        let (at, card, font) = help_box(&text, size, s);
+        (at.x, at.y, card.x, font)
     } else {
-        (x, y, width)
+        (x, y, width, f)
     };
-    if hud.tip_text != text || skin.changed() {
+    let room = if pinned { (size.y - y - 6.).max(24.) } else { size.y };
+    if hud.tip_text != text || skin.changed() || hud.tip_font != f {
         if let Some(e) = hud.tip.take() {
             commands.entity(e).try_despawn();
         }
+        hud.tip_font = f;
         if !text.is_empty() {
             hud.tip = Some(
                 commands
@@ -754,6 +853,8 @@ pub(super) fn render(
                             left: px(x),
                             top: px(y),
                             max_width: px(width),
+                            max_height: px(room),
+                            overflow: Overflow::clip(),
                             padding: UiRect::axes(px(11), px(7)),
                             border: UiRect::all(px(1)),
                             border_radius: BorderRadius::all(px(9)),
@@ -781,6 +882,171 @@ pub(super) fn render(
             n.left = px(x);
             n.top = px(y);
             n.max_width = px(width);
+            n.max_height = px(room);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::tests::{pointer, pointer_fixture};
+
+    fn cells(w: &World, size: Vec2) -> Vec<Cell> {
+        let bank = w.resource::<StudioFormBank>();
+        layout(size, w.resource::<StudioState>(), bank, w.resource::<CreaturePartRegistry>(), &bank.female, &default())
+    }
+
+    #[test]
+    fn quick_help_fits_viewport_and_updates_font_on_resize() {
+        let sizes = [(480., 320.), (360., 640.), (640., 480.), (1280., 760.), (1920., 1080.)].map(Vec2::from);
+        for tab in [StudioTab::Sculpt, StudioTab::Paint, StudioTab::TestDrive] {
+            let text = shortcuts(tab, None);
+            for size in sizes {
+                let (at, card, f) = help_box(&text, size, scale(size));
+                assert!(f >= 6. && at.min_element() >= 0., "{tab:?} {size}");
+                assert!(at.x + card.x <= size.x && at.y + card.y <= size.y, "{tab:?} {size}: {at} {card}");
+                let inner = card.x - HELP_PAD.x;
+                let lines: f32 =
+                    text.lines().map(|l| (l.chars().count() as f32 * f * 0.58 / inner).ceil().max(1.)).sum();
+                assert!(lines * f * 1.2 + HELP_PAD.y <= size.y - at.y + 0.01, "{tab:?} {size} clips");
+            }
+            // The rebuild is keyed on the font, so a resize rescales the text.
+            let small = help_box(&text, sizes[0], scale(sizes[0])).2;
+            let large = help_box(&text, sizes[4], scale(sizes[4])).2;
+            assert!(large > small, "{tab:?}");
+        }
+    }
+
+    #[test]
+    fn slider_uv_matches_drawn_gradient_rect() {
+        let cell = |w: f32, h: f32, art| Cell {
+            rect: Rect::new(100., 50., 100. + w, 50. + h),
+            shape: Shape::Tile,
+            art: Some(art),
+            action: None,
+            tip: String::new(),
+            active: false,
+        };
+        for art in [Art::Value, Art::Spectrum] {
+            let c = cell(249., 34., art);
+            let drawn = art_size(c.art.as_ref().unwrap(), c.shape, c.rect, 1.);
+            let left = c.rect.center() - drawn * 0.5;
+            assert!(slider_uv(&c, 1., left + 0.01).x < 0.001);
+            assert!(slider_uv(&c, 1., left + drawn - 0.01).x > 0.999);
+            assert_eq!(slider_uv(&c, 1., c.rect.min), Vec2::ZERO);
+        }
+        // Value: the visible ends give black and full brightness.
+        let c = cell(249., 34., Art::Value);
+        let drawn = art_size(&Art::Value, c.shape, c.rect, 1.);
+        let ends = [c.rect.center().x - drawn.x * 0.5 - 0.01, c.rect.center().x + drawn.x * 0.5 + 0.01]
+            .map(|x| (255. * slider_uv(&c, 1., Vec2::new(x, c.rect.center().y)).x) as u8);
+        assert_eq!(ends, [0, 255]);
+        for s in [0.34, 1., 2.5] {
+            for (w, h, art) in [
+                (39., 45., Art::Surface(0)),
+                (46., 45., Art::Ball(0)),
+                (59., 49., Art::Pattern(0)),
+                (249., 34., Art::Value),
+            ] {
+                let c = cell(w * s, h * s, art);
+                let inner = c.rect.size() - Vec2::splat(2. * outline(s, true));
+                let drawn = art_size(c.art.as_ref().unwrap(), c.shape, c.rect, s);
+                assert!(drawn.cmple(inner + 1e-4).all(), "{w}x{h} at {s}: {drawn} > {inner}");
+            }
+        }
+    }
+
+    #[test]
+    fn trash_drop_zone_excludes_header_and_matches_game_tray() {
+        let (mut app, _, _, _) = pointer_fixture();
+        let w = app.world_mut();
+        w.resource_mut::<StudioState>().active_part_category = "Eyes".into();
+        for size in [Vec2::new(1280., 760.), Vec2::new(480., 320.), Vec2::new(1920., 1080.)] {
+            let items = cells(w, size);
+            let tile = items.iter().find(|c| matches!(c.action, Some(Act::SelectPart(_)))).unwrap();
+            assert!(trash_zone(&items, tile.rect.center()), "{size}");
+            for c in items.iter().filter(|c| c.action.is_some() && !matches!(c.action, Some(Act::SelectPart(_)))) {
+                assert!(!trash_zone(&items, c.rect.center()), "{size}: {} deletes", c.tip);
+            }
+            let header = items.iter().find(|c| c.shape == Shape::Category).unwrap();
+            assert!(!trash_zone(&items, Vec2::new(header.rect.max.x - 2., header.rect.center().y)));
+        }
+        // A one-slot game tray is far smaller than the old fixed strip.
+        let s = scale(Vec2::new(1280., 760.));
+        let rect = |x: f32, y: f32, w: f32, h: f32| Rect::new(x * s, y * s, (x + w) * s, (y + h) * s);
+        let cell = |r, shape, action| Cell { rect: r, shape, art: None, action, tip: String::new(), active: false };
+        let game = [
+            cell(rect(16., 327., 106., 105.), Shape::Panel, None),
+            cell(rect(30., 341., 79., 76.), Shape::Tile, Some(Act::SelectPart("slot".into()))),
+        ];
+        assert!(trash_zone(&game, rect(30., 341., 79., 76.).center()));
+        assert!(!trash_zone(&game, Vec2::new(200., 380.) * s));
+        assert!(!trash_zone(&game, Vec2::new(60., 200.) * s));
+    }
+
+    #[test]
+    fn focus_loss_and_cursor_leave_cleanup() {
+        let (mut app, win, _, _) = pointer_fixture();
+        let w = app.world_mut();
+        w.init_resource::<Time<Real>>();
+        let sys = w.register_system(input);
+        let center = Vec2::new(640., 380.);
+        w.resource_mut::<StudioState>().tools.category_open = true;
+        {
+            let mut hud = w.resource_mut::<Hud>();
+            hud.color_drag = Some(Art::Value);
+            hud.hover = Some(0);
+        }
+        w.get_mut::<Window>(win).unwrap().focused = false;
+        pointer(w, win, center, true);
+        w.run_system(sys).unwrap();
+        let hud = w.resource::<Hud>();
+        assert!(hud.color_drag.is_none() && hud.hover.is_none());
+        assert!(!w.resource::<StudioState>().tools.category_open);
+        // Cursor leaving the window clears the same state.
+        w.get_mut::<Window>(win).unwrap().focused = true;
+        w.resource_mut::<Hud>().color_drag = Some(Art::Spectrum);
+        w.resource_mut::<StudioState>().tools.category_open = true;
+        pointer(w, win, center, false);
+        w.get_mut::<Window>(win).unwrap().set_cursor_position(None);
+        w.run_system(sys).unwrap();
+        assert!(w.resource::<Hud>().color_drag.is_none());
+        assert!(!w.resource::<StudioState>().tools.category_open);
+        // Dismissing quick help restarts the tooltip delay.
+        w.resource_mut::<StudioState>().tools.quick_help = true;
+        w.resource_mut::<Time<Real>>().advance_by(std::time::Duration::from_millis(500));
+        pointer(w, win, center, true);
+        w.run_system(sys).unwrap();
+        let now = w.resource::<Time<Real>>().elapsed_secs();
+        assert!(!w.resource::<StudioState>().tools.quick_help);
+        assert!(now > 0.);
+        assert_eq!(w.resource::<Hud>().changed, now);
+    }
+
+    #[test]
+    fn shortcuts_match_bound_keys_and_modal_tooltips() {
+        assert!(!shortcuts(StudioTab::TestDrive, None).contains("Space/P"));
+        for tab in [StudioTab::Sculpt, StudioTab::Paint] {
+            let text = shortcuts(tab, None);
+            assert!(text.contains("Space/P  Pause"));
+            for key in ["Ctrl O", "Ctrl Y", "Ctrl Shift Z"] {
+                assert!(text.contains(key), "{tab:?} omits {key}");
+            }
+        }
+        assert!(shortcuts(StudioTab::Sculpt, None).contains("Body tool:  Insert / Delete"));
+        let (mut app, _, _, _) = pointer_fixture();
+        let w = app.world_mut();
+        w.resource_mut::<StudioState>().tools.gallery = true;
+        let size = Vec2::new(1280., 760.);
+        assert!(!cells(w, size).iter().any(|c| c.tip.contains("Ctrl Shift S")));
+        w.resource_mut::<StudioState>().tools.gallery = false;
+        for tab in [StudioTab::Sculpt, StudioTab::Paint, StudioTab::TestDrive] {
+            w.resource_mut::<StudioState>().active_tab = tab;
+            for c in cells(w, size) {
+                assert!(!c.tip.contains("switch to the paintbrush"), "{}", c.tip);
+                assert!(!["Pained", "Energized", "Neutral"].iter().any(|e| c.tip.contains(e)), "{}", c.tip);
+            }
         }
     }
 }

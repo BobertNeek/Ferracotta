@@ -234,7 +234,8 @@ pub(super) fn apply(
             state.selected_node = node;
         }
         Drag(mode) => t.modifier = (t.modifier != Some(mode)).then_some(mode),
-        Zoom(lines) => t.zoom += lines,
+        Zoom(lines) if lines.is_finite() => t.zoom += lines,
+        Zoom(_) => {}
         Sprint => {
             t.sprint = !t.sprint;
             t.arena = true;
@@ -321,6 +322,8 @@ pub(super) fn apply(
             let Some(idx) = bp.blueprint.attachments.iter().position(|a| a.id == id) else { return };
             let before = bp.blueprint.clone();
             let a = &mut bp.blueprint.attachments[idx];
+            // Mirroring a pair swaps its sides. Keep the same physical side selected.
+            let swap = cmd == MirrorAcross && a.symmetry == SymmetryMode::BilateralX;
             if cmd == Flip {
                 if let Some(chain) = &mut a.limb_chain {
                     if a.design.joint_directions.is_empty() {
@@ -345,6 +348,9 @@ pub(super) fn apply(
             if bp.blueprint != before {
                 history.push(before);
                 bp.mark_dirty();
+                if swap {
+                    state.selected_mirrored = !state.selected_mirrored;
+                }
             }
         }
         Brush(kind) => {
@@ -463,7 +469,7 @@ pub(super) fn advance(
         let gaze = window
             .single()
             .ok()
-            .filter(|w| w.size().min_element() > 0.)
+            .filter(|w| w.size().is_finite() && w.size().min_element() > 0.)
             .and_then(|w| state.cursor(w).map(|p| (p / w.size() - Vec2::splat(0.5)) * Vec2::new(-2., 2.)))
             .unwrap_or_default();
         driver.gaze = driver.gaze.lerp(gaze, 0.14);
@@ -474,5 +480,53 @@ pub(super) fn advance(
         state.tools.companion = false;
         state.tools.sing = false;
         state.tools.dance = false;
+        state.tools.jump = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn mirror_across_keeps_the_selected_side_of_a_pair_and_zoom_ignores_nan() {
+        let (mut app, _, actor, _) = crate::editor::tests::pointer_fixture();
+        let w = app.world_mut();
+        let mut state = w.remove_resource::<StudioState>().unwrap();
+        let mut bank = w.remove_resource::<StudioFormBank>().unwrap();
+        let mut bp = w.entity_mut(actor).take::<CreatureBlueprintComponent>().unwrap();
+        let mut history = StudioHistory::default();
+        let mut driver = CreatureAnimationDriver::default();
+        let id = bp.blueprint.attachments.iter().find(|a| a.symmetry == SymmetryMode::BilateralX).unwrap().id;
+        state.selected_attachment = Some(id);
+        state.selected_mirrored = false;
+        apply(Command::MirrorAcross, &mut state, &mut bank, &mut history, &mut bp, &mut driver);
+        assert_eq!(history.undo_stack.len(), 1);
+        assert!(state.selected_mirrored);
+        apply(Command::MirrorAcross, &mut state, &mut bank, &mut history, &mut bp, &mut driver);
+        assert!(!state.selected_mirrored);
+        let zoom = state.tools.zoom;
+        for lines in [f32::NAN, f32::INFINITY] {
+            apply(Command::Zoom(lines), &mut state, &mut bank, &mut history, &mut bp, &mut driver);
+        }
+        assert_eq!(state.tools.zoom, zoom);
+    }
+
+    #[test]
+    fn leaving_test_drive_drops_a_queued_jump() {
+        let (mut app, _, actor, _) = crate::editor::tests::pointer_fixture();
+        let w = app.world_mut();
+        w.entity_mut(actor).insert(crate::RenderTier::Studio);
+        {
+            let mut st = w.resource_mut::<StudioState>();
+            st.active_tab = StudioTab::TestDrive;
+            st.tools.jump = true;
+        }
+        w.run_system_once(advance).unwrap();
+        assert!(w.resource::<StudioState>().tools.jump);
+        w.resource_mut::<StudioState>().active_tab = StudioTab::Sculpt;
+        w.run_system_once(advance).unwrap();
+        assert!(!w.resource::<StudioState>().tools.jump);
     }
 }

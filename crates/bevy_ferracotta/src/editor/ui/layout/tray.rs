@@ -86,8 +86,8 @@ pub(super) fn tray(
         );
     }
     let tip = format!("{name} • Hover or click to choose a category");
-    l.add(166., y + 4., 126., 72., Shape::Category, Art::Glyph(icon), tool(Cmd::Categories), &tip, true);
-    l.add(244., y + 18., 44., 44., Shape::Flat, Art::Glyph("next"), tool(Cmd::Categories), tip, false);
+    // One hit target: the chevron is drawn inside the pill by the renderer.
+    l.add(166., y + 4., 126., 72., Shape::Category, Art::Glyph(icon), tool(Cmd::Categories), tip, true);
 
     let mut tiles = Vec::new();
     let last;
@@ -284,6 +284,23 @@ mod tests {
             assert!(found.contains(key), "Missing {key}");
         }
         assert_eq!(found.len(), legs.len() + edits.len());
+    }
+
+    #[test]
+    fn category_header_is_single_hit_target() {
+        let (mut app, _, _, _) = pointer_fixture();
+        let w = app.world_mut();
+        for size in [Vec2::new(1280., 760.), Vec2::new(480., 320.), Vec2::new(1920., 1080.)] {
+            refresh(w, size);
+            let hud = w.resource::<Hud>();
+            let hits: Vec<_> = hud.items.iter().filter(|c| c.action == Some(tool(Cmd::Categories))).collect();
+            assert_eq!(hits.len(), 1, "{size}");
+            assert_eq!(hits[0].shape, Shape::Category);
+            // The chevron corner of the pill hovers the pill itself.
+            let corner = Vec2::new(hits[0].rect.max.x - 2., hits[0].rect.center().y);
+            let top = hud.items.iter().rposition(|c| c.rect.contains(corner)).unwrap();
+            assert_eq!(hud.items[top].shape, Shape::Category);
+        }
     }
 
     #[test]

@@ -110,12 +110,14 @@ fn colors(h: &mut blake3::Hasher, c: &CoatAppearance) {
     h.update(&c.accent_rgb);
 }
 
-fn part_key(id: &str, coat: &CoatAppearance, mirrored: bool, design: &PartDesign) -> blake3::Hasher {
+fn part_key(id: &str, role: PartRole, coat: &CoatAppearance, mirrored: bool, design: &PartDesign) -> blake3::Hasher {
     let mut h = blake3::Hasher::new();
     h.update(id.as_bytes());
     h.update(&[mirrored as u8, design.flipped as u8]);
     colors(&mut h, coat);
+    // Fallback vision organs take their tint from the iris as well.
     if id.starts_with("eye-")
+        || role == PartRole::VisionOrgan
         || matches!(id, "ear-fan" | "fin-sunset" | "tail-tide")
         || design.tip_profile.as_deref() == Some("tail-tide")
     {
@@ -168,8 +170,13 @@ impl CreatureMeshCache {
             if let Some(body) = self.bodies.get(&key) {
                 return body.clone();
             }
-            let field = ferracotta_core::bake_body_mesh(bp, config);
-            let mesh = meshes.add(baked_skin_to_mesh(&field));
+            let mut field = ferracotta_core::bake_body_mesh(bp, config);
+            // `bake_body_mesh` already baked `BrushKind::Color` strokes into `field.colors`;
+            // collect finish masks (wetness, comb, grooming) without double-blending colors.
+            let painted_colors = field.colors.clone();
+            let masks = bp.design.apply_paint(&mut field);
+            field.colors = painted_colors;
+            let mesh = meshes.add(painted_skin(&field, &masks, !bp.design.paint.is_empty()));
             remember(&mut self.bodies, key, mesh.clone(), 64);
             return mesh;
         }
@@ -314,7 +321,7 @@ impl CreatureMeshCache {
         design: &PartDesign,
         meshes: &mut Assets<Mesh>,
     ) -> Handle<Mesh> {
-        let mut digest = part_key(id, coat, mirrored, design);
+        let mut digest = part_key(id, role, coat, mirrored, design);
         digest.update(&[role as u8]);
         let key = *digest.finalize().as_bytes();
         if let Some(m) = self.parts.get(&key) {
@@ -338,7 +345,7 @@ impl CreatureMeshCache {
         coat: &CoatAppearance,
         meshes: &mut Assets<Mesh>,
     ) -> Option<Handle<Mesh>> {
-        let mut h = part_key(&att.part_id, coat, mirrored, &att.design);
+        let mut h = part_key(&att.part_id, att.role, coat, mirrored, &att.design);
         h.update(b"jaw");
         let key = *h.finalize().as_bytes();
         if let Some(m) = self.parts.get(&key) {
@@ -363,7 +370,7 @@ impl CreatureMeshCache {
         meshes: &mut Assets<Mesh>,
     ) -> Option<Handle<Mesh>> {
         let coat = att.coat(coat);
-        let mut h = part_key(&att.part_id, &coat, mirrored, &att.design);
+        let mut h = part_key(&att.part_id, att.role, &coat, mirrored, &att.design);
         h.update(&[step]);
         let key = *h.finalize().as_bytes();
         if let Some(m) = self.lids.get(&key) {
@@ -390,7 +397,8 @@ impl CreatureMeshCache {
     ) -> Handle<Mesh> {
         let id = &part.part_id;
         let tip = part.design.tip_profile.as_deref().unwrap_or(id);
-        let mut digest = part_key(id, coat, false, &PartDesign::default());
+        // The full design carries tip_profile, which decides iris tinting.
+        let mut digest = part_key(id, part.role, coat, false, &part.design);
         digest.update(tip.as_bytes());
         digest.update(&[chain.end_effector as u8]);
         digest.update(&scale.to_le_bytes());
@@ -417,6 +425,8 @@ impl CreatureMeshCache {
     pub fn clear(&mut self) {
         self.fields.clear();
         self.jobs.clear();
+        self.fitted.clear();
+        self.fitting.clear();
         self.bodies.clear();
         self.parts.clear();
         self.limbs.clear();
@@ -471,5 +481,51 @@ mod tests {
         let la = cache.limb(&tail, chain, &joints, 1.0, &coat_a, &mut meshes);
         let lb = cache.limb(&tail, chain, &joints, 1.0, &coat_b, &mut meshes);
         assert_ne!(la, lb, "tail-tide cached limb must invalidate when iris_rgb changes");
+    }
+
+    #[test]
+    fn tide_tip_profile_on_another_tail_invalidates_on_iris_rgb() {
+        let mut cache = CreatureMeshCache::default();
+        let mut meshes = Assets::<Mesh>::default();
+        let bp = CreatureBlueprint::preset_ripple();
+        let mut tail = bp.attachments.iter().find(|a| a.part_id == "tail-tide").expect("ripple tail").clone();
+        tail.part_id = "tail-taper".into();
+        tail.design.tip_profile = Some("tail-tide".into());
+        let chain = tail.limb_chain.clone().unwrap();
+        let joints = vec![[0.0, 0.3, 0.2], [0.0, 0.3, 0.4], [0.0, 0.3, 0.6], [0.0, 0.3, 0.8], [0.0, 0.3, 1.0]];
+        let coat_a = CoatAppearance { iris_rgb: [240, 80, 20], ..bp.coat };
+        let coat_b = CoatAppearance { iris_rgb: [20, 220, 180], ..bp.coat };
+        let la = cache.limb(&tail, &chain, &joints, 1.0, &coat_a, &mut meshes);
+        let lb = cache.limb(&tail, &chain, &joints, 1.0, &coat_b, &mut meshes);
+        assert_ne!(la, lb, "a tail-tide tip profile must invalidate when iris_rgb changes");
+    }
+
+    #[test]
+    fn unknown_vision_organ_invalidates_on_iris_rgb() {
+        let mut cache = CreatureMeshCache::default();
+        let mut meshes = Assets::<Mesh>::default();
+        let base = CoatAppearance::default();
+        let coat_a = CoatAppearance { iris_rgb: [240, 80, 20], ..base };
+        let coat_b = CoatAppearance { iris_rgb: [20, 220, 180], ..base };
+        let ha = cache.get_or_bake_part("orb-unlisted", PartRole::VisionOrgan, false, &coat_a, &mut meshes);
+        let hb = cache.get_or_bake_part("orb-unlisted", PartRole::VisionOrgan, false, &coat_b, &mut meshes);
+        assert_ne!(ha, hb, "fallback vision organs are iris tinted");
+    }
+
+    #[test]
+    fn clear_drops_fitted_meshes_and_in_flight_fits() {
+        bevy::tasks::AsyncComputeTaskPool::get_or_init(bevy::tasks::TaskPool::default);
+        let mut cache = CreatureMeshCache::default();
+        let mut meshes = Assets::<Mesh>::default();
+        let bp = CreatureBlueprint::preset_biped();
+        let ready = [1; 32];
+        assert!(cache.fitted(&bp, ready, &mut meshes, false).is_some());
+        assert!(cache.fitted(&bp, [2; 32], &mut meshes, true).is_none());
+        assert_eq!((cache.fitted.len(), cache.fitting.len()), (1, 1));
+        cache.clear();
+        assert!(cache.fitted.is_empty() && cache.fitting.is_empty());
+        let bakes = cache.field_bakes;
+        cache.fitted(&bp, ready, &mut meshes, false);
+        assert_eq!(cache.field_bakes, bakes + 1, "cleared fits must rebake");
     }
 }

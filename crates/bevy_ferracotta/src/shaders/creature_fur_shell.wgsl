@@ -77,7 +77,7 @@ fn vertex(in: Vertex) -> FurVertexOutput {
     let world_p = mesh_functions::mesh_position_local_to_world(model, vec4<f32>(in.position, 1.0));
 
     let tag = mesh_functions::get_tag(index);
-    let depth = select(f32(tag) / max(fur_params.w, 1.0),
+    let depth = select(f32(tag & 0xffffu) / max(f32(tag >> 16u), 1.0),
         f32((in.instance_index & 31u) + 1u) / max(f32(tag), 1.0), instanced);
     let layer = clamp(depth, 0.04, 1.0);
 
@@ -93,7 +93,9 @@ fn vertex(in: Vertex) -> FurVertexOutput {
     let local_n = unit(in.normal);
     var local_comb = anatomical_comb_dir(in.position, local_n);
 #ifdef VERTEX_UVS_B
-    local_comb = local_comb * cos(in.uv_b.y) + cross(local_n,local_comb) * sin(in.uv_b.y);
+    // Keep the comb tangent before rotating, or a degenerate fallback shrinks it.
+    local_comb = unit(local_comb - local_n * dot(local_comb, local_n));
+    local_comb = local_comb * cos(in.uv_b.y) + cross(local_n, local_comb) * sin(in.uv_b.y);
 #endif
     out.local_flow = local_comb;
     let world_comb = unit((model * vec4<f32>(local_comb, 0.0)).xyz);
@@ -101,8 +103,16 @@ fn vertex(in: Vertex) -> FurVertexOutput {
 
     // Quadratic combed arc: inner shells stand plump, outer tips sweep sleekly downward & back.
     out.comb = world_comb_t;
-    let n_scale = length((model * vec4<f32>(local_n, 0.0)).xyz);
-    let loft = max_len * layer * select(1.0, n_scale, n_scale > 0.0001);
+    // Distance along the surface normal scales by |det| / |cofactor * n|, the
+    // inverse-transpose reciprocal, so nonuniform scale cannot bulge the loft.
+    let c0 = model[0].xyz;
+    let c1 = model[1].xyz;
+    let c2 = model[2].xyz;
+    let cof0 = cross(c1, c2);
+    let det = dot(c0, cof0);
+    let cof_n = length(cof0 * local_n.x + cross(c2, c0) * local_n.y + cross(c0, c1) * local_n.z);
+    let n_scale = select(1.0, abs(det) / max(cof_n, 1e-10), cof_n > 1e-8 && abs(det) > 1e-10);
+    let loft = max_len * layer * n_scale;
     let sweep = loft * (0.37 + 0.74 * layer) * droop;
     let offset = n * loft + world_comb_t * sweep;
 
@@ -123,24 +133,29 @@ fn vertex(in: Vertex) -> FurVertexOutput {
 
 // Consistent downward/tailward V-axis triplanar lookup so combed locks flow smoothly across every plane!
 fn triplanar_strand(pos: vec3<f32>, blend: vec3<f32>, tiling: f32) -> vec4<f32> {
-    let sx = textureSample(strand_tex, strand_sampler, vec2<f32>(pos.z, -pos.y) * tiling);
-    let sy = textureSample(strand_tex, strand_sampler, vec2<f32>(pos.x, pos.z) * tiling);
-    let sz = textureSample(strand_tex, strand_sampler, vec2<f32>(pos.x, -pos.y) * tiling);
+    // Explicit LOD: these calls follow a non-uniform discard, where implicit
+    // derivatives are undefined.
+    let sx = textureSampleLevel(strand_tex, strand_sampler, vec2<f32>(pos.z, -pos.y) * tiling, 0.0);
+    let sy = textureSampleLevel(strand_tex, strand_sampler, vec2<f32>(pos.x, pos.z) * tiling, 0.0);
+    let sz = textureSampleLevel(strand_tex, strand_sampler, vec2<f32>(pos.x, -pos.y) * tiling, 0.0);
     return sx * blend.x + sy * blend.y + sz * blend.z;
 }
 
 @fragment
-fn fragment(in: FurVertexOutput) -> FragmentOutput {
+fn fragment(in: FurVertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     let layer = clamp(in.uv.x, 0.04, 1.0);
     let clear = clamp(in.uv.y, 0.0, 1.0);
     if clear < 0.12 {
         discard;
     }
 
-    let n = unit(in.world_normal);
-    let local_n = unit(in.local_normal);
+    // Double-sided shells: back faces of open ears, wings and fins face away.
+    let facing = select(-1.0, 1.0, is_front);
+    let n = unit(in.world_normal) * facing;
+    let local_n = unit(in.local_normal) * facing;
     let abs_n = abs(local_n);
-    let pow_n = pow(abs_n, vec3<f32>(5.0));
+    let n2 = abs_n * abs_n;
+    let pow_n = n2 * n2 * abs_n;
     let blend = pow_n / max(pow_n.x + pow_n.y + pow_n.z, 1e-5);
 
     let tiling = fur_params.y;
@@ -187,7 +202,7 @@ fn fragment(in: FurVertexOutput) -> FragmentOutput {
     let tuft_n = unit(n + lock_bitan * slope_x - world_comb * (0.14 * layer));
 
     let v = unit(view.world_position - in.world_position.xyz);
-    let rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.8);
+    let rim = pow(max(1.0 - clamp(dot(n, v), 0.0, 1.0), 1e-5), 2.8);
     let hemi = mix(vec3<f32>(0.34, 0.31, 0.36), vec3<f32>(1.14, 1.10, 1.04), tuft_n.y * 0.5 + 0.5);
     var lit_rgb = base_rgb * hemi * 0.35;
 
@@ -196,14 +211,16 @@ fn fragment(in: FurVertexOutput) -> FragmentOutput {
         let l = unit(light.direction_to_light);
         let wrap = clamp((dot(tuft_n, l) + 0.32) / 1.32, 0.0, 1.0);
         let h = unit(v + l);
+        // v == -l leaves no half vector; suppress the spike opposite the light.
+        let spec_gate = step(1e-5, dot(v + l, v + l));
         // Dual-lobe Kajiya-Kay / Marschner hair specular along the combed tangent!
         let th_primary = dot(world_comb, h);
-        let spec_primary = pow(clamp(1.0 - th_primary * th_primary, 0.0, 1.0), 22.0) * wrap * (0.28 + 0.72 * layer);
+        let spec_primary = pow(clamp(1.0 - th_primary * th_primary, 1e-5, 1.0), 22.0) * wrap * (0.28 + 0.72 * layer) * spec_gate;
         let shifted_t = unit(world_comb + tuft_n * 0.22);
         let th_secondary = dot(shifted_t, h);
-        let spec_secondary = pow(clamp(1.0 - th_secondary * th_secondary, 0.0, 1.0), 9.0) * wrap * (0.20 + 0.80 * layer);
+        let spec_secondary = pow(clamp(1.0 - th_secondary * th_secondary, 1e-5, 1.0), 9.0) * wrap * (0.20 + 0.80 * layer) * spec_gate;
 
-        let back_scatter = pow(clamp(dot(-v, l) * 0.5 + 0.5, 0.0, 1.0), 2.4) * rim;
+        let back_scatter = pow(clamp(dot(-v, l) * 0.5 + 0.5, 1e-5, 1.0), 2.4) * rim;
         // Bevy supplies linear colour times illuminance. Apply exposure once.
         let radiance = light.color.rgb * view.exposure * 0.124;
         let primary_tint = mix(base_rgb, vec3<f32>(1.0, 0.95, 0.88), 0.65);

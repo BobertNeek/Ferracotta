@@ -16,8 +16,23 @@ fn publish(path: &Path, bytes: &[u8], write: bool) -> Result<(), String> {
     if !write {
         return Err(format!("Refresh {}", path.display()));
     }
-    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-    fs::write(path, bytes).map_err(|e| e.to_string())
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    let tmp = path.with_file_name(format!(
+        ".prepare-samples-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos()
+    ));
+    if let Err(e) = fs::write(&tmp, bytes) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("{}: {e}", path.display()));
+    }
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("{}: {e}", path.display()));
+    }
+    Ok(())
 }
 
 struct Spec {
@@ -47,9 +62,15 @@ fn curate(source: &BTreeMap<String, PartBlueprint>, spec: &Spec) -> Result<PartB
 }
 
 fn main() -> Result<(), String> {
-    let write = std::env::args().nth(1).as_deref() == Some("--write");
-    let root = Path::new("examples/creatures");
-    let target = Path::new("crates/ferracotta/assets/creatures");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let write = match args.as_slice() {
+        [] => false,
+        [flag] if flag == "--write" => true,
+        _ => return Err("Usage: prepare_samples [--write]".into()),
+    };
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = repo.join("examples/creatures");
+    let target = repo.join("crates/ferracotta/assets/creatures");
     let mut files = BTreeSet::new();
     let mut extracted = BTreeMap::new();
     for name in ["Pip", "Bramble", "Ochre", "Forest"] {
@@ -189,11 +210,11 @@ fn main() -> Result<(), String> {
         let item = curate(&extracted, spec)?;
         pack.insert(spec.id.to_owned(), item);
     }
-    let sail = open_part(Path::new("templates/tidepool/Parts/sail.fpart"))?;
+    let sail = open_part(&repo.join("templates/tidepool/Parts/sail.fpart"))?;
     pack.insert("tidepool-sail".to_owned(), sail);
 
     let bytes = serde_json::to_vec(&pack).map_err(|e| e.to_string())?;
-    publish(Path::new("crates/ferracotta/assets/parts.json"), &bytes, write)?;
+    publish(&repo.join("crates/ferracotta/assets/parts.json"), &bytes, write)?;
     println!("Verified {} curated sample parts in crates/ferracotta/assets/parts.json.", pack.len());
     Ok(())
 }
