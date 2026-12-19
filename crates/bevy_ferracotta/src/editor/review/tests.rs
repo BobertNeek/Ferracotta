@@ -240,3 +240,34 @@ fn both_import_modes_offer_every_category_and_type_inside_the_view() {
         }
     }
 }
+
+#[test]
+fn noop_background_stroke_and_category_leave_history_clean_and_reuse_texture() {
+    let source = draft(ImportMode::Creature);
+    let plan = source.plan().clone();
+    let mut s = Session::new(source, plan);
+    let mut images = Assets::<Image>::default();
+    let theme = StudioTheme::default();
+    let rect = Layout::new(Vec2::new(960., 600.)).viewport;
+    s.view.project(rect.size(), &theme);
+    let first_handle = s.view.texture(&mut images, &s.plan, s.current, &theme);
+
+    // Same-size dirty update mutates the existing Image in place without reallocating Handle<Image>.
+    s.view.dirty = true;
+    let second_handle = s.view.texture(&mut images, &s.plan, s.current, &theme);
+    assert_eq!(first_handle, second_handle);
+
+    // No-op Category / Kind re-selection does not push undo entries.
+    let cur_cat = s.plan.groups[s.current].category;
+    let cur_kind = cur_cat.types()[0];
+    s.act(Action::Category(cur_cat));
+    s.act(Action::Kind(cur_kind));
+    assert!(s.undo.is_empty(), "re-selecting active category/kind pushed no-op undo");
+
+    // Background click with Assign leaves undo/redo clean and view non-dirty.
+    s.tool = Brush::Assign;
+    s.view.dirty = false;
+    s.stroke(Vec2::new(0.01, 0.01), 0.01, true);
+    assert!(s.undo.is_empty(), "background click pushed empty undo");
+    assert!(!s.view.dirty, "no-op background stroke dirtied view");
+}

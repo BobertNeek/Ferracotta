@@ -49,7 +49,7 @@ fn reach(bp: &CreatureBlueprint, pose: &mut SolvedCreaturePose, driver: &Creatur
     let Some(att) = bp.attachments.iter().find(|a| a.id == limb.attachment_id) else { return };
     let Some(chain) = &att.limb_chain else { return };
     let scale = att.scale.iter().sum::<f32>() / 3.;
-    let lengths: Vec<_> = chain.segments.iter().map(|s| s.length * scale).collect();
+    let lengths: Vec<_> = chain.segments.iter().map(|s| (s.length * scale).max(0.03)).collect();
     let mut pole = chain.pole_dir;
     if limb.mirrored {
         pole[0] *= -1.;

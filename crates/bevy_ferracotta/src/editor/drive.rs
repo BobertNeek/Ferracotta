@@ -100,10 +100,10 @@ pub(super) fn setup(mut cmd: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
         false,
     );
     let pool = Vec3::new(POOL.x, 0., POOL.y);
-    add(Cylinder::new(1.21, 0.22).mesh().resolution(64).build(), pool, straight, Tint(|t| t.water), true);
-    add(Torus::new(1.19, 1.28).into(), pool + Vec3::Y * 0.05, straight, Tint(|t| mix(t.water, t.muted, 0.7)), false);
+    add(Cylinder::new(1.21, 0.08).mesh().resolution(64).build(), pool, straight, Tint(|t| t.water), true);
+    add(Torus::new(1.19, 1.28).into(), pool + Vec3::Y * 0.02, straight, Tint(|t| mix(t.water, t.muted, 0.7)), false);
     for i in 0..5 {
-        let p = pool + Vec3::new((i as f32 * 1.6).sin() * 0.92, 0.115, (i as f32 * 1.34).cos() * 0.84);
+        let p = pool + Vec3::new((i as f32 * 1.6).sin() * 0.92, 0.045, (i as f32 * 1.34).cos() * 0.84);
         add(
             Cylinder::new(0.087 + i as f32 * 0.016, 0.018).into(),
             p,
@@ -145,6 +145,14 @@ fn goal(ray: Ray3d) -> Option<Vec2> {
         }
         t += (d * 0.8).clamp(0.008, 0.14);
     }
+    // Analytic ground-plane fallback when zoomed far out beyond the raymarch span.
+    if ray.direction.y < -1e-4 && ray.origin.y > 0. {
+        let t_plane = -ray.origin.y / ray.direction.y;
+        let p = ray.get_point(t_plane);
+        if p.xz().length() < 5.62 {
+            return Some(p.xz().clamp_length_max(4.9));
+        }
+    }
     None
 }
 
@@ -182,9 +190,14 @@ impl Drive {
             next = DUMMY + diff.normalize_or(Vec2::Y) * 0.44;
             self.destination = None;
         }
-        if terrain(next).height - terrain(*at).height > 0.12 + self.airborne {
+        let old_h = terrain(*at).height;
+        let new_h = terrain(next).height;
+        if new_h - old_h > 0.12 + self.airborne {
             self.destination = None;
             return false;
+        }
+        if old_h - new_h > 0.05 {
+            self.airborne += old_h - new_h;
         }
         *at = next;
         let to = (-dir.x).atan2(-dir.y);
@@ -211,7 +224,7 @@ pub(super) fn update(
     >,
     mut scenery: Query<(&mut Visibility, Has<Field>), Or<(With<stage::Stage>, With<Field>)>>,
     mut follower: Query<
-        (Entity, &mut Transform, &mut CreatureAnimationDriver, &mut CreatureBlueprintComponent),
+        (Entity, &mut Transform, &mut CreatureAnimationDriver, &mut CreatureBlueprintComponent, Has<CreatureGround>),
         (With<Follower>, Without<StudioCreatureRoot>),
     >,
     bank: Res<StudioFormBank>,
@@ -253,7 +266,7 @@ pub(super) fn update(
         for (mut vis, field) in &mut scenery {
             *vis = if arena == field { Visibility::Inherited } else { Visibility::Hidden };
         }
-        if drive.locomotion {
+        if drive.locomotion || drive.performing {
             driver.activity = AnimationActivity::Idle;
             driver.grip = 0.;
             driver.speed = 0.;
@@ -262,6 +275,7 @@ pub(super) fn update(
         drive.destination = None;
         drive.facing = 0.;
         drive.locomotion = false;
+        drive.performing = false;
         drive.airborne = 0.;
         drive.vertical_speed = 0.;
         state.tools.home = false;
@@ -307,7 +321,8 @@ pub(super) fn update(
         let moving = arena && dt > 0. && drive.walk(&mut pos, axis2, orbit.yaw, run, dt);
         let animate = state.tools.dance || state.tools.sing;
         let t = driver.time_sec;
-        drive.jump(std::mem::take(&mut state.tools.jump), dt);
+        let jump_clicked = dt > 0. && std::mem::take(&mut state.tools.jump);
+        drive.jump(jump_clicked, dt);
         let water = arena && pos.distance(POOL) < 1.15;
         let mut height = if arena { terrain(pos).height } else { 0. } + drive.airborne;
         let mut lean = 0.;
@@ -367,7 +382,12 @@ pub(super) fn update(
         let mut dst = tf.translation + 0.58 * side + tf.rotation * Vec3::Z * 0.26;
         dst.y = if arena { terrain(dst.xz()).height } else { 0. };
         let source = if bank.active_form == CreatureFormId::Baby { &bp.blueprint } else { &bank.baby };
-        if let Ok((_, mut child, mut child_driver, mut mesh)) = follower.single_mut() {
+        if let Ok((fe, mut child, mut child_driver, mut mesh, f_grounded)) = follower.single_mut() {
+            if arena && !f_grounded {
+                commands.entity(fe).insert(CreatureGround::new(|p| Some(terrain(p.xz()))));
+            } else if !arena && f_grounded {
+                commands.entity(fe).remove::<CreatureGround>();
+            }
             if (bank.is_changed() || bp.is_changed()) && mesh.blueprint != *source {
                 mesh.blueprint = source.clone();
                 mesh.mark_dirty();
@@ -402,7 +422,7 @@ pub(super) fn update(
                 CreatureAnimationDriver { visual_scale: 0.72, ..default() },
             ));
         }
-    } else if let Ok((e, _, _, _)) = follower.single_mut() {
+    } else if let Ok((e, _, _, _, _)) = follower.single_mut() {
         commands.entity(e).try_despawn();
     }
 }
@@ -420,6 +440,16 @@ fn movement_follows_the_view_honors_ramp_and_returns_to_ground() {
     assert!((terrain(p).height - HEIGHT).abs() < 0.001);
     d.jump(true, 0.02);
     assert!(d.airborne > 0.);
+    for _ in 0..90 {
+        d.jump(false, 0.02);
+    }
+    assert_eq!(d.airborne, 0.);
+    // Stepping off the raised platform converts the vertical drop into smooth falling airborne height.
+    p = Vec2::new(RAMP_HIGH + 0.5, RAMP_Z + 0.72);
+    assert!((terrain(p).height - HEIGHT).abs() < 0.001);
+    d.walk(&mut p, Vec2::Y, 0., false, 0.05);
+    assert!(terrain(p).height < 0.05);
+    assert!(d.airborne > 0.4, "stepping off platform should enter smooth fall, airborne={}", d.airborne);
     for _ in 0..90 {
         d.jump(false, 0.02);
     }

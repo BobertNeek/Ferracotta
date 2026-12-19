@@ -118,6 +118,7 @@ struct Session {
     radius: f32,
     previous: Option<Vec2>,
     last_paint: Option<Vec2>,
+    stroke_saved: bool,
     undo: Vec<(ImportPlan, usize)>,
     redo: Vec<(ImportPlan, usize)>,
     entry: Option<TextEntry>,
@@ -147,6 +148,7 @@ impl Session {
             radius: 26.,
             previous: None,
             last_paint: None,
+            stroke_saved: false,
             undo: vec![],
             redo: vec![],
             entry: None,
@@ -262,15 +264,19 @@ impl Session {
             Focus(field) => self.focus(field),
             Toggle(m) => self.menu = (last != Some(m)).then_some(m),
             Category(cat) => {
-                self.checkpoint();
-                let t = &mut self.plan.groups[self.current];
-                t.category = cat;
-                t.kind = cat.types()[0].into();
-                t.paired = cat.paired();
+                if self.plan.groups[self.current].category != cat {
+                    self.checkpoint();
+                    let t = &mut self.plan.groups[self.current];
+                    t.category = cat;
+                    t.kind = cat.types()[0].into();
+                    t.paired = cat.paired();
+                }
             }
             Kind(name) => {
-                self.checkpoint();
-                self.plan.groups[self.current].kind = name.into();
+                if self.plan.groups[self.current].kind != name {
+                    self.checkpoint();
+                    self.plan.groups[self.current].kind = name.into();
+                }
             }
             Pair => {
                 self.checkpoint();
@@ -296,19 +302,38 @@ impl Session {
             return;
         }
         if pressed {
-            self.checkpoint();
+            self.stroke_saved = false;
         }
         let prev = self.last_paint.replace(uv).unwrap_or(uv);
         let id = self.current as u8;
+        let snapshot = (!self.stroke_saved).then(|| self.plan.clone());
+        let mut changed = false;
         self.view.stroke([prev, uv], radius, self.through, |i| {
             let slot = &mut self.plan.assignments[i];
-            if self.tool == Brush::Assign {
-                *slot = id;
+            let next = if self.tool == Brush::Assign {
+                id
             } else if *slot == id || id == 0 {
-                *slot = 0;
+                0
+            } else {
+                *slot
+            };
+            if *slot != next {
+                *slot = next;
+                changed = true;
             }
         });
-        self.view.dirty = true;
+        if changed {
+            if let Some(before) = snapshot {
+                self.error = None;
+                if self.undo.len() >= 32 {
+                    self.undo.remove(0);
+                }
+                self.undo.push((before, self.current));
+                self.redo.clear();
+                self.stroke_saved = true;
+            }
+            self.view.dirty = true;
+        }
     }
     fn keys(&mut self, input: &ButtonInput<KeyCode>, events: &mut MessageReader<KeyboardInput>) {
         if self.saving {
@@ -401,6 +426,7 @@ pub(super) fn update(
     // frames in between. Paint through the release point before ending it.
     if !left && !released {
         s.last_paint = None;
+        s.stroke_saved = false;
     }
     let mut hover = None;
     if let Some(cursor) = mouse.filter(|_| !s.saving) {

@@ -195,7 +195,7 @@ def extract(name, mesh, transform, group_names):
                         weights[group.group] = weights.get(group.group, 0.) + group.weight
             if weights:
                 best = max(weights, key=weights.get)
-                if weights[best] >= 1.0:
+                if weights[best] >= 0.5:
                     return group_names[best]
             return ""
         if len(materials) > 1 and tri.material_index < len(mesh.materials):

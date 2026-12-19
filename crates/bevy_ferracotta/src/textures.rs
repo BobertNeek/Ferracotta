@@ -137,8 +137,8 @@ fn init_texture_library(
         ..default()
     });
     let slime_gloss_material = std_materials.add(StandardMaterial {
-        base_color: Color::srgba(1.0, 1.0, 1.0, 0.86),
-        alpha_mode: AlphaMode::Blend,
+        base_color: Color::WHITE,
+        alpha_mode: AlphaMode::Opaque,
         perceptual_roughness: 0.05,
         metallic: 0.04,
         reflectance: 0.92,

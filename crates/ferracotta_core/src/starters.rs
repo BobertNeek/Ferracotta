@@ -104,38 +104,63 @@ impl CreatureBlueprint {
 pub(crate) fn kiln_parts() -> [PartDescriptor; 8] {
     use PartRole::*;
     use SymmetryMode::*;
-    let part = |id: &str, label: &str, category: &str, role, symmetry, embed, chain| PartDescriptor {
-        id: id.into(),
-        display_name: label.into(),
-        category: category.into(),
-        default_role: role,
-        default_symmetry: symmetry,
-        default_scale: [1.; 3],
-        default_embed_depth: embed,
-        default_limb_chain: chain,
-        unit_volume: 0.002,
-        sensory_weight: 0.,
-        armor_weight: 0.,
-        lift_weight: 0.,
-        external_asset: None,
-    };
+    let part =
+        |id: &str, label: &str, category: &str, role, symmetry, embed, chain, vol, sense, armor, lift| PartDescriptor {
+            id: id.into(),
+            display_name: label.into(),
+            category: category.into(),
+            default_role: role,
+            default_symmetry: symmetry,
+            default_scale: [1.; 3],
+            default_embed_depth: embed,
+            default_limb_chain: chain,
+            unit_volume: vol,
+            sensory_weight: sense,
+            armor_weight: armor,
+            lift_weight: lift,
+            external_asset: None,
+        };
     let chain = |segments, pole_dir, end_effector| Some(LimbChain { segments, pole_dir, end_effector });
     let seg = LimbSegment::new;
     [
         PartDescriptor {
             default_scale: [0.62; 3],
-            ..part("eye-ember", "Ember eye", "Eyes", VisionOrgan, BilateralX, 0.024, None)
+            ..part("eye-ember", "Ember eye", "Eyes", VisionOrgan, BilateralX, 0.024, None, 0.0012, 1.05, 0.0, 0.0)
         },
         PartDescriptor {
             default_scale: [0.72; 3],
-            ..part("ear-imp", "Imp ear", "Ears", HearingOrgan, BilateralX, 0.065, None)
+            ..part("ear-imp", "Imp ear", "Ears", HearingOrgan, BilateralX, 0.065, None, 0.0028, 1.05, 0.0, 0.0)
         },
         PartDescriptor {
             default_scale: [0.68; 3],
-            ..part("mouth-underbite", "Grinning underbite", "Mouths", Mouth, Centerline, 0.065, None)
+            ..part(
+                "mouth-underbite",
+                "Grinning underbite",
+                "Mouths",
+                Mouth,
+                Centerline,
+                0.065,
+                None,
+                0.0036,
+                0.85,
+                0.14,
+                0.0,
+            )
         },
-        part("horn-cinder", "Cinder horn", "Horns", ArmorOrOrnament, BilateralX, 0.026, None),
-        part("shell-kiln", "Kiln • Fired brick and embers", "Shells", ArmorOrOrnament, Centerline, 0.033, None),
+        part("horn-cinder", "Cinder horn", "Horns", ArmorOrOrnament, BilateralX, 0.026, None, 0.0018, 0.0, 0.35, 0.0),
+        part(
+            "shell-kiln",
+            "Kiln • Fired brick and embers",
+            "Shells",
+            ArmorOrOrnament,
+            Centerline,
+            0.033,
+            None,
+            0.0120,
+            0.0,
+            0.95,
+            0.0,
+        ),
         part(
             "arm-stubclaw",
             "Clay claws",
@@ -148,6 +173,10 @@ pub(crate) fn kiln_parts() -> [PartDescriptor; 8] {
                 [1.17, -0.115, 0.84],
                 EndEffectorKind::Hand,
             ),
+            0.0085,
+            0.0,
+            0.12,
+            0.0,
         ),
         part(
             "leg-stubclaw",
@@ -157,6 +186,10 @@ pub(crate) fn kiln_parts() -> [PartDescriptor; 8] {
             BilateralX,
             0.073,
             chain(vec![seg(0.184, 0.149, 0.116), seg(0.173, 0.125, 0.088)], [0.49, 0., -1.], EndEffectorKind::Paw),
+            0.0140,
+            0.0,
+            0.10,
+            0.0,
         ),
         part(
             "tail-scroll",
@@ -175,6 +208,10 @@ pub(crate) fn kiln_parts() -> [PartDescriptor; 8] {
                 [0.72, 1., 0.59],
                 EndEffectorKind::Tip,
             ),
+            0.0160,
+            0.0,
+            0.08,
+            0.0,
         ),
     ]
 }

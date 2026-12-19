@@ -472,9 +472,9 @@
 
         <div class="cmd-box" aria-label="Cargo install commands">
           <div class="cmd-tabs" role="tablist">
-            <button class="cmd-tab active" type="button" data-cmd="cargo install --locked ferracotta">Studio &amp; CLI</button>
-            <button class="cmd-tab" type="button" data-cmd="cargo add bevy_ferracotta --features editor">In-Game Editor</button>
-            <button class="cmd-tab" type="button" data-cmd="cargo add bevy_ferracotta">Runtime Only</button>
+            <button class="cmd-tab active" type="button" role="tab" aria-selected="true" aria-controls="cargo-cmd" data-cmd="cargo install --locked ferracotta">Studio &amp; CLI</button>
+            <button class="cmd-tab" type="button" role="tab" aria-selected="false" aria-controls="cargo-cmd" data-cmd="cargo add bevy_ferracotta --features editor">In-Game Editor</button>
+            <button class="cmd-tab" type="button" role="tab" aria-selected="false" aria-controls="cargo-cmd" data-cmd="cargo add bevy_ferracotta">Runtime Only</button>
           </div>
           <div class="cmd-line">
             <code id="cargo-cmd">cargo install --locked ferracotta</code>
@@ -676,8 +676,12 @@ fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
     const copyBtn = document.getElementById("copy-btn");
     document.querySelectorAll(".cmd-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll(".cmd-tab").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".cmd-tab").forEach((b) => {
+          b.classList.remove("active");
+          b.setAttribute("aria-selected", "false");
+        });
         btn.classList.add("active");
+        btn.setAttribute("aria-selected", "true");
         cmdEl.textContent = btn.dataset.cmd;
         copyBtn.textContent = "Copy";
       });

@@ -82,12 +82,7 @@ impl Temp {
 }
 impl Drop for Temp {
     fn drop(&mut self) {
-        for name in
-            ["extract.py", "part.json", "blender.log", "sample.blend", "export.glb", "export.blend", "rigged.blend"]
-        {
-            let _ = fs::remove_file(self.0.join(name));
-        }
-        let _ = fs::remove_dir(&self.0);
+        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -270,29 +265,29 @@ fn exclude_studio_floor(objects: &mut Vec<Object>) {
     if objects.len() < 2 {
         return;
     }
-    let Some(i) = objects.iter().position(|(name, m, (_, tags))| {
+    let Some(i) = objects.iter().enumerate().position(|(i, (name, m, (_, tags)))| {
         let name = name.to_ascii_lowercase();
         let word = name.split(|c: char| !c.is_ascii_alphanumeric()).any(|s| matches!(s, "ground" | "floor" | "plane"));
-        word && m.triangles.len() == 2 && m.vertices.len() == 4 && tags.is_empty()
+        if !(word && m.triangles.len() == 2 && m.vertices.len() == 4 && tags.is_empty()) {
+            return false;
+        }
+        let (a, b) = bounds(m.vertices.iter().copied());
+        let (lo, hi) = bounds(
+            objects.iter().enumerate().filter(|(j, _)| *j != i).flat_map(|(_, (_, m, _))| m.vertices.iter().copied()),
+        );
+        let extent = (hi - lo).max_element();
+        extent > 1e-6
+            && (b.y - a.y) < 1e-5 * extent
+            && b.y <= lo.y + extent * 0.04
+            && (b.x - a.x).min(b.z - a.z) > extent * 8.
+            && a.x < lo.x
+            && a.z < lo.z
+            && b.x > hi.x
+            && b.z > hi.z
     }) else {
         return;
     };
-    let (a, b) = bounds(objects[i].1.vertices.iter().copied());
-    let (lo, hi) = bounds(
-        objects.iter().enumerate().filter(|(j, _)| *j != i).flat_map(|(_, (_, m, _))| m.vertices.iter().copied()),
-    );
-    let extent = (hi - lo).max_element();
-    if extent > 1e-6
-        && (b.y - a.y) < 1e-5 * extent
-        && b.y <= lo.y + extent * 0.04
-        && (b.x - a.x).min(b.z - a.z) > extent * 8.
-        && a.x < lo.x
-        && a.z < lo.z
-        && b.x > hi.x
-        && b.z > hi.z
-    {
-        objects.remove(i);
-    }
+    objects.remove(i);
 }
 
 fn score(obj: &Object) -> (bool, f32) {
@@ -375,6 +370,7 @@ fn assemble(
         src.fit_contacts();
         let slug: String =
             label.to_ascii_lowercase().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(42).collect();
+        let slug = if slug.is_empty() { "part".into() } else { slug };
         attachments.push(ModularAttachment {
             id: 1 + i as u32,
             part_id: format!("model-{}-{}", i, slug),
@@ -678,4 +674,65 @@ assert max((a-b).length for a,b in zip(before,after))>0.03
     assert!(eyes.unwrap() < tail.unwrap() - 0.1, "Face points away from the front view");
     assert!(floor.abs() < 0.005, "Feet are off the floor by {floor}");
     again.validate().unwrap();
+}
+
+#[test]
+fn non_ascii_names_and_plane_prop_before_studio_floor() {
+    let cube = |c: [f32; 3], r: f32| SourceMesh {
+        vertices: vec![
+            [c[0] - r, c[1] - r, c[2] - r],
+            [c[0] + r, c[1] - r, c[2] - r],
+            [c[0] + r, c[1] + r, c[2] - r],
+            [c[0] - r, c[1] + r, c[2] - r],
+            [c[0] - r, c[1] - r, c[2] + r],
+            [c[0] + r, c[1] - r, c[2] + r],
+            [c[0] + r, c[1] + r, c[2] + r],
+            [c[0] - r, c[1] + r, c[2] + r],
+        ],
+        triangles: vec![
+            [0, 1, 2],
+            [0, 2, 3],
+            [4, 6, 5],
+            [4, 7, 6],
+            [0, 5, 1],
+            [0, 4, 5],
+            [2, 7, 3],
+            [2, 6, 7],
+            [1, 6, 2],
+            [1, 5, 6],
+            [0, 3, 7],
+            [0, 7, 4],
+        ],
+        colors: vec![[200, 180, 160]; 8],
+        rest: vec![],
+        contacts: vec![],
+    };
+    let quad = |y: f32, half: f32| SourceMesh {
+        vertices: vec![[-half, y, -half], [half, y, -half], [half, y, half], [-half, y, half]],
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        colors: vec![[180, 180, 180]; 4],
+        rest: vec![],
+        contacts: vec![],
+    };
+
+    // 1. A small "Plane" prop listed BEFORE a giant "Studio_Floor" must not stop floor exclusion.
+    let mut objs: Vec<Object> = vec![
+        ("Plane".into(), quad(0.5, 0.2), (vec![], vec![])),
+        ("Body".into(), cube([0., 0.6, 0.], 0.4), (vec![], vec![])),
+        ("Studio_Floor".into(), quad(0.0, 50.0), (vec![], vec![])),
+    ];
+    exclude_studio_floor(&mut objs);
+    assert_eq!(objs.len(), 2);
+    assert!(objs.iter().any(|(n, _, _)| n == "Plane"));
+    assert!(!objs.iter().any(|(n, _, _)| n == "Studio_Floor"));
+
+    // 2. Non-ASCII Blender object names ("耳") fall back to valid labels instead of failing validation.
+    let non_ascii_objs: Vec<Object> = vec![
+        ("体".into(), cube([0., 0.5, 0.], 0.45), (vec![], vec![])),
+        ("耳".into(), cube([0.35, 0.9, -0.1], 0.14), (vec![], vec![])),
+    ];
+    let draft = ImportDraft::from_objects("狐", non_ascii_objs, ferracotta_core::ImportMode::Creature).unwrap();
+    draft.plan().check(draft.plan()).expect("non-ASCII draft plan should validate");
+    let resolved = draft.resolve(draft.plan()).expect("non-ASCII draft should resolve");
+    assert!(matches!(resolved, Imported::Creature(_)));
 }

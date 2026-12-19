@@ -38,7 +38,7 @@ impl ImportDraft {
         Self::from_objects(name, vec![(name.into(), mesh, default())], mode)
     }
 
-    fn from_objects(title: &str, objects: Vec<Object>, mode: ImportMode) -> Result<Self, String> {
+    pub(super) fn from_objects(title: &str, objects: Vec<Object>, mode: ImportMode) -> Result<Self, String> {
         let single = mode == ImportMode::Part;
         let keep_ungrouped = objects.len() > MAX_ATTACHMENTS + 1 || (single && objects.len() > 1);
         let mut originals = vec![];
@@ -68,6 +68,7 @@ impl ImportDraft {
         for a in &bp.attachments {
             let label = a.part_id.splitn(3, '-').nth(2).unwrap_or("Part");
             let label = readable(label);
+            let label = if label.is_empty() { "Part".into() } else { label };
             let slot = groups.len() as u8;
             groups.push(PartTag::guess(&label));
             if let Some(region) = bp.design.region(a) {

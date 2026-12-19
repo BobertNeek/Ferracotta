@@ -53,7 +53,19 @@ pub fn baked_skin_to_mesh(baked: &BakedMesh) -> Mesh {
 fn painted_skin(field: &BakedMesh, masks: &[ferracotta_core::FinishMask], painted: bool) -> Mesh {
     let mut mesh = baked_skin_to_mesh(field);
     if painted {
-        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, masks.iter().map(|m| [m.wetness, m.angle]).collect::<Vec<_>>());
+        let uv1: Vec<[f32; 2]> = masks
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let e = field.emission.get(i).copied().unwrap_or(0.0);
+                if e > 0.0 {
+                    [-e, m.angle]
+                } else {
+                    [m.wetness, m.angle]
+                }
+            })
+            .collect();
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, uv1);
         mesh.insert_attribute(
             Mesh::ATTRIBUTE_UV_0,
             masks.iter().zip(&field.uvs).map(|(m, uv)| [uv[0], m.fur * (1. - m.wetness) - 1.]).collect::<Vec<_>>(),
@@ -103,7 +115,10 @@ fn part_key(id: &str, coat: &CoatAppearance, mirrored: bool, design: &PartDesign
     h.update(id.as_bytes());
     h.update(&[mirrored as u8, design.flipped as u8]);
     colors(&mut h, coat);
-    if id.starts_with("eye-") {
+    if id.starts_with("eye-")
+        || matches!(id, "ear-fan" | "fin-sunset" | "tail-tide")
+        || design.tip_profile.as_deref() == Some("tail-tide")
+    {
         h.update(&coat.iris_rgb);
     }
     for v in design.morph {
@@ -432,5 +447,29 @@ mod tests {
         assert_ne!(original, c.get_or_bake_body(&a, MeshConfig::INTERACTIVE, &mut meshes));
         assert_eq!(c.field_bakes, 2);
         assert!(meshes.get(&original).unwrap().contains_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT));
+    }
+
+    #[test]
+    fn iris_rgb_invalidates_cached_mesh_for_iris_tinted_parts() {
+        let mut cache = CreatureMeshCache::default();
+        let mut meshes = Assets::<Mesh>::default();
+        let mut bp = CreatureBlueprint::preset_ripple();
+        let mut coat_a = bp.coat;
+        coat_a.iris_rgb = [240, 80, 20];
+        let mut coat_b = bp.coat;
+        coat_b.iris_rgb = [20, 220, 180];
+
+        for id in ["ear-fan", "fin-sunset"] {
+            let att = bp.attachments.iter().find(|a| a.part_id == id).expect("ripple part");
+            let ha = cache.get_or_bake_part(&att.part_id, att.role, false, &coat_a, &mut meshes);
+            let hb = cache.get_or_bake_part(&att.part_id, att.role, false, &coat_b, &mut meshes);
+            assert_ne!(ha, hb, "{id} cached mesh must invalidate when iris_rgb changes");
+        }
+        let tail = bp.attachments.iter_mut().find(|a| a.part_id == "tail-tide").expect("ripple tail").clone();
+        let chain = tail.limb_chain.as_ref().unwrap();
+        let joints = vec![[0.0, 0.3, 0.2], [0.0, 0.3, 0.4], [0.0, 0.3, 0.6], [0.0, 0.3, 0.8], [0.0, 0.3, 1.0]];
+        let la = cache.limb(&tail, chain, &joints, 1.0, &coat_a, &mut meshes);
+        let lb = cache.limb(&tail, chain, &joints, 1.0, &coat_b, &mut meshes);
+        assert_ne!(la, lb, "tail-tide cached limb must invalidate when iris_rgb changes");
     }
 }

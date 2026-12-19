@@ -116,6 +116,10 @@ pub fn analyze_morphology(blueprint: &CreatureBlueprint, catalog: &PartCatalog) 
     let mut lift_raw = 0.0f32;
     let mut lowest_y = bmin[1];
     let mut highest_y = bmax[1];
+    let mut min_x = bmin[0];
+    let mut max_x = bmax[0];
+    let mut min_z = bmin[2];
+    let mut max_z = bmax[2];
 
     for att in &blueprint.attachments {
         let copies = blueprint.resolved_instance_count(att) as u32;
@@ -139,9 +143,17 @@ pub fn analyze_morphology(blueprint: &CreatureBlueprint, catalog: &PartCatalog) 
         let unit_vol = desc.map_or(0.002, |d| d.unit_volume);
         attachment_vol += (unit_vol.max(chain_vol)) * vol_scale * copies as f32;
 
-        let sensory_w = desc.map_or(0.75, |d| d.sensory_weight) * mean_scale;
-        let armor_w = desc.map_or(0.25, |d| d.armor_weight) * mean_scale;
-        let lift_w = desc.map_or(0.5, |d| d.lift_weight) * mean_scale;
+        let (fb_sense, fb_armor, fb_lift) = match att.role {
+            PartRole::VisionOrgan | PartRole::HearingOrgan | PartRole::ChemicalSensor | PartRole::Mouth => {
+                (0.75, 0.0, 0.0)
+            }
+            PartRole::ArmorOrOrnament => (0.0, 0.25, 0.0),
+            PartRole::WingOrFin => (0.0, 0.0, 0.5),
+            _ => (0.0, 0.0, 0.0),
+        };
+        let sensory_w = desc.map_or(fb_sense, |d| d.sensory_weight) * mean_scale;
+        let armor_w = desc.map_or(fb_armor, |d| d.armor_weight) * mean_scale;
+        let lift_w = desc.map_or(fb_lift, |d| d.lift_weight) * mean_scale;
 
         armor_raw += armor_w * copies as f32;
         // Only true aerodynamic wings grant airborne lift/glide (keep aquatic fins/flippers/slime separate).
@@ -173,6 +185,14 @@ pub fn analyze_morphology(blueprint: &CreatureBlueprint, catalog: &PartCatalog) 
                 let reach = att.limb_chain.as_ref().map_or(0.32, |c| c.total_length()) * mean_scale;
                 manipulator_count += copies;
                 max_arm_reach_m = max_arm_reach_m.max(reach);
+                for pt in &resolved {
+                    let ext = reach * 0.65;
+                    min_x = min_x.min(pt.position[0] - ext);
+                    max_x = max_x.max(pt.position[0] + ext);
+                    min_z = min_z.min(pt.position[2] - ext);
+                    highest_y = highest_y.max(pt.position[1] + reach * 0.35);
+                    lowest_y = lowest_y.min(pt.position[1] - reach * 0.45);
+                }
             }
             PartRole::VisionOrgan => {
                 eye_count += copies;
@@ -184,12 +204,19 @@ pub fn analyze_morphology(blueprint: &CreatureBlueprint, catalog: &PartCatalog) 
             PartRole::Mouth | PartRole::ChemicalSensor => {
                 chemical_raw += sensory_w * copies as f32;
             }
-            PartRole::Tail | PartRole::WingOrFin | PartRole::ArmorOrOrnament => {}
+            PartRole::Tail => {
+                let tail_len = att.limb_chain.as_ref().map_or(0.45, |c| c.total_length()) * mean_scale;
+                for pt in &resolved {
+                    max_z = max_z.max(pt.position[2] + tail_len * 0.75);
+                    highest_y = highest_y.max(pt.position[1] + tail_len * 0.30);
+                }
+            }
+            PartRole::WingOrFin | PartRole::ArmorOrOrnament => {}
         }
     }
 
     let total_volume_m3 = (torso_vol + attachment_vol).max(0.002);
-    let half_ext = [0.5 * (bmax[0] - bmin[0]), 0.5 * (highest_y - lowest_y), 0.5 * (bmax[2] - bmin[2])];
+    let half_ext = [0.5 * (max_x - min_x), 0.5 * (highest_y - lowest_y), 0.5 * (max_z - min_z)];
     let bounding_radius_m = len(half_ext).clamp(0.12, 3.5);
     let height_m = (highest_y - lowest_y).clamp(0.12, 4.0);
 
@@ -265,7 +292,7 @@ pub fn analyze_morphology(blueprint: &CreatureBlueprint, catalog: &PartCatalog) 
             "mouth-fangs" | "mouth-mandibles" => has_fangs = true,
             "mouth-grazer" => has_grazer = true,
             "mouth-proboscis" => has_proboscis = true,
-            "fin-dorsal" | "foot-webbed" | "foot-flipper" => {
+            "fin-dorsal" | "fin-sunset" | "tail-tide" | "foot-webbed" | "foot-flipper" => {
                 aquatic_propulsion_raw += 0.45 * scaled_copies;
             }
             "slime-drip" | "slime-blob" => {
@@ -278,9 +305,11 @@ pub fn analyze_morphology(blueprint: &CreatureBlueprint, catalog: &PartCatalog) 
             "slime-pseudopod" => {
                 aquatic_propulsion_raw += 0.30 * scaled_copies;
             }
-            "crest-dorsal" | "tail-plume" | "wing-feathered" | "wing-bat" | "horn-curved" | "horn-straight"
-            | "horn-antler" | "horn-rhino" | "horn-tusk" | "horn-crown" | "ear-pointed" | "ear-fennec"
-            | "ear-frill" | "ear-tuft" | "shell-spiral" | "shell-spiked" | "antennae-feeler" | "glow-bulb" => {
+            "crest-dorsal" | "tail-plume" | "tail-brush" | "tail-scroll" | "wing-feathered" | "wing-bat"
+            | "horn-curved" | "horn-straight" | "horn-antler" | "horn-rhino" | "horn-tusk" | "horn-crown"
+            | "horn-cinder" | "ear-pointed" | "ear-fennec" | "ear-frill" | "ear-tuft" | "ear-fan" | "ear-brush"
+            | "ear-imp" | "shell-spiral" | "shell-spiked" | "shell-kiln" | "antennae-feeler" | "glow-bulb"
+            | "tuft-forelock" | "tuft-bib" | "mark-pearls" => {
                 display_raw += 0.45 * scaled_copies;
             }
             _ => {}

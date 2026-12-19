@@ -1287,8 +1287,10 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             );
             let glow_core = [0.88, 0.99, 0.74];
             let glow_tip = [0.70, 0.96, 0.56];
-            let orb = bake_ellipsoid([0.0, -0.076, 0.212], [0.034, 0.038, 0.036], glow_core, 12, 8);
-            let tip = bake_ellipsoid([0.0, -0.104, 0.216], [0.018, 0.022, 0.018], glow_tip, 10, 6);
+            let mut orb = bake_ellipsoid([0.0, -0.076, 0.212], [0.034, 0.038, 0.036], glow_core, 12, 8);
+            orb.emission = vec![2.4; orb.positions.len()];
+            let mut tip = bake_ellipsoid([0.0, -0.104, 0.216], [0.018, 0.022, 0.018], glow_tip, 10, 6);
+            tip.emission = vec![1.8; tip.positions.len()];
             m.append(&orb);
             m.append(&tip);
             m

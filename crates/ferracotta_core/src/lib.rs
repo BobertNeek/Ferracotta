@@ -1066,4 +1066,84 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn wave4_metrics_validation_and_glow_emission_invariants() {
+        let catalog = PartCatalog::starter_library();
+
+        // 1. Starter/companion creatures have non-zero sensory scores, kilnivore has armor,
+        // and aquatic ripple swims better than terrestrial biped.
+        let kiln = analyze_morphology(&CreatureBlueprint::preset_kilnivore(), &catalog);
+        let biped = analyze_morphology(&CreatureBlueprint::preset_biped(), &catalog);
+        let ripple = analyze_morphology(&CreatureBlueprint::preset_ripple(), &catalog);
+        for (name, m) in [("kilnivore", &kiln), ("biped", &biped), ("ripple", &ripple)] {
+            assert!(m.vision_score > 0.1, "{name} vision_score was {}", m.vision_score);
+            assert!(m.hearing_score > 0.1, "{name} hearing_score was {}", m.hearing_score);
+            assert!(m.chemical_score > 0.1, "{name} chemical_score was {}", m.chemical_score);
+        }
+        assert!(kiln.armor_score > 0.2, "kilnivore armor_score was {}", kiln.armor_score);
+        assert!(
+            ripple.swim_score > biped.swim_score + 0.05,
+            "ripple swim_score {} should exceed biped {}",
+            ripple.swim_score,
+            biped.swim_score
+        );
+
+        // 2. Uncataloged custom sensor mesh does not receive phantom armor weight.
+        let mut custom = CreatureBlueprint::preset_blank();
+        custom.attachments.push(ModularAttachment {
+            design: Default::default(),
+            id: 1,
+            part_id: "mesh".into(),
+            role: PartRole::ChemicalSensor,
+            anchor: AttachmentAnchor::SdfSurface {
+                spine_segment: 2,
+                t: 0.9,
+                radial_dir: [0.0, 0.0, -1.0],
+                embed_depth: 0.02,
+            },
+            symmetry: SymmetryMode::Centerline,
+            scale: [1.0; 3],
+            rotation_xyz: [0.0; 3],
+            limb_chain: None,
+        });
+        let custom_m = analyze_morphology(&custom, &catalog);
+        assert_eq!(custom_m.armor_score, 0.0);
+        assert!(custom_m.chemical_score > 0.1);
+
+        // 3. RiggedBase rejects out-of-range SdfSurface spine_segment (e.g. 255).
+        let mut rigged = CreatureBlueprint::preset_blank();
+        rigged.core = BodyCore::RiggedBase {
+            base_id: "base-test".into(),
+            slots: Default::default(),
+            bone_scales: Default::default(),
+        };
+        rigged.attachments.push(ModularAttachment {
+            design: Default::default(),
+            id: 1,
+            part_id: "horn-straight".into(),
+            role: PartRole::ArmorOrOrnament,
+            anchor: AttachmentAnchor::SdfSurface {
+                spine_segment: 255,
+                t: 0.5,
+                radial_dir: [0.0, 1.0, 0.0],
+                embed_depth: 0.02,
+            },
+            symmetry: SymmetryMode::Centerline,
+            scale: [1.0; 3],
+            rotation_xyz: [0.0; 3],
+            limb_chain: None,
+        });
+        assert!(rigged.validate().is_err());
+
+        // 4. glow-bulb sets per-vertex emission on the luminous orb/tip while keeping the stalk non-emissive.
+        let glow = bake_procedural_part_mesh("glow-bulb", PartRole::ArmorOrOrnament, &CoatAppearance::default());
+        assert_eq!(glow.emission.len(), glow.positions.len());
+        let stalk_emissive =
+            glow.positions.iter().zip(&glow.emission).filter(|(p, _)| p[2] < 0.10).any(|(_, &e)| e > 0.0);
+        let bulb_emissive =
+            glow.positions.iter().zip(&glow.emission).filter(|(p, _)| p[2] > 0.19).any(|(_, &e)| e > 1.5);
+        assert!(!stalk_emissive, "glow-bulb stalk should not emit");
+        assert!(bulb_emissive, "glow-bulb orb should emit");
+    }
 }

@@ -54,9 +54,10 @@ fn clearance_factor(local_p: vec3<f32>) -> f32 {
 // Anatomical combing direction in local creature space: sweeps smoothly downward & tailward (+Z),
 // flaring gently around flanks/cheeks so fur locks lay sleekly like a real mammal coat.
 fn anatomical_comb_dir(local_p: vec3<f32>, local_n: vec3<f32>) -> vec3<f32> {
-    let lift = smoothstep(0.17, 0.57,local_p.z);
+    let lift = smoothstep(0.17, 0.57, local_p.z);
     let cheek = smoothstep(0.72, 1.1, local_p.y);
-    let base_flow = vec3<f32>(sign(local_p.x) * (0.12 + 0.78 * cheek), -0.86 + lift * 1.68, 0.52 + 0.28 * lift);
+    let side = clamp(local_p.x * 6.0, -1.0, 1.0);
+    let base_flow = vec3<f32>(side * (0.12 + 0.78 * cheek), -0.86 + lift * 1.68, 0.52 + 0.28 * lift);
     let tang = base_flow - local_n * dot(base_flow, local_n);
     return unit(tang + vec3<f32>(0.0, -0.001, 0.001));
 }
@@ -100,7 +101,8 @@ fn vertex(in: Vertex) -> FurVertexOutput {
 
     // Quadratic combed arc: inner shells stand plump, outer tips sweep sleekly downward & back.
     out.comb = world_comb_t;
-    let loft = max_len * layer * length(model[1].xyz);
+    let n_scale = length((model * vec4<f32>(local_n, 0.0)).xyz);
+    let loft = max_len * layer * select(1.0, n_scale, n_scale > 0.0001);
     let sweep = loft * (0.37 + 0.74 * layer) * droop;
     let offset = n * loft + world_comb_t * sweep;
 

@@ -93,7 +93,7 @@ impl Baker<'_, '_> {
                     | "wing-feathered"
             )
             || att.design.source.is_some();
-        if id == "shell-kiln" {
+        if matches!(id, "shell-kiln" | "glow-bulb") {
             return (self.surface(c), false);
         }
         let mat = if att.role == PartRole::VisionOrgan {
@@ -102,8 +102,6 @@ impl Baker<'_, '_> {
             return (self.surface(c), true);
         } else if id.starts_with("slime-") {
             &lib.slime_gloss_material
-        } else if id == "glow-bulb" {
-            &lib.glow_bulb_material
         } else if id.starts_with("horn-")
             || id.starts_with("shell-")
             || id.starts_with("armor-")
@@ -120,7 +118,9 @@ impl Baker<'_, '_> {
             )
         {
             &lib.keratin_material
-        } else if matches!(id, "mouth-grazer" | "mouth-fangs" | "nose-button" | "nose-pig") {
+        } else if matches!(id, "mouth-grazer" | "mouth-fangs") {
+            return (self.surface(c), false);
+        } else if matches!(id, "nose-button" | "nose-pig") {
             &lib.wet_nose_material
         } else {
             return (self.surface(c), can_grow);
@@ -246,10 +246,18 @@ fn clearance(bp: &CreatureBlueprint, sdf: &SpineSdf) -> [Vec4; 8] {
         for att in bp.attachments.iter().filter(|a| a.role == role) {
             let (r, lo, hi) = match role {
                 PartRole::VisionOrgan if att.part_id == "eye-dewdrop" => (0.102, 0.035, 0.198),
-                PartRole::Mouth if matches!(att.part_id.as_str(), "mouth-kit" | "mouth-whisker") => {
+                PartRole::VisionOrgan if att.part_id == "eye-compound" => (0.068, 0.032, 0.13),
+                PartRole::Mouth if att.part_id == "mouth-underbite" => (0.125, 0.044, 0.24),
+                PartRole::Mouth if matches!(att.part_id.as_str(), "mouth-kit" | "mouth-whisker" | "mouth-skipper") => {
                     (0.114, 0.044, 0.212)
                 }
+                PartRole::Mouth if matches!(att.part_id.as_str(), "mouth-fangs" | "mouth-grazer") => {
+                    (0.095, 0.044, 0.18)
+                }
                 PartRole::Mouth => (0.075, 0.044, 0.15),
+                PartRole::ChemicalSensor if matches!(att.part_id.as_str(), "nose-pig" | "nose-trunk") => {
+                    (0.068, 0.030, 0.13)
+                }
                 PartRole::ChemicalSensor => (0.044, 0.026, 0.085),
                 _ => (0.052, 0.028, 0.105),
             };
@@ -392,7 +400,7 @@ pub(super) fn sync_creature_blueprints(
                     // of each cut identical deformation, including fur.
                     piece.skin = Some(skin.clone());
                     bake.commands.entity(piece.entity).insert((skin.bones.clone(), NoAutoAabb, skin.bounds));
-                    let fur = if tier.layers() > 0 {
+                    let fur = if grows && tier.layers() > 0 {
                         bake.shell_material(&coat, clearance(bp, &sdf), instanced)
                     } else {
                         None

@@ -551,7 +551,7 @@ impl CreatureBlueprint {
                         return Err(BlueprintError::InvalidBoneScale { bone: bone.clone() });
                     }
                 }
-                None
+                Some((MAX_SPINE_NODES - 2) as u8)
             }
         };
 

@@ -142,6 +142,9 @@ impl Surface {
                         mesh.normals.push(m.normals[i]);
                         mesh.uvs.push(m.uvs[i]);
                         mesh.colors.push(m.colors[i]);
+                        if !m.emission.is_empty() {
+                            mesh.emission.push(m.emission[i]);
+                        }
                         mesh.joint_indices.push(m.joint_indices[i]);
                         mesh.joint_weights.push(m.joint_weights[i]);
                         masks.push(self.masks[i]);
@@ -236,7 +239,9 @@ fn evaluate(bp: &CreatureBlueprint) -> Option<Surface> {
         if owner[j] != 0 && owner[j] != usize::MAX {
             let g = owner[j] - 1;
             vertices[g].push(i);
-            max_depth[g] = max_depth[g].max(depth[j]);
+            if depth[j] < 32 {
+                max_depth[g] = max_depth[g].max(depth[j]);
+            }
         }
     }
     let rest = SpineSdf::new(src.rest.clone(), 0.04);

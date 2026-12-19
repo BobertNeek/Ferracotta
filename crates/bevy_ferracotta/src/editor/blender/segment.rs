@@ -224,6 +224,7 @@ pub(super) fn partition(
             .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '-' | '_' | '.'))
             .take(42)
             .collect();
+        let slug = if slug.is_empty() { "part".into() } else { slug };
         // Rotate from the seam (base of the ear or root of a horn).
         let (a, b) =
             bounds(faces.iter().flatten().filter(|&&i| owners[ids[i as usize]] == 0).map(|&i| m.vertices[i as usize]));

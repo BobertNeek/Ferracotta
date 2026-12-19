@@ -163,9 +163,12 @@ impl View {
                     }
                     let lit = Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
                     let lum = lit.dot(Vec3::new(0.27, 0.63, 0.10)) / 255.;
+                    let x = i % w;
                     let edge = g == selected
                         && i >= w
                         && i + w < self.ids.len()
+                        && x > 0
+                        && x + 1 < w
                         && [i - 1, i + 1, i - w, i + w].iter().any(|&j| group(j) != g);
                     let c = if g == selected {
                         if edge {
@@ -179,7 +182,18 @@ impl View {
                     p[..3].copy_from_slice(&c.to_array().map(|x| x as u8));
                 }
             }
-            self.handle = Some(images.add(ui::image(self.size.x, self.size.y, pixels)));
+            let reused = self.handle.as_ref().and_then(|h| images.get_mut(h)).is_some_and(|img| {
+                let sz = img.texture_descriptor.size;
+                if sz.width == self.size.x && sz.height == self.size.y {
+                    img.data = Some(pixels.clone());
+                    true
+                } else {
+                    false
+                }
+            });
+            if !reused {
+                self.handle = Some(images.add(ui::image(self.size.x, self.size.y, pixels)));
+            }
             self.dirty = false;
         }
         self.handle.as_ref().unwrap().clone()
