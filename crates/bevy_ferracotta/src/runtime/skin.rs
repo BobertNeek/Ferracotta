@@ -105,14 +105,15 @@ impl Skin {
                 if self.tip == Some(EndEffectorKind::Hand) && i + 2 == n {
                     // Reconstruct the hand's thumb direction in each pose
                     // instead of flipping the palm at a vertical forearm.
-                    let side = self.rest[n - 1].x.signum();
+                    let side = if self.rest[n - 1].x < 0. { -1. } else { 1. };
                     palm_frame(axis, side) * palm_frame(bind, side).inverse()
                 } else {
                     Quat::from_rotation_arc(bind, axis)
                 }
             } else if self.tip == Some(EndEffectorKind::Hand) {
                 let dir = (p - at(i - 1)).normalize_or(Vec3::NEG_Y);
-                wrist_rotation(dir, self.rest[n - 1].x.signum(), driver.activity) * last
+                let side = if self.rest[n - 1].x < 0. { -1. } else { 1. };
+                wrist_rotation(dir, side, driver.activity) * last
             } else if self.flat_foot || matches!(self.tip, Some(EndEffectorKind::Paw | EndEffectorKind::Hoof)) {
                 foot_rotation
             } else {

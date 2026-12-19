@@ -64,7 +64,11 @@ pub(super) fn ext(path: &Path) -> String {
 /// Load a local JSON document, creature card, or trusted Blender-compatible model.
 pub fn read(path: &Path) -> Result<CreatureBlueprint, String> {
     match ext(path).as_str() {
-        "json" => CreatureBlueprint::from_json(std::str::from_utf8(&read_bytes(path)?).map_err(err)?).map_err(err),
+        "json" => {
+            let raw = read_bytes(path)?;
+            let text = std::str::from_utf8(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw)).map_err(err)?;
+            CreatureBlueprint::from_json(text).map_err(err)
+        }
         "png" => decode_card(&read_bytes(path)?),
         "blend" | "glb" | "gltf" | "obj" | "fbx" => super::blender::convert(path),
         _ => Err("Choose a Ferracotta JSON, PNG creature card or Blender model".into()),
@@ -199,6 +203,7 @@ pub(super) struct Io {
     review_parent: Option<usize>,
     saved: Option<[u8; 32]>,
     photo: Option<(PathBuf, u8)>,
+    photo_deadline: Option<std::time::Instant>,
 }
 
 pub(super) use ferracotta_core::STARTERS;
@@ -430,12 +435,19 @@ pub(super) fn update(
             return;
         }
         let (path, _) = io.photo.take().unwrap();
+        io.photo_deadline = Some(std::time::Instant::now() + std::time::Duration::from_secs(5));
         commands.spawn(Screenshot::primary_window()).observe(capture(path));
         return;
     }
     if state.tools.hidden {
+        if io.photo_deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
+            io.photo_deadline = None;
+            state.tools.hidden = false;
+            state.tools.notice = Some("Photo capture timed out".into());
+        }
         return;
     }
+    io.photo_deadline = None;
     if review.active() && io.task.is_none() {
         if let Some((draft, plan)) = review.take_request() {
             let parent = io.review_parent.take();

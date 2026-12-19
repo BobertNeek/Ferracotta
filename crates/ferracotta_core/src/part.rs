@@ -359,6 +359,19 @@ impl PartBlueprint {
 
     pub fn descriptor(&self, key: &str) -> PartDescriptor {
         let part = &self.part;
+        let is_aquatic_fin = part.part_id.starts_with("fin-")
+            || part.design.tag.as_ref().is_some_and(|t| {
+                let k = t.kind.to_ascii_lowercase();
+                k.contains("fin") || k.contains("flipper")
+            });
+        let (unit_volume, sensory_weight, armor_weight, lift_weight) = match part.role {
+            PartRole::VisionOrgan | PartRole::HearingOrgan | PartRole::ChemicalSensor | PartRole::Mouth => {
+                (0.002, 0.75, 0.0, 0.0)
+            }
+            PartRole::ArmorOrOrnament => (0.004, 0.0, 0.25, 0.0),
+            PartRole::WingOrFin => (0.005, 0.0, 0.0, if is_aquatic_fin { 0.0 } else { 0.5 }),
+            PartRole::LocomotionLimb | PartRole::ManipulatorLimb | PartRole::Tail => (0.006, 0.0, 0.0, 0.0),
+        };
         PartDescriptor {
             id: key.to_string(),
             display_name: self.name.clone(),
@@ -372,10 +385,10 @@ impl PartBlueprint {
             },
             default_limb_chain: part.limb_chain.clone(),
             external_asset: None,
-            unit_volume: 0.,
-            sensory_weight: 0.,
-            armor_weight: 0.,
-            lift_weight: 0.,
+            unit_volume,
+            sensory_weight,
+            armor_weight,
+            lift_weight,
         }
     }
 }
@@ -450,12 +463,69 @@ mod tests {
             );
             if align == SocketAlignment::UprightEar {
                 let min_z = aligned.vertices.iter().map(|v| v[2]).fold(f32::INFINITY, f32::min);
+                let max_z = aligned.vertices.iter().map(|v| v[2]).fold(f32::NEG_INFINITY, f32::max);
                 assert!(min_z.abs() < 1e-5, "UprightEar base should sit at z == 0, got {min_z}");
+                let cut = min_z + (max_z - min_z) * 0.25;
+                let root_pts: Vec<_> = aligned.vertices.iter().filter(|v| v[2] <= cut).collect();
+                let cx = root_pts.iter().map(|v| v[0]).sum::<f32>() / root_pts.len() as f32;
+                let cy = root_pts.iter().map(|v| v[1]).sum::<f32>() / root_pts.len() as f32;
+                assert!(cx.abs() < 1e-4 && cy.abs() < 1e-4, "UprightEar root centroid off-center: ({cx}, {cy})");
+            } else if align == SocketAlignment::RearTail {
+                let min_z = aligned.vertices.iter().map(|v| v[2]).fold(f32::INFINITY, f32::min);
+                let max_z = aligned.vertices.iter().map(|v| v[2]).fold(f32::NEG_INFINITY, f32::max);
+                let cut = min_z + (max_z - min_z) * 0.25;
+                let stem_pts: Vec<_> = aligned.vertices.iter().filter(|v| v[2] <= cut).collect();
+                let cx = stem_pts.iter().map(|v| v[0]).sum::<f32>() / stem_pts.len() as f32;
+                let cy = stem_pts.iter().map(|v| v[1]).sum::<f32>() / stem_pts.len() as f32;
+                assert!(cx.abs() < 1e-4 && cy.abs() < 1e-4, "RearTail stem centroid off-center: ({cx}, {cy})");
             } else if align == SocketAlignment::FrontDrape {
                 let min_z = aligned.vertices.iter().map(|v| v[2]).fold(f32::INFINITY, f32::min);
                 let max_z = aligned.vertices.iter().map(|v| v[2]).fold(f32::NEG_INFINITY, f32::max);
                 assert!(min_z < 0.0 && max_z > 0.0, "FrontDrape collar plane should straddle z == 0");
             }
         }
+    }
+
+    #[test]
+    fn descriptor_provides_role_based_metrics_weights() {
+        let mut catalog = crate::PartCatalog::starter_library();
+        let eye_att = CreatureBlueprint::preset_biped()
+            .attachments
+            .into_iter()
+            .find(|a| a.role == PartRole::VisionOrgan)
+            .unwrap();
+        let eye_part = PartBlueprint::from_attachment("Custom Eye", &eye_att).unwrap();
+        let eye_desc = eye_part.descriptor("saved-eye");
+        assert!(eye_desc.sensory_weight > 0.5 && eye_desc.armor_weight == 0.0 && eye_desc.unit_volume > 0.0);
+        catalog.register(eye_desc);
+
+        // Custom aquatic Fin .fpart gets zero airborne lift_weight, whereas a Wing .fpart gets lift.
+        let tet = SourceMesh {
+            vertices: vec![[0.0, 0.0, 0.0], [0.2, 0.0, 0.0], [0.0, 0.25, 0.0], [0.0, 0.0, 0.3]],
+            triangles: vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+            colors: vec![[220, 210, 200]; 4],
+            rest: vec![],
+            contacts: vec![],
+        };
+        let mut fin_part = PartBlueprint::from_mesh("Sail", tet.clone()).unwrap();
+        fin_part.part.role = PartRole::WingOrFin;
+        fin_part.part.design.tag = Some(crate::PartTag {
+            label: "Sail".into(),
+            category: crate::PartCategory::Wings,
+            kind: "Fin".into(),
+            paired: true,
+        });
+        let fin_desc = fin_part.descriptor("saved-fin");
+        assert_eq!(fin_desc.lift_weight, 0.0);
+        let mut bp = CreatureBlueprint::preset_blank();
+        let mut fin_att = fin_part.part.clone();
+        fin_att.part_id = "saved-fin".into();
+        bp.attachments.push(fin_att);
+        catalog.register(fin_desc);
+        assert_eq!(crate::analyze_morphology(&bp, &catalog).glide_score, 0.0);
+
+        let mut wing_part = PartBlueprint::from_mesh("Pinion", tet).unwrap();
+        wing_part.part.role = PartRole::WingOrFin;
+        assert!(wing_part.descriptor("saved-wing").lift_weight >= 0.5);
     }
 }

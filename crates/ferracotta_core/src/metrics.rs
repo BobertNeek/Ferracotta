@@ -143,12 +143,17 @@ pub fn analyze_morphology(blueprint: &CreatureBlueprint, catalog: &PartCatalog) 
         let unit_vol = desc.map_or(0.002, |d| d.unit_volume);
         attachment_vol += (unit_vol.max(chain_vol)) * vol_scale * copies as f32;
 
+        let is_aquatic_fin = att.part_id.starts_with("fin-")
+            || att.design.tag.as_ref().is_some_and(|t| {
+                let k = t.kind.to_ascii_lowercase();
+                k.contains("fin") || k.contains("flipper")
+            });
         let (fb_sense, fb_armor, fb_lift) = match att.role {
             PartRole::VisionOrgan | PartRole::HearingOrgan | PartRole::ChemicalSensor | PartRole::Mouth => {
                 (0.75, 0.0, 0.0)
             }
             PartRole::ArmorOrOrnament => (0.0, 0.25, 0.0),
-            PartRole::WingOrFin => (0.0, 0.0, 0.5),
+            PartRole::WingOrFin => (0.0, 0.0, if is_aquatic_fin { 0.0 } else { 0.5 }),
             _ => (0.0, 0.0, 0.0),
         };
         let sensory_w = desc.map_or(fb_sense, |d| d.sensory_weight) * mean_scale;
@@ -158,7 +163,7 @@ pub fn analyze_morphology(blueprint: &CreatureBlueprint, catalog: &PartCatalog) 
         armor_raw += armor_w * copies as f32;
         // Only true aerodynamic wings grant airborne lift/glide (keep aquatic fins/flippers/slime separate).
         let is_aerial_wing = matches!(att.part_id.as_str(), "wing-feathered" | "wing-bat")
-            || (att.role == PartRole::WingOrFin && !att.part_id.starts_with("fin-"));
+            || (att.role == PartRole::WingOrFin && !is_aquatic_fin);
         if is_aerial_wing {
             lift_raw += lift_w * copies as f32;
         }

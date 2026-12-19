@@ -399,7 +399,7 @@ impl Index {
         let last = (stock.len() + paths.len()).saturating_sub(1) / PAGE_SIZE;
         let number = focus
             .and_then(|key| paths.iter().position(|(_, p)| p.file_stem().and_then(|s| s.to_str()) == Some(key)))
-            .map(|i| i / PAGE_SIZE)
+            .map(|i| (stock.len() + i) / PAGE_SIZE)
             .unwrap_or(number)
             .min(last);
         let mut tiles = vec![];

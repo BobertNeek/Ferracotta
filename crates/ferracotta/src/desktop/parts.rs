@@ -473,6 +473,20 @@ mod tests {
             ..Default::default()
         };
         assert!(matches!(prepare(&inspect_opts, false, &StudioTheme::default()).unwrap(), Launch::Done));
+        // Also verify standalone `.fpart` export from a creature card with source meshes (`source.is_some()`).
+        let pip_card = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/creatures/Pip.png");
+        let pip_fpart = dir.join("pip_part.fpart");
+        let pip_export = Options {
+            input: Some(pip_card),
+            part_id: Some(1),
+            export: Some(pip_fpart.clone()),
+            library: Some(lib_root.clone()),
+            ..Default::default()
+        };
+        assert!(matches!(prepare(&pip_export, false, &StudioTheme::default()).unwrap(), Launch::Done));
+        assert!(pip_fpart.is_file());
+        assert!(!lib_root.join("Parts").exists(), "card --export .fpart must not populate Parts/");
+
         // Creature inspect JSON also includes `frame` on every attachment.
         let bp = ferracotta_core::CreatureBlueprint::preset_kilnivore();
         let report = inspect(&bp, ferracotta_core::CreatureFormId::AdultFemale);

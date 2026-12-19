@@ -421,6 +421,12 @@ fn part_finish_cannot_erase_body_strokes_or_recolor_the_coat_even_after_undo() {
     let finished = get(w);
     assert_eq!(finished.attachments[0].design.pigment, Some(color));
     assert_eq!(finished.attachments[0].design.surface, Some(SurfaceTexture::Chitin));
+    click(w, Act::UndoEdit);
+    assert_eq!(get(w).attachments[0].design.pigment, Some(color));
+    assert_eq!(get(w).attachments[0].design.surface, None);
+    click(w, Act::RedoEdit);
+    assert_eq!(get(w), finished);
+    w.resource_mut::<StudioState>().selected_attachment = Some(before.attachments[0].id);
     assert_eq!(finished.attachments[1..], before.attachments[1..]);
     assert_eq!(finished.design, before.design);
     assert_eq!(finished.coat, before.coat);

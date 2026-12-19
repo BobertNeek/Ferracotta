@@ -223,14 +223,15 @@ fn animate_eyes(
         if step == lids.step {
             continue;
         }
-        lids.step = step;
         if step == 0 {
+            lids.step = 0;
             mesh.0 = lids.open.clone();
             continue;
         }
         let bp = preview.map_or(&bp.blueprint, |p| p.0.as_ref());
         let Some(att) = bp.attachments.iter().find(|a| a.id == part.attachment_id) else { continue };
         if let Some(handle) = cache.lid(att, part.mirrored, &bp.coat, step, &mut meshes) {
+            lids.step = step;
             mesh.0 = handle;
         }
     }
@@ -300,6 +301,7 @@ pub struct CreatureVisualRig {
     instanced: bool,
     previewing: bool,
     last_driver: Option<CreatureAnimationDriver>,
+    had_ground: bool,
     since_pose: f32,
     spine: Vec<Vec3>,
 }

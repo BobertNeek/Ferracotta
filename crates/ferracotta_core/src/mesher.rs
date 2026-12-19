@@ -1057,8 +1057,8 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
 
         // --- SHELLS & ARMOR (6) ---
         "shell-plate" => {
-            let mut m = bake_ellipsoid([0.0, 0.0, 0.035], [0.16, 0.21, 0.085], secondary, 14, 8);
-            let rim = bake_ellipsoid([0.0, 0.0, 0.015], [0.175, 0.225, 0.032], accent, 12, 6);
+            let mut m = bake_ellipsoid([0.0, 0.0, 0.035], [0.16, 0.21, 0.085], secondary, 20, 12);
+            let rim = bake_ellipsoid([0.0, 0.0, 0.015], [0.175, 0.225, 0.032], accent, 20, 8);
             m.append(&rim);
             m
         }
@@ -1086,7 +1086,7 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
         "shell-spiked" => {
-            let mut m = bake_ellipsoid([0.0, 0.0, 0.030], [0.14, 0.18, 0.062], secondary, 12, 8);
+            let mut m = bake_ellipsoid([0.0, 0.0, 0.030], [0.14, 0.18, 0.062], secondary, 18, 10);
             for (sx, sy) in [(-0.07, -0.07), (0.07, -0.07), (0.0, 0.0), (-0.07, 0.07), (0.07, 0.07)] {
                 let sp = bake_tapered_tube(
                     [sx, sy, 0.055],
@@ -1095,7 +1095,7 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
                     [0.005, 0.005],
                     accent,
                     secondary,
-                    8,
+                    10,
                 );
                 m.append(&sp);
             }
@@ -1120,17 +1120,29 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
         "armor-shoulder" => {
-            let mut m = bake_ellipsoid([0.0, 0.0, 0.032], [0.11, 0.085, 0.052], secondary, 10, 6);
-            let ridge = bake_tapered_tube(
-                [0.0, -0.02, 0.045],
-                [0.0, 0.04, 0.10],
-                [0.026, 0.055],
-                [0.008, 0.018],
-                accent,
-                secondary,
-                8,
-            );
-            m.append(&ridge);
+            // Smooth contoured pauldron dome with curved central crest and beveled collar lip.
+            let mut m = bake_ellipsoid([0.0, 0.0, 0.030], [0.114, 0.090, 0.052], secondary, 16, 10);
+            let crest_col = lerp3(accent, secondary, 0.25);
+            m.append(&bake_curved_tube(
+                &[
+                    ([0.0, -0.066, 0.044], [0.014, 0.016], secondary),
+                    ([0.0, -0.024, 0.076], [0.020, 0.022], accent),
+                    ([0.0, 0.024, 0.088], [0.018, 0.022], accent),
+                    ([0.0, 0.064, 0.064], [0.012, 0.014], crest_col),
+                    ([0.0, 0.084, 0.036], [0.006, 0.007], secondary),
+                ],
+                10,
+            ));
+            m.append(&bake_curved_tube(
+                &[
+                    ([-0.098, -0.036, 0.022], [0.011, 0.014], accent),
+                    ([-0.054, -0.068, 0.038], [0.013, 0.016], accent),
+                    ([0.0, -0.080, 0.044], [0.014, 0.017], accent),
+                    ([0.054, -0.068, 0.038], [0.013, 0.016], accent),
+                    ([0.098, -0.036, 0.022], [0.011, 0.014], accent),
+                ],
+                10,
+            ));
             m
         }
         "armor-scute" => {
@@ -1161,25 +1173,27 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
         // On a creature's right flank (+X normal), local +Z points outward, +Y is up, and -X trails REARWARD!
         // When mirrored to the left flank via `mirror_baked_mesh_x`, both wings sweep cleanly rearward.
         "wing-feathered" => {
-            let mut m = bake_tapered_tube(
-                [0.0, 0.0, 0.0],
-                [-0.03, 0.06, 0.36],
-                [0.036, 0.026],
-                [0.020, 0.012],
-                primary,
-                secondary,
-                8,
-            );
+            // Swept feathered wing with curved leading arm tucked cleanly at root and 7 layered primaries.
+            let arm_pts = [
+                ([0.006, 0.0, -0.012], [0.034, 0.024], primary),
+                ([0.002, 0.036, 0.12], [0.030, 0.021], lerp3(primary, secondary, 0.30)),
+                ([-0.012, 0.058, 0.24], [0.024, 0.017], lerp3(primary, secondary, 0.65)),
+                ([-0.034, 0.062, 0.36], [0.016, 0.011], secondary),
+            ];
+            let mut m = bake_curved_tube(&arm_pts, 10);
             for i in 0..7 {
                 let t = 0.14 + i as f32 * 0.14;
+                let root_x = -0.032 * t * t - 0.006;
+                let root_y = 0.062 * (1.0 - (1.0 - t).powi(2));
+                let root_z = t * 0.36;
                 let feather = bake_tapered_tube(
-                    [-0.03 * t, 0.06 * t, t * 0.36],
-                    [-0.16 - t * 0.12, 0.01 - t * 0.04, t * 0.36 + 0.13],
-                    [0.046, 0.012],
+                    [root_x, root_y, root_z],
+                    [-0.16 - t * 0.12, 0.01 - t * 0.04, root_z + 0.13],
+                    [0.044, 0.011],
                     [0.010, 0.004],
                     accent,
                     secondary,
-                    6,
+                    8,
                 );
                 m.append(&feather);
             }
@@ -1229,10 +1243,10 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
         "slime-blob" => {
-            let mut m = bake_ellipsoid([0.0, 0.0, 0.045], [0.085, 0.078, 0.068], accent, 12, 8);
-            let b1 = bake_ellipsoid([-0.055, 0.038, 0.055], [0.046, 0.044, 0.042], primary, 10, 6);
-            let b2 = bake_ellipsoid([0.058, -0.028, 0.058], [0.040, 0.038, 0.038], accent, 10, 6);
-            let b3 = bake_ellipsoid([0.012, 0.058, 0.072], [0.028, 0.028, 0.028], primary, 8, 6);
+            let mut m = bake_ellipsoid([0.0, 0.0, 0.045], [0.085, 0.078, 0.068], accent, 16, 10);
+            let b1 = bake_ellipsoid([-0.055, 0.038, 0.055], [0.046, 0.044, 0.042], primary, 14, 8);
+            let b2 = bake_ellipsoid([0.058, -0.028, 0.058], [0.040, 0.038, 0.038], accent, 14, 8);
+            let b3 = bake_ellipsoid([0.012, 0.058, 0.072], [0.028, 0.028, 0.028], primary, 12, 8);
             m.append(&b1);
             m.append(&b2);
             m.append(&b3);
@@ -1278,7 +1292,18 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
         "fin-dorsal" => {
-            bake_tapered_tube([0.0, 0.0, 0.0], [0.0, -0.05, 0.22], [0.022, 0.095], [0.008, 0.022], secondary, accent, 8)
+            // Swept curved aquatic dorsal fin tapering cleanly to a pointed trailing apex.
+            let mid_col = lerp3(secondary, accent, 0.5);
+            bake_curved_tube(
+                &[
+                    ([0.0, 0.008, -0.008], [0.022, 0.098], secondary),
+                    ([0.0, 0.002, 0.056], [0.019, 0.082], lerp3(secondary, mid_col, 0.5)),
+                    ([0.0, -0.014, 0.122], [0.015, 0.058], mid_col),
+                    ([0.0, -0.042, 0.180], [0.010, 0.034], lerp3(mid_col, accent, 0.65)),
+                    ([0.0, -0.078, 0.222], [0.004, 0.010], accent),
+                ],
+                12,
+            )
         }
         "glow-bulb" => {
             // Gracefully arching anglerfish lure stalk + calyx collar + luminous lantern bulb.
@@ -1528,7 +1553,7 @@ pub fn bake_limb_with_tip(
             EndEffectorKind::Club => {
                 // Heavy armored ankylosaur mace aligned to the tail tip with lateral keratin studs.
                 let center = add(tip, scale(t_fwd, r * 0.75));
-                let mut m = bake_ellipsoid(center, [r * 1.38, r * 1.12, r * 1.38], secondary, 12, 8);
+                let mut m = bake_ellipsoid(center, [r * 1.38, r * 1.12, r * 1.38], secondary, 18, 12);
                 for dir in [t_right, scale(t_right, -1.0), t_up, scale(t_up, -1.0)] {
                     let stud_start = add(center, scale(dir, r * 0.95));
                     let stud_end = add(center, scale(dir, r * 1.85));
@@ -1539,7 +1564,7 @@ pub fn bake_limb_with_tip(
                         [r * 0.08, r * 0.08],
                         accent,
                         secondary,
-                        6,
+                        8,
                     );
                     m.append(&stud);
                 }

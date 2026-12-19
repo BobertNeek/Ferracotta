@@ -305,3 +305,121 @@ fn flat_foot_keeps_locomotion_feet_level_and_tail_fin_follows_bone() {
     let tail_skin = rig.parts[&PartKey::Part(tail_fin_id, false)].skin.as_ref().expect("tail skin");
     assert!(!tail_skin.flat_foot, "tail-fin must follow its tail bone (flat_foot == false)");
 }
+
+#[test]
+fn removing_creature_ground_while_paused_restores_authored_pose() {
+    let mut app = app();
+    let ramp =
+        CreatureGround::triangles(vec![[Vec3::new(-2., -0.4, -2.), Vec3::new(2., 0.4, -2.), Vec3::new(0., 0., 2.)]]);
+    let actor = app
+        .world_mut()
+        .spawn((
+            CreatureBlueprintComponent::new(CreatureBlueprint::preset_biped()),
+            CreatureAnimationDriver { paused: true, ..default() },
+            RenderTier::Near,
+            ramp,
+        ))
+        .id();
+    app.update();
+    let grounded_pose = app.world().get::<CreatureVisualRig>(actor).unwrap().last_pose.clone().unwrap();
+
+    // Remove CreatureGround while paused — feet must revert to the level authored pose on next update.
+    app.world_mut().entity_mut(actor).remove::<CreatureGround>();
+    app.update();
+    let ungrounded_pose = app.world().get::<CreatureVisualRig>(actor).unwrap().last_pose.clone().unwrap();
+    let foot_y = |pose: &ferracotta_core::SolvedCreaturePose| -> Vec<f32> {
+        pose.limbs
+            .iter()
+            .filter(|l| l.role == ferracotta_core::PartRole::LocomotionLimb)
+            .map(|l| l.joints.last().unwrap()[1])
+            .collect()
+    };
+    let g = foot_y(&grounded_pose);
+    let u = foot_y(&ungrounded_pose);
+    assert!((g[0] - g[1]).abs() > 0.04, "ramp should offset left/right feet vertically: {g:?}");
+    assert!((u[0] - u[1]).abs() < 0.01, "removing CreatureGround while paused failed to restore level pose: {u:?}");
+}
+
+#[test]
+fn multi_creature_isolation_and_lod_auto_distance_switching() {
+    let mut app = app();
+    let cam = app.world_mut().spawn((Camera3d::default(), Transform::from_xyz(0., 1., 2.))).id();
+    let a = app
+        .world_mut()
+        .spawn((CreatureBlueprintComponent::new(CreatureBlueprint::preset_biped()), RenderTier::Auto))
+        .id();
+    let b = app
+        .world_mut()
+        .spawn((
+            CreatureBlueprintComponent::new(CreatureBlueprint::preset_biped()),
+            Transform::from_xyz(1.2, 0., 0.),
+            RenderTier::Auto,
+        ))
+        .id();
+    app.update();
+    assert_eq!(app.world().get::<CreatureVisualRig>(a).unwrap().tier, RenderTier::Near);
+    assert_eq!(app.world().get::<CreatureVisualRig>(b).unwrap().tier, RenderTier::Near);
+
+    // Move camera past Mid threshold (> 4.8 * 1.10) then Far threshold (> 10.5 * 1.10).
+    *app.world_mut().get_mut::<Transform>(cam).unwrap() = Transform::from_xyz(0., 1., 7.5);
+    app.update();
+    app.update();
+    assert_eq!(app.world().get::<CreatureVisualRig>(a).unwrap().tier, RenderTier::Mid);
+    *app.world_mut().get_mut::<Transform>(cam).unwrap() = Transform::from_xyz(0., 1., 14.0);
+    app.update();
+    app.update();
+    assert_eq!(app.world().get::<CreatureVisualRig>(a).unwrap().tier, RenderTier::Far);
+
+    // Despawning creature A leaves creature B's rig & body handle completely intact.
+    let b_body = app.world().get::<CreatureVisualRig>(b).unwrap().body_entity;
+    app.world_mut().entity_mut(a).despawn();
+    app.update();
+    assert!(app.world().get_entity(b_body).is_ok());
+    assert_eq!(app.world().get::<CreatureVisualRig>(b).unwrap().body_entity, b_body);
+}
+
+#[test]
+fn eye_blink_and_expression_lid_step_respect_far_tier_and_sleep() {
+    assert!(lid_step(AnimationActivity::Idle, 2.39) >= 8);
+    assert!(lid_step(AnimationActivity::Idle, 6.99) >= 8);
+    assert_eq!(lid_step(AnimationActivity::Sleeping, 0.0), 10);
+
+    let mut app = app();
+    let actor = app
+        .world_mut()
+        .spawn((
+            CreatureBlueprintComponent::new(CreatureBlueprint::preset_biped()),
+            CreatureAnimationDriver {
+                paused: true,
+                time_sec: 2.39,
+                expression: CreatureExpression::Pained,
+                ..default()
+            },
+            RenderTier::Far,
+        ))
+        .id();
+    app.update();
+    app.update();
+    let eye_step = |w: &mut World| -> u8 { w.query::<&Eyelids>().iter(w).next().unwrap().step };
+    // Non-sleeping Far tier forces lids open (step == 0).
+    assert_eq!(eye_step(app.world_mut()), 0);
+
+    // Sleeping at Far tier closes eyes fully (step == 10).
+    app.world_mut().get_mut::<CreatureAnimationDriver>(actor).unwrap().activity = AnimationActivity::Sleeping;
+    app.update();
+    assert_eq!(eye_step(app.world_mut()), 10);
+
+    // Near tier honors mood floors (Pained >= 4, Tired >= 3, Happy >= 2).
+    *app.world_mut().get_mut::<RenderTier>(actor).unwrap() = RenderTier::Near;
+    app.update();
+    for (expr, floor) in
+        [(CreatureExpression::Pained, 4), (CreatureExpression::Tired, 3), (CreatureExpression::Happy, 2)]
+    {
+        let mut d = app.world_mut().get_mut::<CreatureAnimationDriver>(actor).unwrap();
+        d.activity = AnimationActivity::Idle;
+        d.time_sec = 0.0;
+        d.expression = expr;
+        app.update();
+        assert_eq!(eye_step(app.world_mut()), floor, "expression {expr:?} floor mismatch");
+    }
+}

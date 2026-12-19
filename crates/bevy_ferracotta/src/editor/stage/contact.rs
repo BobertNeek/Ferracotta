@@ -70,9 +70,10 @@ pub(in crate::editor) fn update(
         let r = radius * model.matrix3.y_axis.length();
         let at = model.transform_point3(Vec3::from_array(*tip) + Vec3::NEG_Z * radius * 0.58);
         let lift = ((at.y - r) / r.max(0.001)).clamp(0., 1.);
-        let edge = (0.761 - at.xz().length()).max(0.08);
+        let radial = at.xz().length();
+        let edge = 0.761 - radial;
         let spread = ((2.85 + lift) * r).min(edge);
-        if spread <= 0. || lift >= 1. || at.xz().length() > 1.35 {
+        if spread <= 0. || lift >= 1. || radial > 0.765 {
             continue;
         }
         let tf = Transform::from_xyz(at.x, 0.0008, at.z).with_scale(Vec3::splat(spread));
@@ -101,6 +102,7 @@ pub(in crate::editor) fn update(
                     Mesh3d(pool.mesh.clone()),
                     MeshMaterial3d(mat),
                     tf,
+                    Visibility::Inherited,
                     NotShadowCaster,
                     NotShadowReceiver,
                     ChildOf(root),
@@ -115,5 +117,62 @@ pub(in crate::editor) fn update(
         if let Ok((_, _, mut visibility)) = spots.get_mut(*id) {
             visibility.set_if_neq(Visibility::Hidden);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::RenderTier;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn contact_spots_hide_beyond_plinth_radius() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
+            .init_asset::<Mesh>()
+            .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+            .init_asset::<Shader>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<Image>()
+            .add_plugins(crate::FerracottaRuntimePlugin { mesh_config: ferracotta_core::MeshConfig::INTERACTIVE });
+        app.world_mut()
+            .run_system_once(|mut c: Commands, mut m: ResMut<Assets<Mesh>>, mut img: ResMut<Assets<Image>>| {
+                setup(&mut c, &mut m, &mut img);
+            })
+            .unwrap();
+        let actor = app
+            .world_mut()
+            .spawn((
+                StudioCreatureRoot,
+                CreatureBlueprintComponent::new(ferracotta_core::CreatureBlueprint::preset_biped()),
+                CreatureAnimationDriver::default(),
+                Transform::IDENTITY,
+                RenderTier::Near,
+            ))
+            .id();
+        app.update();
+        app.update();
+        app.world_mut().run_system_once(update).unwrap();
+        let centered_spots = app
+            .world_mut()
+            .query_filtered::<&Visibility, With<Spot>>()
+            .iter(app.world())
+            .filter(|v| **v != Visibility::Hidden)
+            .count();
+        assert!(centered_spots >= 2, "centered biped should cast contact spots on plinth");
+
+        // Moving beyond the 0.765 plinth rim hides all contact spots (no floating rim shadows).
+        *app.world_mut().get_mut::<Transform>(actor).unwrap() = Transform::from_xyz(1.05, 0.0, 0.0);
+        app.update();
+        app.update();
+        app.world_mut().run_system_once(update).unwrap();
+        let off_rim_spots = app
+            .world_mut()
+            .query_filtered::<&Visibility, With<Spot>>()
+            .iter(app.world())
+            .filter(|v| **v != Visibility::Hidden)
+            .count();
+        assert_eq!(off_rim_spots, 0, "contact shadows must hide beyond the 0.765 plinth rim");
     }
 }

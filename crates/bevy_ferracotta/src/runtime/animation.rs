@@ -73,14 +73,21 @@ pub(super) fn animate_creatures(
 ) {
     let dt = time.delta_secs().min(0.08);
     for (bp, mut driver, mut rig, world, ground, preview) in &mut roots {
+        if !driver.time_sec.is_finite() {
+            driver.time_sec = 0.;
+        }
+        if !driver.turntable_yaw.is_finite() {
+            driver.turntable_yaw = 0.;
+        }
         if !driver.paused {
             driver.time_sec += dt;
-            if driver.turntable_spin_rad_per_sec != 0. {
+            if driver.turntable_spin_rad_per_sec.is_finite() && driver.turntable_spin_rad_per_sec != 0. {
                 driver.turntable_yaw =
                     (driver.turntable_yaw + driver.turntable_spin_rad_per_sec * dt).rem_euclid(std::f32::consts::TAU);
             }
         }
         if rig.last_driver.as_ref() == Some(&*driver)
+            && rig.had_ground == ground.is_some()
             && !ground.as_ref().is_some_and(|g| g.is_changed() || world.is_changed())
         {
             continue;
@@ -168,6 +175,7 @@ pub(super) fn animate_creatures(
         }
         rig.last_pose = Some(pose);
         rig.last_driver = Some(driver.clone());
+        rig.had_ground = ground.is_some();
     }
 }
 

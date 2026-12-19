@@ -34,6 +34,19 @@ impl Preview {
         self.triangles.extend(m.indices.as_chunks::<3>().0.iter().map(|t| t.map(|i| start + i as usize)));
     }
 
+    /// Gently lift very dark pigments on transparent palette tiles so black/charcoal parts
+    /// stay readable against the dark tray without affecting creature card portraits.
+    fn lift_palette(&mut self) {
+        for c in &mut self.colors {
+            let lum = c.dot(Vec3::new(0.299, 0.587, 0.114));
+            let boost = ((0.38 - lum) / 0.38).clamp(0.0, 1.0);
+            if boost > 0.0 {
+                *c = (*c + Vec3::splat(0.14 * boost * boost) + Vec3::new(0.05, 0.08, 0.11) * boost)
+                    .clamp(Vec3::ZERO, Vec3::ONE);
+            }
+        }
+    }
+
     fn render(mut self, size: usize, backdrop: Option<&StudioTheme>) -> Vec<u8> {
         // Give exported cards clean contours even on a headless host.
         let supersample = backdrop.is_some() && size <= 512;
@@ -149,6 +162,7 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
         }
         let view = match desc.default_role {
             PartRole::Tail if desc.id == "tail-fin" => Quat::from_euler(EulerRot::XYZ, 0.45, -0.85, 2.2),
+            PartRole::Tail if desc.id == "tail-club" => Quat::from_euler(EulerRot::XYZ, 0.25, -0.65, 2.30),
             PartRole::Tail => Quat::from_rotation_z(2.38),
             // A flipper is almost edge-on at the angle that separates the fingers.
             PartRole::ManipulatorLimb if chain.end_effector == EndEffectorKind::Flipper => {
@@ -182,8 +196,14 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
             PartRole::ArmorOrOrnament if desc.id == "horn-antler" => {
                 Quat::from_rotation_z(-0.62) * Quat::from_euler(EulerRot::XYZ, 0.22, -1.12, 0.12)
             }
+            PartRole::ArmorOrOrnament if desc.id == "horn-straight" => {
+                Quat::from_rotation_z(-0.55) * Quat::from_euler(EulerRot::XYZ, 0.22, -1.12, 0.12)
+            }
             PartRole::ArmorOrOrnament if desc.id.starts_with("horn-") && desc.id != "horn-crown" => {
                 Quat::from_euler(EulerRot::XYZ, 0.22, -1.12, 0.12)
+            }
+            PartRole::WingOrFin if matches!(desc.id.as_str(), "fin-sunset" | "fin-dorsal") => {
+                Quat::from_euler(EulerRot::XYZ, 0.14, -1.28, 0.) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
             }
             PartRole::WingOrFin if matches!(desc.id.as_str(), "wing-bat" | "wing-feathered") => {
                 Quat::from_euler(EulerRot::XYZ, 0.25, -0.35, 0.15) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
@@ -203,6 +223,9 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
             }
             PartRole::VisionOrgan => Quat::from_rotation_y(-0.16),
             PartRole::Mouth if desc.id == "mouth-underbite" => Quat::from_euler(EulerRot::XYZ, 0.34, -0.45, 0.),
+            PartRole::ChemicalSensor if desc.id == "whisker-tuft" => {
+                Quat::from_rotation_z(-0.35) * Quat::from_euler(EulerRot::XYZ, 0.22, -0.59, 0.)
+            }
             PartRole::Mouth | PartRole::ChemicalSensor => Quat::from_euler(EulerRot::XYZ, 0.22, -0.59, 0.),
             _ => Quat::from_euler(EulerRot::XYZ, -0.94, 0.54, 0.09),
         };
@@ -231,6 +254,7 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
         a.design.deform(&mut m);
     }
     preview.add(&m, Transform::from_scale(Vec3::from_array(desc.default_scale)), view);
+    preview.lift_palette();
     preview.render(size, None)
 }
 

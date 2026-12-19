@@ -37,6 +37,14 @@ impl<F> TextEntry<F> {
     }
 
     pub fn key(&mut self, event: &KeyboardInput, ctrl: bool, limit: usize) {
+        self.key_limited(event, ctrl, limit, false);
+    }
+
+    pub fn key_bytes(&mut self, event: &KeyboardInput, ctrl: bool, limit: usize) {
+        self.key_limited(event, ctrl, limit, true);
+    }
+
+    fn key_limited(&mut self, event: &KeyboardInput, ctrl: bool, limit: usize, by_bytes: bool) {
         let len = self.buffer.chars().count();
         match event.key_code {
             KeyCode::KeyA if ctrl => {
@@ -73,7 +81,12 @@ impl<F> TextEntry<F> {
                         self.cursor = 0;
                         self.replace = false;
                     }
-                    if self.buffer.len() + c.len_utf8() > limit {
+                    let over = if by_bytes {
+                        self.buffer.len() + c.len_utf8() > limit
+                    } else {
+                        self.buffer.chars().count() >= limit
+                    };
+                    if over {
                         break;
                     }
                     let index = self.buffer.char_indices().nth(self.cursor).map_or(self.buffer.len(), |v| v.0);
@@ -84,5 +97,40 @@ impl<F> TextEntry<F> {
             _ => return,
         }
         self.replace = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::input::{keyboard::Key, ButtonState};
+
+    fn char_event(text: &str) -> KeyboardInput {
+        KeyboardInput {
+            key_code: KeyCode::KeyA,
+            logical_key: Key::Character(text.into()),
+            state: ButtonState::Pressed,
+            text: Some(text.into()),
+            repeat: false,
+            window: bevy::ecs::entity::Entity::PLACEHOLDER,
+        }
+    }
+
+    #[test]
+    fn char_limit_and_byte_limit_match_review_and_rename_rules() {
+        // Review labels use char count (48 CJK chars = 144 UTF-8 bytes allowed).
+        let mut review_label = TextEntry::selected((), String::new());
+        review_label.replace = false;
+        let long_cjk: String = "耳".repeat(60);
+        review_label.key(&char_event(&long_cjk), false, 48);
+        assert_eq!(review_label.buffer.chars().count(), 48);
+        assert_eq!(review_label.buffer.len(), 144);
+
+        // Creature rename uses UTF-8 byte count (<= 64 bytes -> 21 three-byte CJK chars = 63 bytes).
+        let mut creature_name = TextEntry::selected((), String::new());
+        creature_name.replace = false;
+        creature_name.key_bytes(&char_event(&long_cjk), false, 64);
+        assert!(creature_name.buffer.len() <= 64);
+        assert_eq!(creature_name.buffer.chars().count(), 21);
     }
 }

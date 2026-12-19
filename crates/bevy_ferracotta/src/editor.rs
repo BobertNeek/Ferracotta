@@ -1169,16 +1169,16 @@ fn apply_studio_action(
                 } else {
                     state.tools.notice = Some("Click a part on the creature first".into());
                 }
-                return;
+            } else {
+                bp_comp.blueprint.coat.surface = *surface;
+                if matches!(surface, SurfaceTexture::Fur | SurfaceTexture::Woolly | SurfaceTexture::Feathery)
+                    && bp_comp.blueprint.coat.fur_fluff < 0.25
+                {
+                    bp_comp.blueprint.coat.fur_fluff = 0.68;
+                }
+                bp_comp.mark_dirty();
+                state.status_message = format!("Surface texture -> {}", surface.label());
             }
-            bp_comp.blueprint.coat.surface = *surface;
-            if matches!(surface, SurfaceTexture::Fur | SurfaceTexture::Woolly | SurfaceTexture::Feathery)
-                && bp_comp.blueprint.coat.fur_fluff < 0.25
-            {
-                bp_comp.blueprint.coat.fur_fluff = 0.68;
-            }
-            bp_comp.mark_dirty();
-            state.status_message = format!("Surface texture -> {}", surface.label());
         }
         StudioAction::SetPattern(pattern) => {
             bp_comp.blueprint.coat.pattern = *pattern;
@@ -2161,7 +2161,7 @@ fn handle_keyboard_shortcuts(
             match e.key_code {
                 Escape => done = Some(false),
                 Enter | NumpadEnter => done = Some(true),
-                _ if done.is_none() => name.key(e, ctrl, 64),
+                _ if done.is_none() => name.key_bytes(e, ctrl, 64),
                 _ => {}
             }
         }

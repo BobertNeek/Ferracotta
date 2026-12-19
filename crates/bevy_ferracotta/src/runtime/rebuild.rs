@@ -506,6 +506,7 @@ pub(super) fn sync_creature_blueprints(
             previewing: preview.is_some(),
             last_digest: digest,
             last_driver: None,
+            had_ground: false,
             since_pose: 0.,
             last_pose: None,
         };

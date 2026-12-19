@@ -340,11 +340,13 @@ pub(super) fn ear(id: &str, primary: V3, secondary: V3) -> BakedMesh {
     }
     close_tip(&mut m, 32);
     if id == "ear-tuft" {
+        // Root the 3 lynx-style tuft wisps directly at the ear tip center (`[+0.012, -0.007, height * 0.946]`).
         for i in -1..=1 {
+            let fi = i as f32;
             m.append(&bake_tapered_tube(
-                [-0.020, 0.021, height - 0.021],
-                [-0.034, 0.036 + i as f32 * 0.017, height + 0.080 - (i as f32).abs() * 0.025],
-                [0.013, 0.014],
+                [0.010, -0.006, height * 0.90],
+                [-0.006, -0.004 + fi * 0.016, height + 0.072 - fi.abs() * 0.022],
+                [0.012, 0.013],
                 [0.001, 0.001],
                 primary,
                 secondary,

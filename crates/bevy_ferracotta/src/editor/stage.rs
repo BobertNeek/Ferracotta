@@ -27,7 +27,8 @@ pub(super) fn firelight(
         let a = bp.blueprint.attachments.iter().find(|a| a.part_id == "shell-kiln")?;
         let (_, _, pose) = pieces
             .iter()
-            .find(|(p, parent, _)| parent.parent() == rig.root && p.attachment_id == a.id && !p.mirrored)?;
+            .find(|(p, parent, _)| parent.parent() == rig.root && p.attachment_id == a.id && !p.mirrored)
+            .or_else(|| pieces.iter().find(|(p, parent, _)| parent.parent() == rig.root && p.attachment_id == a.id))?;
         Some((pose.affine(), driver.time_sec))
     }) else {
         light.intensity = 0.;

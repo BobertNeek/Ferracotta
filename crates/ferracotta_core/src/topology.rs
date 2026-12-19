@@ -141,8 +141,13 @@ pub fn duplicate(bp: &mut CreatureBlueprint, id: u32, nudge: bool) -> Change<u32
             AttachmentAnchor::SdfSurface { t, .. } | AttachmentAnchor::LimbJoint { t, .. } => {
                 *t += if *t > 0.80 { -0.19 } else { 0.19 }
             }
-            AttachmentAnchor::BoneSocket { local_offset, .. } => local_offset[1] += 0.06,
-            AttachmentAnchor::Cage { offset, .. } => offset[1] += 0.32,
+            AttachmentAnchor::BoneSocket { local_offset, .. } => {
+                local_offset[1] = (local_offset[1] + 0.06)
+                    .clamp(-crate::blueprint::MAX_COORD_EXTENT, crate::blueprint::MAX_COORD_EXTENT);
+            }
+            AttachmentAnchor::Cage { offset, .. } => {
+                offset[1] = (offset[1] + 0.32).clamp(-256.0, 256.0);
+            }
         }
     }
     let new_id = bp.next_attachment_id();
