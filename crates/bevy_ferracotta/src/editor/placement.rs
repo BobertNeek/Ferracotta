@@ -39,7 +39,15 @@ pub(super) fn draft(
 // Distance from the press is not clearance from the animal. A fast drag
 // from an ankle can end far from the press but just miss the hip. Trace a
 // cone around the cursor before offering to remove an attached part.
-pub(super) fn near_body(sdf: &SpineSdf, origin: Vec3, dir: Vec3, slope: f32) -> bool {
+pub(super) fn near_body(sdf: &SpineSdf, heads: &[(Vec3, f32)], origin: Vec3, dir: Vec3, slope: f32) -> bool {
+    for &(center, radius) in heads {
+        let to = center - origin;
+        let t = to.dot(dir).max(0.0);
+        let closest = origin + dir * t;
+        if closest.distance(center) <= radius + t * slope {
+            return true;
+        }
+    }
     let (lo, hi) = sdf.bounds();
     let radius = Vec3::from_array(lo).abs().max(Vec3::from_array(hi).abs()).length();
     let far = (origin.length() + radius) / (1. - slope).max(0.01);

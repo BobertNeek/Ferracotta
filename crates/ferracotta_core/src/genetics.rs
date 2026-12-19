@@ -53,9 +53,17 @@ pub fn crossover_and_mutate(
 
     let name = breed_name(&parent_a.name, &parent_b.name, &mut rng);
 
-    // Keep one coherent imported cage and its markings. Avoid duplicating
-    // two entire scanned models in a child with a much smaller budget.
-    let design = if rng.chance(0.5) { parent_a.design.clone() } else { parent_b.design.clone() };
+    // Keep one coherent imported cage and its markings. Drop an imported body mesh
+    // if the bred spine length no longer matches its saved rest nodes.
+    let mut design = if rng.chance(0.5) { parent_a.design.clone() } else { parent_b.design.clone() };
+    let spine_len = match &core {
+        BodyCore::SdfSpine { nodes, .. } => nodes.len(),
+        BodyCore::RiggedBase { .. } => 0,
+    };
+    if design.source.as_ref().is_some_and(|src| !src.rest.is_empty() && src.rest.len() != spine_len) {
+        design.source = None;
+        design.regions.clear();
+    }
     let mut remaining =
         crate::MAX_SOURCE_VERTICES.saturating_sub(design.source.as_ref().map_or(0, |src| src.vertices.len()));
     let mut inherited_regions = std::collections::BTreeSet::new();
@@ -338,8 +346,10 @@ fn blend_attachment(
 ) -> ModularAttachment {
     let mut out = if pick_a { a.clone() } else { b.clone() };
     let w = rng.next_f32();
-    out.scale = lerp3(a.scale, b.scale, w);
-    out.rotation_xyz = lerp3(a.rotation_xyz, b.rotation_xyz, w);
+    if a.part_id == b.part_id && a.design.frame == b.design.frame {
+        out.scale = lerp3(a.scale, b.scale, w);
+        out.rotation_xyz = lerp3(a.rotation_xyz, b.rotation_xyz, w);
+    }
 
     if let (Some(ca), Some(cb)) = (&a.limb_chain, &b.limb_chain) {
         let chain = blend_limb_chain(ca, cb, rng, mut_rate, delta);

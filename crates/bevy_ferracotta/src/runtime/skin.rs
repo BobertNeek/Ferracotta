@@ -18,6 +18,7 @@ pub(super) struct Skin {
     rest: Vec<Vec3>,
     pub sockets: Vec<Vec3>,
     tip: Option<EndEffectorKind>,
+    pub flat_foot: bool,
     pub radius: f32,
 }
 
@@ -58,7 +59,7 @@ impl Skin {
             Aabb::from_min_max(lo - Vec3::splat(2.6), hi + Vec3::splat(2.6))
         };
         commands.entity(parent).insert((bones.clone(), NoAutoAabb, bounds));
-        Self { bones, bounds, rest: points, tip, sockets: Vec::new(), radius: 0. }
+        Self { bones, bounds, rest: points, tip, sockets: Vec::new(), flat_foot: false, radius: 0. }
     }
 
     pub fn spine(&self, pose: &SolvedCreaturePose, transforms: &mut Query<&mut Transform>) {
@@ -112,7 +113,7 @@ impl Skin {
             } else if self.tip == Some(EndEffectorKind::Hand) {
                 let dir = (p - at(i - 1)).normalize_or(Vec3::NEG_Y);
                 wrist_rotation(dir, self.rest[n - 1].x.signum(), driver.activity) * last
-            } else if matches!(self.tip, Some(EndEffectorKind::Paw | EndEffectorKind::Hoof)) {
+            } else if self.flat_foot || matches!(self.tip, Some(EndEffectorKind::Paw | EndEffectorKind::Hoof)) {
                 foot_rotation
             } else {
                 last

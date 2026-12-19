@@ -343,7 +343,7 @@ fn build(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint, regi
         (
             "morph",
             tool(Cmd::Edit(Tool::Morph)),
-            "Reshape • Bend, flare and twist the selected part.",
+            "Reshape • M • Bend, flare and twist the selected part.",
             t.edit == Tool::Morph,
         ),
         (
@@ -391,7 +391,7 @@ fn build(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint, regi
                     "grab",
                     tool(Cmd::Drag(Drag::Free)),
                     if t.edit == Tool::Body {
-                        "Drag a spine point sideways or move an entire limb • Shift"
+                        "Drag a spine point sideways • Shift"
                     } else {
                         "Drag a part off the surface • Shift"
                     },
@@ -444,7 +444,7 @@ fn build(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint, regi
             options.extend([
                 ("plus", Act::AddSpineNode, "Insert a vertebra • Insert"),
                 ("minus", Act::RemoveSpineNode, "Remove a vertebra • Delete"),
-                ("grab", tool(Cmd::Drag(Drag::Free)), "Drag a spine point sideways or move an entire limb • Shift"),
+                ("grab", tool(Cmd::Drag(Drag::Free)), "Drag a spine point sideways • Shift"),
             ]);
         }
     }

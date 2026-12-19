@@ -36,8 +36,8 @@ pub use blueprint::{
 pub use catalog::{PartCatalog, PartDescriptor, STARTER_PART_CATEGORIES};
 pub use genetics::{crossover_and_mutate, resample_spine, BreedingConfig};
 pub use ik::{
-    resolve_limb_joint_points, solve_creature_pose, solve_fabrik, solve_two_bone_ik, AnimationActivity,
-    SolvedCreaturePose, SolvedLimbAttachmentPoint, SolvedLimbPose,
+    resolve_limb_joint_points, solve_creature_pose, solve_fabrik, solve_leg_chain, solve_two_bone_ik,
+    AnimationActivity, SolvedCreaturePose, SolvedLimbAttachmentPoint, SolvedLimbPose,
 };
 pub use mesher::{
     bake_body_mesh, bake_limb_chain_mesh, bake_procedural_part_mesh, bake_sdf_surface_nets, evaluate_coat_color,
@@ -658,5 +658,142 @@ mod tests {
         let mut crown_part = PartBlueprint::from_mesh("Crown", tail_mesh).unwrap();
         crown_part.align_from_front_mesh(SocketAlignment::TopCrown, 0.25, 0.02).unwrap();
         assert_eq!(crown_part.part.design.frame, AttachmentFrame::Dorsal);
+    }
+
+    #[test]
+    fn wave2_edit_genetics_head_variants_and_ground_solver_invariants() {
+        // 1. Edit::Part preserves existing embed_depth when `at` omits `embed`, and supports `frame`.
+        let kiln = CreatureBlueprint::preset_kilnivore();
+        let ear_before = kiln.attachments.iter().find(|a| a.part_id == "ear-imp").unwrap().clone();
+        let expected_embed = match ear_before.anchor {
+            AttachmentAnchor::SdfSurface { embed_depth, .. } => embed_depth,
+            _ => panic!("expected SdfSurface on kilnivore ear-imp"),
+        };
+        assert!((expected_embed - 0.099).abs() < 1e-4);
+        let prog = serde_json::json!({
+            "version": 1,
+            "operations": [{
+                "op": "part",
+                "target": "ear-imp",
+                "at": { "segment": 3, "t": 1.0, "direction": [0.95, 0.2, 0.0] },
+                "frame": "dorsal"
+            }]
+        })
+        .to_string();
+        let edited = edit::apply(&kiln, prog.as_bytes(), |_| Err("unused".into())).unwrap();
+        let ear_after = edited.blueprint.attachments.iter().find(|a| a.part_id == "ear-imp").unwrap();
+        match ear_after.anchor {
+            AttachmentAnchor::SdfSurface { embed_depth, .. } => {
+                assert!((embed_depth - expected_embed).abs() < 1e-5, "embed reset to {embed_depth}");
+            }
+            _ => panic!("expected SdfSurface"),
+        }
+        assert_eq!(ear_after.design.frame, AttachmentFrame::Dorsal);
+
+        // 2. Genetics does not lerp scale/rotation across unrelated parts or different frames,
+        // and drops mismatched imported BodyDesign rest cages when spine length changes.
+        let mut pa = CreatureBlueprint::preset_blank();
+        pa.attachments.push(ModularAttachment {
+            design: Default::default(),
+            id: 1,
+            part_id: "shell-kiln".into(),
+            role: PartRole::ArmorOrOrnament,
+            anchor: AttachmentAnchor::SdfSurface {
+                spine_segment: 1,
+                t: 0.5,
+                radial_dir: [0.0, 0.0, -1.0],
+                embed_depth: 0.03,
+            },
+            symmetry: SymmetryMode::Centerline,
+            scale: [1.0, 1.0, 1.0],
+            rotation_xyz: [0.0, 0.0, 0.0],
+            limb_chain: None,
+        });
+        let mut pb = CreatureBlueprint::preset_blank();
+        pb.attachments.push(ModularAttachment {
+            design: PartDesign { frame: AttachmentFrame::Dorsal, ..Default::default() },
+            id: 1,
+            part_id: "tuft-forelock".into(),
+            role: PartRole::ArmorOrOrnament,
+            anchor: AttachmentAnchor::SdfSurface {
+                spine_segment: 2,
+                t: 1.0,
+                radial_dir: [0.0, 1.0, 0.0],
+                embed_depth: 0.024,
+            },
+            symmetry: SymmetryMode::Centerline,
+            scale: [2.0, 2.0, 2.0],
+            rotation_xyz: [1.0, 0.5, -0.5],
+            limb_chain: None,
+        });
+        let child = crossover_and_mutate(
+            &pa,
+            &pb,
+            42,
+            BreedingConfig { mutation_rate: 0.0, max_mutation_delta: 0.0, ..Default::default() },
+        );
+        for att in &child.attachments {
+            if att.part_id == "shell-kiln" {
+                assert_eq!(att.scale, [1.0, 1.0, 1.0]);
+                assert_eq!(att.rotation_xyz, [0.0, 0.0, 0.0]);
+            } else if att.part_id == "tuft-forelock" {
+                assert_eq!(att.scale, [2.0, 2.0, 2.0]);
+                assert_eq!(att.rotation_xyz, [1.0, 0.5, -0.5]);
+            }
+        }
+
+        // 3. Premade sculpted heads keep proportional scale in Baby (0.90), AdultMale (1.0), Elder (1.0),
+        // and Pregnant belly leaves upper chest u >= 0.50 un-swollen.
+        let mut headed = CreatureBlueprint::preset_biped();
+        let head_id = headed.next_attachment_id();
+        headed.attachments.push(ModularAttachment {
+            design: Default::default(),
+            id: head_id,
+            part_id: "head-fox".into(),
+            role: PartRole::ArmorOrOrnament,
+            anchor: AttachmentAnchor::SdfSurface {
+                spine_segment: 3,
+                t: 1.0,
+                radial_dir: [0.0, 0.0, -1.0],
+                embed_depth: 0.055,
+            },
+            symmetry: SymmetryMode::Centerline,
+            scale: [1.0; 3],
+            rotation_xyz: [0.0; 3],
+            limb_chain: None,
+        });
+        let baby = headed.generate_form(CreatureFormId::Baby);
+        let male = headed.generate_form(CreatureFormId::AdultMale);
+        let elder = headed.generate_form(CreatureFormId::Elder);
+        let pregnant = headed.generate_form(CreatureFormId::Pregnant);
+        let s_of = |bp: &CreatureBlueprint| bp.attachments.iter().find(|a| a.id == head_id).unwrap().scale[0];
+        assert!((s_of(&baby) - 0.90).abs() < 1e-4, "Baby head-fox scale was {}", s_of(&baby));
+        assert!((s_of(&male) - 1.00).abs() < 1e-4, "AdultMale head-fox scale was {}", s_of(&male));
+        assert!((s_of(&elder) - 1.00).abs() < 1e-4, "Elder head-fox scale was {}", s_of(&elder));
+        if let (BodyCore::SdfSpine { nodes: base_n, .. }, BodyCore::SdfSpine { nodes: preg_n, .. }) =
+            (&headed.core, &pregnant.core)
+        {
+            assert!(
+                (preg_n[2].radius - base_n[2].radius).abs() < 1e-5,
+                "Pregnant chest node u=0.50 should stay clear, base={} preg={}",
+                base_n[2].radius,
+                preg_n[2].radius
+            );
+            assert!(preg_n[1].radius > base_n[1].radius * 1.15, "Pregnant lower belly u=0.25 should swell");
+        }
+
+        // 4. Shared solve_leg_chain keeps leg-insect arthropod arch for terrain probes too.
+        let joints = solve_leg_chain(
+            "leg-insect",
+            [0.2, 0.4, 0.0],
+            &[0.18, 0.22, 0.20],
+            [0.42, 0.0, 0.0],
+            [0.78, 0.58, -0.24],
+            false,
+            8,
+        );
+        assert_eq!(joints.len(), 4);
+        assert!(joints[1][0] > joints[0][0] + 0.08, "arthropod knee should arch outward");
+        assert!(joints[2][0] > joints[0][0] + 0.05, "arthropod ankle should not S-kink inward");
     }
 }

@@ -415,6 +415,16 @@ pub(super) fn sync_creature_blueprints(
                     );
                     if let Some(skin) = &mut piece.skin {
                         skin.radius = chain.segments.last().map_or(0., |s| s.end_radius * scale);
+                        skin.flat_foot = att.role == PartRole::LocomotionLimb
+                            && matches!(
+                                chain.end_effector,
+                                EndEffectorKind::Paw
+                                    | EndEffectorKind::Hoof
+                                    | EndEffectorKind::Talon
+                                    | EndEffectorKind::Webbed
+                                    | EndEffectorKind::Pad
+                                    | EndEffectorKind::Flipper
+                            );
                     }
                     bake.install(&mut piece, mesh, finish.clone(), fur.clone(), tier.layers() / 2, instanced);
                     parts.insert(key, piece);

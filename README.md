@@ -21,7 +21,7 @@ Run **Ferracotta Studio** as a standalone desktop app, export rigged glTF/GLB an
 Spore's creature creator shipped in 2008, stays locked in a proprietary binary, and never did fur. Ferracotta keeps the same spine-and-parts loop and builds it as an open Rust / Bevy toolset:
 
 - **Smooth-min SDF spines & Surface Nets meshing** — Drag vertebrae to bend, thicken, or elongate a body; the torso meshes cleanly on the fly in pure Rust (`ferracotta_core`) with no external engine lock-in.
-- **Import your own 3D parts (+ 144 bundled on `main`)** — Drop a `.blend`, `.glb`, `.gltf`, `.obj`, or `.fbx` onto Studio to save a reusable, bilaterally mirrored `.fpart` in your tray, or register external Bevy `.glb` scenes in code. Drag any part onto the body for a live 3D preview before placing it. Turn off the built-in catalog (`"builtin_parts": false`) to ship a game with 100% your own art — or start from 90 procedural catalog parts and 54 bundled sample pieces (74 built-in parts in v0.1.0).
+- **Import your own 3D parts (+ 105 bundled on `main`)** — Drop a `.blend`, `.glb`, `.gltf`, `.obj`, or `.fbx` onto Studio to save a reusable, bilaterally mirrored `.fpart` in your tray, or register external Bevy `.glb` scenes in code. Drag any part onto the body for a live 3D preview before placing it. Turn off the built-in catalog (`"builtin_parts": false`) to ship a game with 100% your own art — or start from 96 procedural catalog parts and 9 curated sample pieces (74 built-in parts in v0.1.0).
 - **Coats, patterns & volumetric shell fur** — 11 surface materials (including multi-layer fur shells, woolly, feathery, scales, slime, chitin, bark, crystal, and terracotta), 8 coat patterns, wetness/trim/growth/comb brushes, and per-part finishes.
 - **Procedural IK & GPU-skinned animation** — Drag on two legs, four legs, or a coiled tail and the solver rigs the joints, keeps limbs grounded above the floor, and walks over ramps and uneven terrain.
 - **5 linked life-stage forms & the Sculptiary** — Auto-generate and hand-edit *baby, adult female, adult male, pregnant,* and *elder* variants from one blueprint, then cross-breed any two creatures in the Sculptiary.
@@ -43,7 +43,7 @@ No Rust, Bevy, or Blender needed for the desktop downloads. Each package include
 
 Platform notes and checksums live in [Install Studio](docs/studio.md#install-studio).
 
-With Rust and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md) installed, install the v0.1.0 release from crates.io or build the latest `main` branch (with live 3D part previews, floor grounding, and the full 144-part tray including [example creatures](examples/creatures/)):
+With Rust and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md) installed, install the v0.1.0 release from crates.io or build the latest `main` branch (with live 3D part previews, floor grounding, and the full 105-part tray including [example creatures](examples/creatures/)):
 
 ```sh
 # Released v0.1.0 (crates.io)

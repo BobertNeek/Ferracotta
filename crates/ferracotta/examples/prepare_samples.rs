@@ -25,6 +25,7 @@ struct Spec {
     stem: &'static str,
     label: &'static str,
     category: PartCategory,
+    kind: Option<&'static str>,
     paired: bool,
     symmetry: SymmetryMode,
     align: SocketAlignment,
@@ -36,6 +37,9 @@ fn curate(source: &BTreeMap<String, PartBlueprint>, spec: &Spec) -> Result<PartB
     let mut item = source.get(spec.stem).cloned().ok_or_else(|| format!("Missing source recipe '{}'", spec.stem))?;
     item.align_from_front_mesh(spec.align, spec.extent, spec.embed).map_err(|e| format!("{}: {e}", spec.stem))?;
     let mut tag = PartTag::new(spec.label, spec.category);
+    if let Some(kind) = spec.kind {
+        tag.kind = kind.into();
+    }
     tag.paired = spec.paired;
     item.set_tag(tag).map_err(|e| format!("{}: {e}", spec.stem))?;
     item.part.symmetry = spec.symmetry;
@@ -51,6 +55,12 @@ fn main() -> Result<(), String> {
     for name in ["Pip", "Bramble", "Ochre", "Forest"] {
         let file = format!("{name}.png");
         let mut bp = open_blueprint(&root.join(&file))?;
+        if write && matches!(name, "Pip" | "Bramble") {
+            bp.variants = None;
+            bp.auto_generate_variants();
+            let refreshed = encode_card(&bp)?;
+            publish(&root.join(&file), &refreshed, true)?;
+        }
         let digest = bp.digest();
         // The portable download retains all five forms. Keep only one
         // form in the executable if developing the others is lossless.
@@ -83,6 +93,7 @@ fn main() -> Result<(), String> {
             stem: "forest-ear-l",
             label: "Tufted Forest ear",
             category: PartCategory::Ears,
+            kind: Some("Tufted"),
             paired: true,
             symmetry: SymmetryMode::BilateralX,
             align: SocketAlignment::UprightEar,
@@ -92,8 +103,9 @@ fn main() -> Result<(), String> {
         Spec {
             id: "pip-ear",
             stem: "ochre-ear-l",
-            label: "Broad Fennec ear",
+            label: "Broad kit ear",
             category: PartCategory::Ears,
+            kind: Some("Pointed"),
             paired: true,
             symmetry: SymmetryMode::BilateralX,
             align: SocketAlignment::SideEar,
@@ -105,6 +117,7 @@ fn main() -> Result<(), String> {
             stem: "bramble-crown",
             label: "Shaggy crown",
             category: PartCategory::Head,
+            kind: Some("Hair"),
             paired: false,
             symmetry: SymmetryMode::Centerline,
             align: SocketAlignment::TopCrown,
@@ -116,6 +129,7 @@ fn main() -> Result<(), String> {
             stem: "pip-tuft",
             label: "Spiked head crest",
             category: PartCategory::Head,
+            kind: Some("Crest"),
             paired: false,
             symmetry: SymmetryMode::Centerline,
             align: SocketAlignment::TopCrown,
@@ -125,8 +139,9 @@ fn main() -> Result<(), String> {
         Spec {
             id: "bramble-plume",
             stem: "bramble-plume",
-            label: "Plume tail",
+            label: "Ringed plume tail",
             category: PartCategory::Tails,
+            kind: Some("Tail"),
             paired: false,
             symmetry: SymmetryMode::Centerline,
             align: SocketAlignment::RearTail,
@@ -138,6 +153,7 @@ fn main() -> Result<(), String> {
             stem: "pip-tail",
             label: "Curled kit tail",
             category: PartCategory::Tails,
+            kind: Some("Tail"),
             paired: false,
             symmetry: SymmetryMode::Centerline,
             align: SocketAlignment::RearTail,
@@ -149,6 +165,7 @@ fn main() -> Result<(), String> {
             stem: "bramble-mantle",
             label: "Fluffy chest ruff",
             category: PartCategory::Slime,
+            kind: Some("Ruff"),
             paired: false,
             symmetry: SymmetryMode::Centerline,
             align: SocketAlignment::FrontDrape,
@@ -160,6 +177,7 @@ fn main() -> Result<(), String> {
             stem: "ochre-nose",
             label: "Sculpted kit nose",
             category: PartCategory::Noses,
+            kind: Some("Nose"),
             paired: false,
             symmetry: SymmetryMode::Centerline,
             align: SocketAlignment::Front,

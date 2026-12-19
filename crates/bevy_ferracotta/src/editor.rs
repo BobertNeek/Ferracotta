@@ -825,7 +825,8 @@ fn apply_studio_action(
             | StudioAction::UndoEdit
             | StudioAction::RedoEdit
     );
-    if is_mutating {
+    let before = is_mutating.then(|| bp_comp.blueprint.clone());
+    if matches!(action, StudioAction::AutoGenAllForms) {
         history.push(bp_comp.blueprint.clone());
     }
 
@@ -1246,6 +1247,11 @@ fn apply_studio_action(
             state.status_message = if driver.paused { "Animation paused".into() } else { "Animation playing".into() };
         }
     }
+    if let Some(prev) = before {
+        if !matches!(action, StudioAction::AutoGenAllForms) && bp_comp.blueprint != prev {
+            history.push(prev);
+        }
+    }
     history.sync(bank);
 }
 
@@ -1575,13 +1581,21 @@ fn handle_viewport_sculpt_and_snap(
         .blueprint
         .attachments
         .iter()
-        .filter(|a| {
-            a.limb_chain.is_none()
-                && (a.part_id.starts_with("head-")
-                    || registry.catalog.get(&a.part_id).is_some_and(|d| d.category == "Head")
-                    || state.tools.shelf.descriptor(&registry, &a.part_id).is_some_and(|d| d.category == "Head"))
-        })
+        .filter(|a| a.limb_chain.is_none() && a.part_id.starts_with("head-") && a.design.source.is_none())
         .map(|a| a.id)
+        .collect();
+    let head_spheres: Vec<(Vec3, f32)> = bp_comp
+        .blueprint
+        .attachments
+        .iter()
+        .filter(|a| head_surface_ids.contains(&a.id))
+        .flat_map(|a| {
+            let max_s = a.scale[0].max(a.scale[1]).max(a.scale[2]);
+            sdf.resolve_anchor_scaled(&a.anchor, a.symmetry, a.scale).into_iter().map(move |pt| {
+                let center = Vec3::from_array(pt.position) + Vec3::from_array(pt.normal) * (0.20 * max_s);
+                (center, 0.28 * max_s)
+            })
+        })
         .collect();
     let mut pick_surface = |allow_limb: bool, allow_head: bool, omit: Option<u32>| {
         let torso = if imported || (allow_limb && omit.is_none()) {
@@ -1661,7 +1675,7 @@ fn handle_viewport_sculpt_and_snap(
             state.placing_part_id = None;
             return;
         };
-        let allow_head = desc.default_limb_chain.is_none() && desc.category != "Head";
+        let allow_head = desc.default_limb_chain.is_none() && !desc.id.starts_with("head-");
         let handles = joints::Handles { camera, view: cam_gtf, visual: &visual, pose: &pose };
         let mut chosen = handles.snap(&desc, cursor).or_else(|| {
             pick_surface(desc.default_limb_chain.is_none() || topology::tip_for(&desc).is_some(), allow_head, None)
@@ -1736,7 +1750,7 @@ fn handle_viewport_sculpt_and_snap(
             *last_contact = Some(cursor);
         } else if last_contact.or(*drag_start).is_some_and(|p| p.distance(cursor) > 112. * ui_scale.max(0.68)) {
             let slope = 64. * ui_scale * 2. * std::f32::consts::FRAC_PI_8.tan() / window.height().max(1.);
-            if !placement::near_body(&sdf, local_origin, ray_dir, slope) {
+            if !placement::near_body(&sdf, &head_spheres, local_origin, ray_dir, slope) {
                 if held {
                     state.tools.trash = true;
                 } else if released && warned {
@@ -1836,7 +1850,7 @@ fn handle_viewport_sculpt_and_snap(
                     _ => registry.catalog.get(&att.part_id).map_or(0.03, |d| d.default_embed_depth),
                 };
                 let mut anchor = snap.anchor(&sdf, embed);
-                if att.design.source.is_some() || welded {
+                if welded || (imported && att.design.source.is_some() && att.part_id != "mesh") {
                     if let AttachmentAnchor::Cage { normal, .. } = &mut anchor {
                         *normal = [0., 0., 1.];
                     }
@@ -1941,8 +1955,7 @@ fn handle_viewport_sculpt_and_snap(
             .find(|a| a.id == id)
             .is_some_and(|a| !tools::pickable(state.tools.edit, a))
         {
-            state.tools.help =
-                Some(if body { "Choose Move to edit this accessory" } else { "Choose Body to edit this limb" });
+            state.tools.help = Some("Choose Move to edit this accessory");
             if press {
                 state.selected_node = None;
                 state.selected_attachment = None;

@@ -72,8 +72,10 @@ pub fn executable() -> Option<PathBuf> {
 pub(super) struct Temp(pub(super) PathBuf);
 impl Temp {
     pub(super) fn new() -> Result<Self, String> {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let id = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
-        let path = env::temp_dir().join(format!("ferracotta-{}-{id}", std::process::id()));
+        let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = env::temp_dir().join(format!("ferracotta-{}-{id}-{seq}", std::process::id()));
         fs::create_dir(&path).map_err(|e| e.to_string())?;
         Ok(Self(path))
     }

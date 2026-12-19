@@ -152,6 +152,29 @@ pub fn solve_fabrik(
     joints
 }
 
+/// Solve a locomotion leg chain (`leg-insect` uses a crisp two-stage arthropod arch;
+/// all other multi-segment legs use FABRIK with consistent minimum segment clamping).
+pub fn solve_leg_chain(
+    part_id: &str,
+    root: [f32; 3],
+    segment_lengths: &[f32],
+    target: [f32; 3],
+    pole_dir: [f32; 3],
+    mirrored: bool,
+    iterations: u8,
+) -> Vec<[f32; 3]> {
+    let clamped: Vec<f32> = segment_lengths.iter().map(|&l| l.max(0.03)).collect();
+    if part_id == "leg-insect" && clamped.len() == 3 {
+        let side = if mirrored { -1.0 } else { 1.0 };
+        let lower_span = (clamped[1] + clamped[2]) * 0.94;
+        let upper = solve_two_bone_ik(root, target, clamped[0], lower_span, pole_dir);
+        let lower_pole = [side * 0.45, 0.15, -0.88];
+        let lower = solve_two_bone_ik(upper[1], target, clamped[1], clamped[2], lower_pole);
+        return vec![upper[0], upper[1], lower[1], lower[2]];
+    }
+    solve_fabrik(root, &clamped, target, pole_dir, iterations)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SolvedLimbAttachmentPoint {
     pub position: [f32; 3],
@@ -411,17 +434,8 @@ pub fn solve_creature_pose(
 
                     if let Some(joints) = rest.filter(|_| target == rest_foot) {
                         joints
-                    } else if att.part_id == "leg-insect" && seg_lengths.len() == 3 {
-                        // Crisp two-stage arthropod arch: high outward-angled femur knee, then
-                        // convex outward/forward tibia-tarsus drop (avoids FABRIK S-curve kinks).
-                        let side = if pt.mirrored { -1.0 } else { 1.0 };
-                        let lower_span = (seg_lengths[1] + seg_lengths[2]) * 0.94;
-                        let upper = solve_two_bone_ik(root, target, seg_lengths[0], lower_span, pole);
-                        let lower_pole = [side * 0.45, 0.15, -0.88];
-                        let lower = solve_two_bone_ik(upper[1], target, seg_lengths[1], seg_lengths[2], lower_pole);
-                        vec![upper[0], upper[1], lower[1], lower[2]]
                     } else {
-                        solve_fabrik(root, &seg_lengths, target, pole, 6)
+                        solve_leg_chain(&att.part_id, root, &seg_lengths, target, pole, pt.mirrored, 6)
                     }
                 }
                 PartRole::ManipulatorLimb => {

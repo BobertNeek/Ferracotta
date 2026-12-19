@@ -273,7 +273,7 @@ impl Artwork {
 
 fn shortcuts(tab: StudioTab, game: Option<&game::Menu>) -> String {
     let mode = match tab {
-        StudioTab::Sculpt => "BUILD\nDrag from the tray to add a part.\nMove   Accessories only\nBody   Spine, limbs and joints  (B)\nRotate   Drag a ring or click arrows  (R)\nSpark   Copy, separate or join by dragging\nScroll over a grip to resize.",
+        StudioTab::Sculpt => "BUILD\nDrag from the tray to add a part.\nMove   Drag parts, joints, or spine\nBody   Spine, limbs and joints  (B)\nRotate   Drag a ring or click arrows  (R)\nSpark   Copy, separate or join by dragging\nScroll over a grip to resize.",
         StudioTab::Paint if game.is_some_and(|m| m.rules.palette.is_some()) =>
             "PAINT\nChoose which color to change in the top row.\nPick a replacement from the tray below.",
         StudioTab::Paint => "PAINT\nChoose a brush, then a swatch.\nDrag over the body to paint.\n[  Smaller brush      ]  Larger brush\nUse Part Finish to recolor a part.",

@@ -45,17 +45,17 @@ impl CreatureBlueprint {
         let parts = kiln_parts();
         let place = |id: u32, name: &str, spine_segment, t, radial_dir, rotation_xyz| {
             let part = parts.iter().find(|p| p.id == name).expect("registered kiln part");
+            let embed_depth = match name {
+                "ear-imp" => 0.099,
+                "mouth-underbite" => 0.089,
+                _ => part.default_embed_depth,
+            };
             ModularAttachment {
                 design: PartDesign::default(),
                 id,
                 part_id: part.id.clone(),
                 role: part.default_role,
-                anchor: AttachmentAnchor::SdfSurface {
-                    spine_segment,
-                    t,
-                    radial_dir,
-                    embed_depth: part.default_embed_depth,
-                },
+                anchor: AttachmentAnchor::SdfSurface { spine_segment, t, radial_dir, embed_depth },
                 symmetry: part.default_symmetry,
                 scale: [1.; 3],
                 rotation_xyz,
@@ -126,8 +126,14 @@ pub(crate) fn kiln_parts() -> [PartDescriptor; 8] {
             default_scale: [0.62; 3],
             ..part("eye-ember", "Ember eye", "Eyes", VisionOrgan, BilateralX, 0.024, None)
         },
-        part("ear-imp", "Imp ear", "Ears", HearingOrgan, BilateralX, 0.099, None),
-        part("mouth-underbite", "Grinning underbite", "Mouths", Mouth, Centerline, 0.089, None),
+        PartDescriptor {
+            default_scale: [0.72; 3],
+            ..part("ear-imp", "Imp ear", "Ears", HearingOrgan, BilateralX, 0.065, None)
+        },
+        PartDescriptor {
+            default_scale: [0.68; 3],
+            ..part("mouth-underbite", "Grinning underbite", "Mouths", Mouth, Centerline, 0.065, None)
+        },
         part("horn-cinder", "Cinder horn", "Horns", ArmorOrOrnament, BilateralX, 0.026, None),
         part("shell-kiln", "Kiln • Fired brick and embers", "Shells", ArmorOrOrnament, Centerline, 0.033, None),
         part(

@@ -160,13 +160,29 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
         (bake_limb_with_tip(&desc.id, profile, &joints, chain, 1., &coat), view)
     } else {
         let view = match desc.default_role {
+            _ if desc.id == "foot-hoof" => {
+                Quat::from_euler(EulerRot::XYZ, 0.36, -0.42, 0.) * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)
+            }
             _ if desc.id.starts_with("foot-") => {
                 Quat::from_euler(EulerRot::XYZ, 0.74, -0.57, -0.09) * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)
             }
+            _ if desc.id.starts_with("head-") => Quat::from_euler(EulerRot::XYZ, 0.14, -0.52, 0.),
             PartRole::ArmorOrOrnament if desc.id == "shell-kiln" => Quat::from_rotation_y(-0.2),
+            PartRole::ArmorOrOrnament if desc.id == "shell-spiral" => Quat::from_euler(EulerRot::XYZ, 0.45, -0.65, 0.),
+            PartRole::ArmorOrOrnament
+                if matches!(desc.id.as_str(), "shell-plate" | "shell-spiked" | "armor-shoulder" | "slime-mantle") =>
+            {
+                Quat::from_euler(EulerRot::XYZ, 0.58, -0.48, 0.)
+            }
             PartRole::ArmorOrOrnament if desc.id == "tuft-forelock" => {
                 Quat::from_euler(EulerRot::XYZ, 0.22, std::f32::consts::PI - 0.42, 0.)
                     * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+            }
+            PartRole::ArmorOrOrnament if desc.id.starts_with("horn-") && desc.id != "horn-crown" => {
+                Quat::from_euler(EulerRot::XYZ, 0.22, -1.12, 0.12)
+            }
+            PartRole::WingOrFin if matches!(desc.id.as_str(), "wing-bat" | "wing-feathered") => {
+                Quat::from_euler(EulerRot::XYZ, 0.25, -0.35, 0.15) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
             }
             PartRole::HearingOrgan if desc.id == "ear-brush" => {
                 Quat::from_rotation_y(-1.37) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_3)
@@ -176,24 +192,33 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
                 Quat::from_rotation_z(1.17) * Quat::from_rotation_y(1.42)
             }
             PartRole::HearingOrgan if desc.id == "ear-floppy" => {
-                Quat::from_rotation_z(-0.35) * Quat::from_rotation_y(0.50)
+                Quat::from_euler(EulerRot::XYZ, 0.22, -0.95, 0.) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
             }
-            PartRole::HearingOrgan if desc.id == "ear-round" => {
-                Quat::from_rotation_z(-1.84) * Quat::from_rotation_y(-1.27)
+            PartRole::HearingOrgan => {
+                Quat::from_euler(EulerRot::XYZ, -0.22, -1.85, 0.) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
             }
-            PartRole::HearingOrgan if desc.id == "ear-fennec" => {
-                Quat::from_rotation_z(-1.69) * Quat::from_rotation_y(-0.91)
-            }
-            PartRole::HearingOrgan if desc.id == "ear-imp" => {
-                Quat::from_rotation_z(-2.24) * Quat::from_rotation_y(-1.38)
-            }
-            PartRole::HearingOrgan => Quat::from_rotation_z(-2.10) * Quat::from_rotation_y(-1.38),
             PartRole::VisionOrgan => Quat::from_rotation_y(-0.16),
+            PartRole::Mouth if desc.id == "mouth-underbite" => Quat::from_euler(EulerRot::XYZ, 0.34, -0.45, 0.),
             PartRole::Mouth | PartRole::ChemicalSensor => Quat::from_euler(EulerRot::XYZ, 0.22, -0.59, 0.),
             _ => Quat::from_euler(EulerRot::XYZ, -0.94, 0.54, 0.09),
         };
-        if let Some(mesh) = custom.and_then(|p| p.design.source.as_ref()) {
-            (mesh.bake(&[], &coat), Quat::from_euler(EulerRot::XYZ, 0.24, -0.38, 0.))
+        if let Some(part) = custom.filter(|p| p.design.source.is_some()) {
+            let mesh = part.design.source.as_ref().unwrap();
+            let src_view = if part.design.frame == ferracotta_core::AttachmentFrame::Dorsal {
+                Quat::from_euler(EulerRot::XYZ, 0.22, std::f32::consts::PI - 0.42, 0.)
+                    * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+            } else if part.role == PartRole::HearingOrgan {
+                Quat::from_euler(EulerRot::XYZ, -0.20, -1.78, 0.) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+            } else if part.role == PartRole::WingOrFin {
+                Quat::from_euler(EulerRot::XYZ, 0.18, -0.32, 0.15) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+            } else if part.role == PartRole::Tail {
+                Quat::from_euler(EulerRot::XYZ, 0.14, -1.20, 0.)
+            } else if part.design.tag.as_ref().is_some_and(|t| t.kind == "Ruff") {
+                Quat::from_euler(EulerRot::XYZ, -0.04, -0.28, 0.)
+            } else {
+                Quat::from_euler(EulerRot::XYZ, 0.16, -0.36, 0.)
+            };
+            (mesh.bake(&[], &coat), src_view)
         } else {
             (bake_procedural_part_mesh(&desc.id, desc.default_role, &coat), view)
         }

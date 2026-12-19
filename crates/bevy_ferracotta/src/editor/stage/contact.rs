@@ -70,8 +70,9 @@ pub(in crate::editor) fn update(
         let r = radius * model.matrix3.y_axis.length();
         let at = model.transform_point3(Vec3::from_array(*tip) + Vec3::NEG_Z * radius * 0.58);
         let lift = ((at.y - r) / r.max(0.001)).clamp(0., 1.);
-        let spread = ((2.85 + lift) * r).min(0.761 - at.xz().length());
-        if spread <= 0. || lift >= 1. {
+        let edge = (0.761 - at.xz().length()).max(0.08);
+        let spread = ((2.85 + lift) * r).min(edge);
+        if spread <= 0. || lift >= 1. || at.xz().length() > 1.35 {
             continue;
         }
         let tf = Transform::from_xyz(at.x, 0.0008, at.z).with_scale(Vec3::splat(spread));

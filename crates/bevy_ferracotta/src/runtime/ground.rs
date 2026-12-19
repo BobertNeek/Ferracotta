@@ -75,7 +75,7 @@ pub(super) fn plant(
         let world = model.transform_point3(Vec3::from_array(*tip));
         let Some(hit) = ground.probe(world + Vec3::Y * up * 0.58) else { continue };
         let scale = att.scale.iter().sum::<f32>() / 3.;
-        let lengths: Vec<_> = chain.segments.iter().map(|s| s.length * scale).collect();
+        let lengths: Vec<_> = chain.segments.iter().map(|s| (s.length * scale).max(0.03)).collect();
         let radius = chain.segments.last().map_or(0., |s| s.end_radius * scale);
         let lift = if driver.activity == AnimationActivity::Moving {
             (tip[1] + pose.root_y_offset - radius - driver.ground_y).max(0.) * up
@@ -88,7 +88,15 @@ pub(super) fn plant(
         if limb.mirrored {
             pole[0] *= -1.;
         }
-        limb.joints = ferracotta_core::solve_fabrik(limb.joints[0], &lengths, target.to_array(), pole, 8);
+        limb.joints = ferracotta_core::solve_leg_chain(
+            &att.part_id,
+            limb.joints[0],
+            &lengths,
+            target.to_array(),
+            pole,
+            limb.mirrored,
+            8,
+        );
         let local = (model.matrix3.transpose() * hit.normal).normalize_or(Vec3::Y);
         feet.insert(
             PartKey::Part(att.id, limb.mirrored),

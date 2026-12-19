@@ -132,7 +132,7 @@ pub(in crate::editor) fn seat(
     if cache.0.len() > 128 {
         cache.0.retain(|id, _| meshes.contains(*id));
     }
-    for (handle, owner, tf, skin) in &pieces {
+    'meshes: for (handle, owner, tf, skin) in &pieces {
         if owner.parent() != rig.root {
             continue;
         }
@@ -147,7 +147,7 @@ pub(in crate::editor) fn seat(
             (skin, mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT))
         {
             for joint in &skin.joints {
-                let Ok(bone) = transforms.get(*joint) else { return };
+                let Ok(bone) = transforms.get(*joint) else { continue 'meshes };
                 rows.push((model * tf.to_matrix() * bone.to_matrix()).row(1));
             }
             Some((ids.as_slice(), weights.as_slice()))

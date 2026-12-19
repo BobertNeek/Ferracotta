@@ -221,8 +221,9 @@ impl Overlay {
         let Some((p, rot, mirrored)) = target else { return Self(paths) };
         let Some(center) = project(p) else { return Self(paths) };
         if state.tools.edit == Tool::Rotate {
-            // Extrinsic XYZ Euler channels use the axes after the outer rotations.
-            let [_, y, z] = part.rotation_xyz;
+            // `quat_from_euler_xyz([x, y, z])` multiplies q_x(x) * q_y(y) * q_z(z),
+            // so each subsequent channel rotates about the axis carried by the earlier ones.
+            let [x, y, _] = part.rotation_xyz;
             let side = if mirrored { -1. } else { 1. };
             for (i, label) in [
                 "Pitch • Target or Shift snaps to 15°",
@@ -233,8 +234,8 @@ impl Overlay {
             .enumerate()
             {
                 let rotation = rot
-                    * if i < 2 { Quat::from_rotation_z(z * side) } else { Quat::IDENTITY }
-                    * if i == 0 { Quat::from_rotation_y(y * side) } else { Quat::IDENTITY };
+                    * if i > 0 { Quat::from_rotation_x(x) } else { Quat::IDENTITY }
+                    * if i == 2 { Quat::from_rotation_y(y * side) } else { Quat::IDENTITY };
                 ring(&mut paths, Handle::Rotate(part.id, i, mirrored), center, rotation, i, label);
             }
         } else {
@@ -585,19 +586,19 @@ impl Drag {
                 }
                 // Raising the hips without extending the legs would be
                 // cancelled by the floor correction in the pose solver.
-                for part in &mut next.attachments {
-                    if part.role != PartRole::LocomotionLimb {
-                        continue;
-                    }
-                    let Some(chain) = &mut part.limb_chain else { continue };
-                    let scale = part.scale.iter().sum::<f32>() / 3.;
-                    let reach = chain.segments.iter().map(|s| s.length).sum::<f32>() * scale * 0.86;
-                    let ratio = 1. + step.y / reach.max(0.01);
-                    for s in &mut chain.segments {
-                        s.length = (s.length * ratio).clamp(0.05, 1.5);
-                    }
-                }
                 if let BodyCore::SdfSpine { nodes, .. } = &mut next.core {
+                    for part in &mut next.attachments {
+                        if part.role != PartRole::LocomotionLimb {
+                            continue;
+                        }
+                        let Some(chain) = &mut part.limb_chain else { continue };
+                        let scale = part.scale.iter().sum::<f32>() / 3.;
+                        let reach = chain.segments.iter().map(|s| s.length).sum::<f32>() * scale * 0.86;
+                        let ratio = 1. + step.y / reach.max(0.01);
+                        for s in &mut chain.segments {
+                            s.length = (s.length * ratio).clamp(0.05, 1.5);
+                        }
+                    }
                     for node in nodes.iter_mut() {
                         node.position = (Vec3::from_array(node.position) + step)
                             .clamp(Vec3::new(-3.8, 0.02, -3.8), Vec3::splat(3.8))
@@ -704,6 +705,11 @@ fn each_rotation_ring_and_morph_handle_moves_only_its_own_channel() {
                 state.select_tool(tool);
                 state.selected_attachment = Some(1);
                 state.selected_node = None;
+            }
+            if tool == Tool::Rotate {
+                // Seed multi-axis non-zero Euler angles so reversed ring composition order fails.
+                let mut comp = world.get_mut::<CreatureBlueprintComponent>(actor).unwrap();
+                comp.blueprint.attachments[0].rotation_xyz = [0.4, -0.5, 0.3];
             }
             let before = world.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
             let d = world.get::<CreatureAnimationDriver>(actor).unwrap();

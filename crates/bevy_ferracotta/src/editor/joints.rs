@@ -286,12 +286,15 @@ impl Handles<'_> {
             .map(|(l, p)| (l, p.distance(cursor)))
             .filter(|&(_, d)| d <= self.scale() * 26.)
             .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        let seg = limb.joints.len().checked_sub(2)?;
+        let tip = *limb.joints.last()?;
+        let normal = math::normalize_or(math::sub(tip, limb.joints[seg]), [0., 0., -1.]);
         Some(HoverSnapTarget::Limb {
             parent_attachment_id: limb.attachment_id,
-            segment_index: limb.joints.len().checked_sub(2)? as u8,
+            segment_index: seg as u8,
             t: 1.,
-            position: *limb.joints.last()?,
-            normal: [0., 0., -1.],
+            position: tip,
+            normal,
             parent_mirrored: limb.mirrored,
         })
     }

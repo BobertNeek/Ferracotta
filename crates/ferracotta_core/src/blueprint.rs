@@ -1032,6 +1032,7 @@ impl CreatureBlueprint {
                             {
                                 0.855
                             }
+                            PartRole::ArmorOrOrnament if att.part_id.starts_with("head-") => 0.90,
                             PartRole::ArmorOrOrnament if att.design.source.is_some() => 0.79,
                             PartRole::ArmorOrOrnament if matches!(att.part_id.as_str(), "shell-kiln" | "tuft-bib") => {
                                 0.74
@@ -1087,6 +1088,7 @@ impl CreatureBlueprint {
                         continue;
                     }
                     let scale_mult = match att.role {
+                        PartRole::ArmorOrOrnament if att.part_id.starts_with("head-") => 1.0,
                         PartRole::ArmorOrOrnament if att.part_id == "mark-pearls" || att.design.source.is_some() => {
                             1.04
                         }
@@ -1112,22 +1114,28 @@ impl CreatureBlueprint {
                 out.coat.fur_fluff = (out.coat.fur_fluff + 0.06).clamp(0.0, 1.0);
             }
             CreatureFormId::Pregnant => {
-                // Late-gestation female form: smoothly swollen, rounded lower/mid belly with
-                // forward/ventral fullness and gentle protective lumbar sway.
+                // Late-gestation female form: smoothly swollen, rounded lower abdomen peaking
+                // around u = 0.22 and tapering cleanly to 0 by u = 0.48 so upper chest ornaments
+                // and ruffs remain unclipped while keeping a smooth hip-to-belly contour.
                 if let BodyCore::SdfSpine { nodes, smooth_k } = &mut out.core {
                     let count = nodes.len().max(1);
                     for (i, n) in nodes.iter_mut().enumerate() {
                         let u = i as f32 / (count.saturating_sub(1).max(1)) as f32;
-                        // Peak fullness in lower/mid abdomen (u around 0.20..0.52).
-                        let belly = (1.0 - ((u - 0.30).abs() * 2.6)).clamp(0.0, 1.0);
-                        n.radius = (n.radius * (1.0 + belly * 0.36)).clamp(MIN_NODE_RADIUS, MAX_NODE_RADIUS);
-                        n.stretch[0] = (n.stretch[0] * (1.0 + belly * 0.16)).clamp(0.35, 2.75);
-                        n.stretch[2] = (n.stretch[2] * (1.0 + belly * 0.24)).clamp(0.35, 2.75);
+                        let belly = if u <= 0.22 {
+                            let t = (u / 0.22).clamp(0.0, 1.0);
+                            0.55 + 0.45 * (t * t * (3.0 - 2.0 * t))
+                        } else {
+                            let t = ((0.48 - u) / 0.26).clamp(0.0, 1.0);
+                            t * t * (3.0 - 2.0 * t)
+                        };
+                        n.radius = (n.radius * (1.0 + belly * 0.24)).clamp(MIN_NODE_RADIUS, MAX_NODE_RADIUS);
+                        n.stretch[0] = (n.stretch[0] * (1.0 + belly * 0.14)).clamp(0.35, 2.75);
+                        n.stretch[2] = (n.stretch[2] * (1.0 + belly * 0.20)).clamp(0.35, 2.75);
                         // Gentle forward/downward belly fullness and slight lumbar counterbalance.
-                        n.position[2] = (n.position[2] - belly * 0.065).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT);
-                        n.position[1] = (n.position[1] - belly * 0.025).clamp(0.06, MAX_COORD_EXTENT);
+                        n.position[2] = (n.position[2] - belly * 0.048).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT);
+                        n.position[1] = (n.position[1] - belly * 0.020).clamp(0.06, MAX_COORD_EXTENT);
                     }
-                    *smooth_k = (*smooth_k * 1.15).clamp(MIN_SMOOTH_K, MAX_SMOOTH_K);
+                    *smooth_k = (*smooth_k * 1.25).clamp(MIN_SMOOTH_K, MAX_SMOOTH_K);
                 } else if let BodyCore::RiggedBase { bone_scales, .. } = &mut out.core {
                     bone_scales.insert("Spine".into(), [1.24, 1.02, 1.34]);
                     bone_scales.insert("Pelvis".into(), [1.18, 1.06, 1.24]);
@@ -1164,7 +1172,11 @@ impl CreatureBlueprint {
                         continue;
                     }
                     let scale_mult = match att.role {
-                        PartRole::ArmorOrOrnament if att.part_id == "shell-kiln" => 1.,
+                        PartRole::ArmorOrOrnament
+                            if att.part_id == "shell-kiln" || att.part_id.starts_with("head-") =>
+                        {
+                            1.
+                        }
                         PartRole::ArmorOrOrnament if att.part_id == "mark-pearls" || att.design.source.is_some() => {
                             0.95
                         }

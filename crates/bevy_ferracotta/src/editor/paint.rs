@@ -138,6 +138,9 @@ pub(super) fn paint(
     let Some(brush) = state.tools.brush else { return };
     if !bodies.contains(entity) {
         state.tools.last_stamp = None;
+        if left.press {
+            state.tools.notice = Some("Brushes paint the body — use Part Finish for attached parts".into());
+        }
         return;
     }
     let n = hit.normal.normalize_or(Vec3::Y);

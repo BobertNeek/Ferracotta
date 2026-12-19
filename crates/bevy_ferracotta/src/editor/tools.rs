@@ -318,8 +318,9 @@ pub(super) fn apply(
         Shape(i) => t.pending = Some(FileAction::Choose(i)),
         Flip | MirrorAcross => {
             let Some(id) = state.selected_attachment else { return };
-            history.push(bp.blueprint.clone());
-            let Some(a) = bp.blueprint.attachments.iter_mut().find(|a| a.id == id) else { return };
+            let Some(idx) = bp.blueprint.attachments.iter().position(|a| a.id == id) else { return };
+            let before = bp.blueprint.clone();
+            let a = &mut bp.blueprint.attachments[idx];
             if cmd == Flip {
                 if let Some(chain) = &mut a.limb_chain {
                     if a.design.joint_directions.is_empty() {
@@ -341,7 +342,10 @@ pub(super) fn apply(
                 a.rotation_xyz[1] *= -1.;
                 a.rotation_xyz[2] *= -1.;
             }
-            bp.mark_dirty();
+            if bp.blueprint != before {
+                history.push(before);
+                bp.mark_dirty();
+            }
         }
         Brush(kind) => {
             t.brush = kind;

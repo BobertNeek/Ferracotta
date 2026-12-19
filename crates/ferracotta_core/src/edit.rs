@@ -104,6 +104,7 @@ enum Edit {
         pigment: Option<Rgb>,
         surface: Option<SurfaceTexture>,
         symmetry: Option<SymmetryMode>,
+        frame: Option<AttachmentFrame>,
         flipped: Option<bool>,
         #[serde(default)]
         clear_finish: bool,
@@ -271,14 +272,37 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                     topology::place(self.bp, &desc, Some(&recipe.part), a, symmetry.unwrap_or(desc.default_symmetry))?;
                 self.label(id, alias)?;
             }
-            Edit::Part { target, at, scale, rotation, morph, pigment, surface, symmetry, flipped, clear_finish } => {
+            Edit::Part {
+                target,
+                at,
+                scale,
+                rotation,
+                morph,
+                pigment,
+                surface,
+                symmetry,
+                frame,
+                flipped,
+                clear_finish,
+            } => {
                 let id = self.id(target)?;
-                let anchor = at.map(|s| self.socket(s, 0.018)).transpose()?;
+                let default_embed = self
+                    .bp
+                    .attachments
+                    .iter()
+                    .find(|a| a.id == id)
+                    .and_then(|a| match a.anchor {
+                        AttachmentAnchor::SdfSurface { embed_depth, .. } => Some(embed_depth),
+                        _ => None,
+                    })
+                    .unwrap_or(0.018);
+                let anchor = at.map(|s| self.socket(s, default_embed)).transpose()?;
                 let a = self.bp.attachments.iter_mut().find(|a| a.id == id).unwrap();
                 set(&mut a.anchor, anchor);
                 set(&mut a.scale, scale);
                 set(&mut a.rotation_xyz, rotation);
                 set(&mut a.symmetry, symmetry);
+                set(&mut a.design.frame, frame);
                 set(&mut a.design.morph, morph);
                 set(&mut a.design.flipped, flipped);
                 if clear_finish {
@@ -291,7 +315,13 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                 if surface.is_some() {
                     a.design.surface = surface;
                 }
-                if scale.is_some() || morph.is_some() || pigment.is_some() || surface.is_some() || flipped.is_some() {
+                if scale.is_some()
+                    || morph.is_some()
+                    || pigment.is_some()
+                    || surface.is_some()
+                    || flipped.is_some()
+                    || frame.is_some()
+                {
                     self.changed.insert(id);
                 }
             }
@@ -334,7 +364,17 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
             }
             Edit::Transplant { target, index, at } => {
                 let id = self.id(target)?;
-                let anchor = self.socket(at, 0.018)?;
+                let default_embed = self
+                    .bp
+                    .attachments
+                    .iter()
+                    .find(|a| a.id == id)
+                    .and_then(|a| match a.anchor {
+                        AttachmentAnchor::SdfSurface { embed_depth, .. } => Some(embed_depth),
+                        _ => None,
+                    })
+                    .unwrap_or(0.018);
+                let anchor = self.socket(at, default_embed)?;
                 let new = topology::transplant(self.bp, id, index, anchor)?;
                 self.changed.insert(new);
             }

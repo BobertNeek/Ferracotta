@@ -23,7 +23,7 @@ ferracotta --list-parts --search pip
 ferracotta --starter blank --attach sample-pip-ear --export ears.png
 ```
 
-The four example creatures contribute 48 parts. Six more come from the Tidepool template, including `sample-tidepool-sail`. All 54 appear with `"source":"sample"` and work in `.fedit` programs. You can use them without downloading or importing any files.
+Nine curated sample parts from the example creatures and Tidepool template (`sample-forest-ear`, `sample-pip-ear`, `sample-bramble-crown`, `sample-pip-tuft`, `sample-bramble-plume`, `sample-pip-tail`, `sample-bramble-mantle`, `sample-ochre-nose`, and `sample-tidepool-sail`) appear with `"source":"sample"` and work in `.fedit` programs without downloading or importing any files.
 
 For a machine-readable run, check the exit status first, then parse standard output as one JSON document. A failed command exits nonzero and writes an error to standard error. Graphics and build diagnostics may also appear there. Use the console binary on Windows so the shell waits for that exit status.
 

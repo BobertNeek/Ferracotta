@@ -573,8 +573,8 @@ fn zooming_out_to_frame_a_large_model_still_allows_placement_on_its_body() {
     *w.query_filtered::<&mut GlobalTransform, With<StudioCamera>>().single_mut(w).unwrap() = view;
     let bp = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
     let sdf = SpineSdf::from_blueprint(bp);
-    assert!(placement::near_body(&sdf, origin, Vec3::Z, 0.015));
-    assert!(!placement::near_body(&sdf, origin, Vec3::X, 0.015));
+    assert!(placement::near_body(&sdf, &[], origin, Vec3::Z, 0.015));
+    assert!(!placement::near_body(&sdf, &[], origin, Vec3::X, 0.015));
     let count = bp.attachments.len();
     let viewport = w.register_system(handle_viewport_sculpt_and_snap);
     for (part, dx) in [("leg-stout", 0.), ("eye-round", 1.)] {
@@ -650,6 +650,7 @@ fn parts_attach_onto_premade_head_flat_surfaces() {
     let project = |local: Vec3| camera.world_to_viewport(view, head_gtf.transform_point(local)).unwrap();
     let eye_px = project(Vec3::new(0.098, 0.072, 0.326));
     let mouth_px = project(Vec3::new(0.0, -0.036, 0.482));
+    let crown_px = project(Vec3::new(0.0, 0.17, 0.24));
 
     let viewport = w.register_system(handle_viewport_sculpt_and_snap);
     w.resource_mut::<StudioState>().placing_part_id = Some("eye-dewdrop".into());
@@ -675,4 +676,83 @@ fn parts_attach_onto_premade_head_flat_surfaces() {
     let spine_front_z = sdf.nodes().last().unwrap().position[2];
     assert!(eye_pos[2] > spine_front_z + 0.12, "eye landed behind head at z={}", eye_pos[2]);
     assert!(mouth_pos[2] > eye_pos[2] + 0.06, "mouth should sit forward of eyes on the muzzle");
+
+    // A Head-category hair/crown source part must also snap onto head-fox and keep its surface normal when dragged.
+    let mut crown_src = ferracotta_core::SourceMesh {
+        vertices: vec![[0., 0., 0.], [0.08, 0., 0.], [0., 0.08, 0.], [0., 0., 0.12]],
+        triangles: vec![[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]],
+        colors: vec![[220, 140, 60]; 4],
+        rest: Vec::new(),
+        contacts: Vec::new(),
+    };
+    crown_src.fit_contacts();
+    let mut crown_bp = ferracotta_core::PartBlueprint::from_mesh("Shaggy crown", crown_src).unwrap();
+    crown_bp.align_from_front_mesh(ferracotta_core::SocketAlignment::TopCrown, 0.22, 0.022).unwrap();
+    let mut tag = ferracotta_core::PartTag::new("Shaggy crown", ferracotta_core::PartCategory::Head);
+    tag.kind = "Hair".into();
+    tag.paired = false;
+    crown_bp.set_tag(tag).unwrap();
+    crown_bp.part.symmetry = SymmetryMode::Centerline;
+    let crown_key = "sample-test-crown";
+    w.resource_mut::<StudioState>().tools.shelf.tiles.push(library::Tile {
+        key: crown_key.into(),
+        item: crown_bp,
+        icon: Handle::default(),
+    });
+
+    w.resource_mut::<StudioState>().placing_part_id = Some(crown_key.into());
+    for held in [false, true, false] {
+        pointer(w, win, crown_px, held);
+        w.run_system(viewport).unwrap();
+    }
+    let crown_id = {
+        let after_crown = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
+        assert_eq!(after_crown.attachments.len(), 4, "crown/hair source part must place onto head-fox");
+        let crown_att = &after_crown.attachments[3];
+        assert!(matches!(crown_att.anchor, AttachmentAnchor::Cage { .. }));
+        if let AttachmentAnchor::Cage { normal, .. } = crown_att.anchor {
+            assert!(normal[1] > 0.3, "crown on head-fox should keep upward surface normal, got {normal:?}");
+        }
+        crown_att.id
+    };
+    // Dragging the crown slightly on the head must NOT clobber its Cage normal to [0, 0, 1].
+    w.resource_mut::<StudioState>().dragging_attachment = Some(crown_id);
+    for (pt, held) in [(crown_px, true), (crown_px + Vec2::new(6., 4.), true), (crown_px + Vec2::new(6., 4.), false)] {
+        pointer(w, win, pt, held);
+        w.run_system(viewport).unwrap();
+    }
+    let dragged = w
+        .get::<CreatureBlueprintComponent>(actor)
+        .unwrap()
+        .blueprint
+        .attachments
+        .iter()
+        .find(|a| a.id == crown_id)
+        .unwrap();
+    if let AttachmentAnchor::Cage { normal, .. } = dragged.anchor {
+        assert_ne!(normal, [0., 0., 1.], "dragging sample part across head must not clobber Cage normal to +Z");
+    }
+}
+
+#[test]
+fn noop_mutating_actions_do_not_pollute_undo_stack() {
+    let (mut app, _, actor, _) = pointer_fixture();
+    let w = app.world_mut();
+    // Select an eye (non-limb) and fire AdjustLimbLength — should be a no-op with 0 undo entries.
+    w.resource_mut::<StudioState>().selected_attachment = Some(1);
+    let mut bank = w.resource::<StudioFormBank>().clone();
+    let mut history = StudioHistory::default();
+    let mut driver = CreatureAnimationDriver::default();
+    let mut state = w.remove_resource::<StudioState>().unwrap();
+    state.selected_attachment = Some(1);
+    let mut comp = w.get::<CreatureBlueprintComponent>(actor).unwrap().clone();
+    apply_studio_action(
+        &StudioAction::AdjustLimbLength(0.05),
+        &mut state,
+        &mut bank,
+        &mut history,
+        &mut comp,
+        &mut driver,
+    );
+    assert!(history.undo_stack.is_empty(), "no-op AdjustLimbLength should not push an undo snapshot");
 }
