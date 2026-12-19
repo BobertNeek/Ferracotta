@@ -256,6 +256,7 @@ fn store_reviewed(base: &Path, item: &PartBlueprint) -> Result<String, String> {
         }
         if current.part.design.tag != item.part.design.tag {
             save_part(item, &path)?;
+            REVIEW_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     }
     Ok(key)
@@ -323,8 +324,11 @@ pub(super) fn page(base: &Path, number: usize, focus: Option<&str>) -> Result<Pa
 
 // Keep only the metadata for off-page files. Looking through a large
 // personal library must not decode every imported model on each click.
+static REVIEW_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 #[derive(Default)]
 struct Index {
+    generation: u64,
     entries: std::collections::HashMap<PathBuf, Entry>,
 }
 
@@ -360,6 +364,12 @@ impl Index {
             Err(e) => return Err(e.to_string()),
         }
         paths.sort_by(|a, b| b.cmp(a));
+        let current_gen = REVIEW_GEN.load(std::sync::atomic::Ordering::Relaxed);
+        if self.generation != current_gen {
+            self.entries.clear();
+            self.generation = current_gen;
+        }
+        let mut parsed: std::collections::HashMap<PathBuf, PartBlueprint> = Default::default();
         let mut skipped = 0;
         if category != CATEGORY {
             let mut old = std::mem::take(&mut self.entries);
@@ -380,6 +390,7 @@ impl Index {
                     if let (Some(modified), Some(bytes)) = (*stamp, size) {
                         self.entries.insert(path.clone(), Entry { modified, bytes, category: group, key: key.clone() });
                     }
+                    parsed.insert(path.clone(), item);
                     (group, key)
                 };
                 (category == ALL || label(group) == category) && known.insert(key)
@@ -395,7 +406,7 @@ impl Index {
         let start = (number * PAGE_SIZE).saturating_sub(stock.len());
         let space = ((number + 1) * PAGE_SIZE).saturating_sub(stock.len()).min(PAGE_SIZE);
         for (_, path) in paths.into_iter().skip(start).take(space) {
-            match read(&path) {
+            match parsed.remove(&path).map_or_else(|| read(&path), Ok) {
                 Ok(item) => {
                     let key = item.key();
                     let pixels = thumbnail::recipe(&item, 128);

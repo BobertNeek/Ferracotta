@@ -208,10 +208,22 @@ pub(super) fn starter(i: usize) -> CreatureBlueprint {
 }
 
 fn safe_name(s: &str) -> String {
-    let mut name =
-        s.chars().take(48).map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect::<String>();
+    let mut name: String = s
+        .trim_end_matches(['.', ' '])
+        .chars()
+        .take(48)
+        .map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' })
+        .collect();
+    let upper = name.to_ascii_uppercase();
+    let reserved = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (upper.len() == 4
+            && (upper.starts_with("COM") || upper.starts_with("LPT"))
+            && upper.as_bytes()[3].is_ascii_digit()
+            && upper.as_bytes()[3] != b'0');
     if name.is_empty() {
         name.push_str("Creature");
+    } else if reserved {
+        name.insert(0, '_');
     }
     name
 }
@@ -255,12 +267,12 @@ fn open_input(
             return Err("Choose a creature as the parent".into());
         }
         let lib = PartLibrary::new(base.parent().unwrap_or_else(|| Path::new(".")));
+        let file = fs::File::open(path).map_err(err)?;
+        if !file.metadata().map_err(err)?.is_file() {
+            return Err("Expected a regular .fedit file".into());
+        }
         let mut data = Vec::new();
-        fs::File::open(path)
-            .map_err(err)?
-            .take(ferracotta_core::edit::MAX_PROGRAM_BYTES as u64 + 1)
-            .read_to_end(&mut data)
-            .map_err(err)?;
+        file.take(ferracotta_core::edit::MAX_PROGRAM_BYTES as u64 + 1).read_to_end(&mut data).map_err(err)?;
         let change = ferracotta_core::edit::apply(bp, &data, |key| {
             samples.map_or_else(|| lib.open(key), |s| s.resolve(key, &lib))
         })
@@ -710,5 +722,15 @@ mod tests {
         assert_eq!(decode_card(&neutral).unwrap(), bp);
         assert!(decode_card(&bytes[..bytes.len() / 2]).is_err());
         assert!(decode_card(b"not an image").is_err());
+    }
+
+    #[test]
+    fn safe_name_sanitizes_windows_reserved_and_trailing_dots() {
+        assert_eq!(safe_name("CON"), "_CON");
+        assert_eq!(safe_name("nul"), "_nul");
+        assert_eq!(safe_name("com1"), "_com1");
+        assert_eq!(safe_name("LPT9."), "_LPT9");
+        assert_eq!(safe_name("Pip. . "), "Pip");
+        assert_eq!(safe_name("...   "), "Creature");
     }
 }

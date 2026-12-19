@@ -82,6 +82,41 @@ pub fn crossover_and_mutate(
         remaining -= n;
         true
     });
+    // Re-validate LimbJoint parents after MAX_SOURCE_VERTICES pruning and normalize
+    // anchors if SdfSpine x RiggedBase crossover mixed incompatible core types.
+    let valid_limbs: std::collections::BTreeSet<u32> =
+        attachments.iter().filter(|a| a.limb_chain.is_some()).map(|a| a.id).collect();
+    let is_rigged = matches!(core, BodyCore::RiggedBase { .. });
+    for att in &mut attachments {
+        if let AttachmentAnchor::LimbJoint { parent_attachment_id, radial_dir, .. } = &att.anchor {
+            if !valid_limbs.contains(parent_attachment_id) {
+                att.anchor = if is_rigged {
+                    AttachmentAnchor::BoneSocket { socket: "spine".into(), local_offset: [0.0; 3] }
+                } else {
+                    AttachmentAnchor::SdfSurface {
+                        spine_segment: max_segment.unwrap_or(0) / 2,
+                        t: 0.5,
+                        radial_dir: normalize_or(*radial_dir, [1., 0., 0.]),
+                        embed_depth: 0.03,
+                    }
+                };
+            }
+        }
+        match (&core, &mut att.anchor) {
+            (BodyCore::SdfSpine { .. }, AttachmentAnchor::BoneSocket { .. }) => {
+                att.anchor = AttachmentAnchor::SdfSurface {
+                    spine_segment: max_segment.unwrap_or(0) / 2,
+                    t: 0.5,
+                    radial_dir: [1.0, 0.0, 0.0],
+                    embed_depth: 0.03,
+                };
+            }
+            (BodyCore::RiggedBase { .. }, AttachmentAnchor::SdfSurface { .. } | AttachmentAnchor::Cage { .. }) => {
+                att.anchor = AttachmentAnchor::BoneSocket { socket: "spine".into(), local_offset: [0.0; 3] };
+            }
+            _ => {}
+        }
+    }
     let offspring = CreatureBlueprint {
         design,
         schema_version: CREATURE_BLUEPRINT_SCHEMA_VERSION,
@@ -352,9 +387,13 @@ fn blend_attachment(
     }
 
     if let (Some(ca), Some(cb)) = (&a.limb_chain, &b.limb_chain) {
+        let orig_effector = out.limb_chain.as_ref().map(|c| c.end_effector);
         let chain = blend_limb_chain(ca, cb, rng, mut_rate, delta);
         if out.design.joint_directions.len() != chain.segments.len() {
             out.design.joint_directions.clear();
+        }
+        if a.part_id != b.part_id || orig_effector != Some(chain.end_effector) {
+            out.design.tip_profile = None;
         }
         out.limb_chain = Some(chain);
     }

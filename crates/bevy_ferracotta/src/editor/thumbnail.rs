@@ -148,6 +148,7 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
             joints.push(at.to_array());
         }
         let view = match desc.default_role {
+            PartRole::Tail if desc.id == "tail-fin" => Quat::from_euler(EulerRot::XYZ, 0.45, -0.85, 2.2),
             PartRole::Tail => Quat::from_rotation_z(2.38),
             // A flipper is almost edge-on at the angle that separates the fingers.
             PartRole::ManipulatorLimb if chain.end_effector == EndEffectorKind::Flipper => {

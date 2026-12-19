@@ -999,7 +999,7 @@ impl CreatureBlueprint {
                             (n.stretch[2] * 1.02).clamp(0.35, 2.75),
                         ];
                     }
-                    *smooth_k = (*smooth_k * 0.78).clamp(MIN_SMOOTH_K, MAX_SMOOTH_K);
+                    *smooth_k = (*smooth_k * 1.18).clamp(MIN_SMOOTH_K, MAX_SMOOTH_K);
                 } else if let BodyCore::RiggedBase { bone_scales, .. } = &mut out.core {
                     bone_scales.insert("Head".into(), [1.32, 1.32, 1.30]);
                     bone_scales.insert("Ear.L".into(), [1.18, 1.15, 1.0]);
@@ -1024,6 +1024,7 @@ impl CreatureBlueprint {
                     } else {
                         let scale_mult = match att.role {
                             PartRole::VisionOrgan if att.part_id == "eye-dewdrop" => 1.025,
+                            PartRole::VisionOrgan if att.part_id == "eye-ember" => 1.04,
                             PartRole::VisionOrgan => 1.12,
                             PartRole::HearingOrgan if att.part_id == "ear-fan" => 0.785,
                             PartRole::HearingOrgan => 1.04,

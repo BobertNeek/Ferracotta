@@ -99,7 +99,7 @@ pub fn solve_fabrik(
         return solve_two_bone_ik(root, target, segment_lengths[0], segment_lengths[1], pole_dir).to_vec();
     }
 
-    let total_len: f32 = segment_lengths.iter().copied().sum();
+    let total_len: f32 = segment_lengths.iter().map(|&l| if l.is_finite() { l.max(1.0e-3) } else { 1.0e-3 }).sum();
     let to_target = sub(target, root);
     let dist = len(to_target);
     let dir = normalize_or(to_target, [0.0, -1.0, 0.0]);
@@ -111,8 +111,9 @@ pub fn solve_fabrik(
     let mut cur = root;
     for (i, &seg_len) in segment_lengths.iter().enumerate() {
         let bend = if i < segment_lengths.len() / 2 { 0.12 } else { -0.12 };
+        let seg_len = if seg_len.is_finite() { seg_len.max(1.0e-3) } else { 1.0e-3 };
         let step_dir = normalize_or(add(dir, scale(pole, bend)), dir);
-        cur = add(cur, scale(step_dir, seg_len.max(1.0e-3)));
+        cur = add(cur, scale(step_dir, seg_len));
         joints.push(cur);
     }
 
@@ -120,7 +121,8 @@ pub fn solve_fabrik(
         let mut p = root;
         joints[0] = root;
         for (i, &seg_len) in segment_lengths.iter().enumerate() {
-            p = add(p, scale(dir, seg_len.max(1.0e-3)));
+            let seg_len = if seg_len.is_finite() { seg_len.max(1.0e-3) } else { 1.0e-3 };
+            p = add(p, scale(dir, seg_len));
             joints[i + 1] = p;
         }
         return joints;
@@ -131,7 +133,7 @@ pub fn solve_fabrik(
         // Backward pass from target to root.
         joints[n - 1] = target;
         for i in (0..n - 1).rev() {
-            let seg_len = segment_lengths[i].max(1.0e-3);
+            let seg_len = if segment_lengths[i].is_finite() { segment_lengths[i].max(1.0e-3) } else { 1.0e-3 };
             let d = normalize_or(sub(joints[i], joints[i + 1]), [0.0, 1.0, 0.0]);
             joints[i] = add(joints[i + 1], scale(d, seg_len));
         }
@@ -139,7 +141,7 @@ pub fn solve_fabrik(
         // Forward pass pinning root back in place.
         joints[0] = root;
         for i in 0..n - 1 {
-            let seg_len = segment_lengths[i].max(1.0e-3);
+            let seg_len = if segment_lengths[i].is_finite() { segment_lengths[i].max(1.0e-3) } else { 1.0e-3 };
             let d = normalize_or(sub(joints[i + 1], joints[i]), [0.0, -1.0, 0.0]);
             joints[i + 1] = add(joints[i], scale(d, seg_len));
         }
@@ -606,7 +608,7 @@ fn solve_tail_chain(
             let pitch = match activity {
                 AnimationActivity::Afraid => -0.42,
                 AnimationActivity::Sleeping | AnimationActivity::Resting => -0.19,
-                _ => -0.48 * (frac * std::f32::consts::TAU).sin() + 0.64 * frac * frac,
+                _ => lerp(-0.14, 0.58, frac) - 0.14 * (frac * std::f32::consts::PI).sin(),
             };
             dir = normalize_or(
                 [

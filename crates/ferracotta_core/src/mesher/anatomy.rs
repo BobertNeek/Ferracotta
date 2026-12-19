@@ -295,10 +295,10 @@ pub(super) fn ear(id: &str, primary: V3, secondary: V3) -> BakedMesh {
             let z = 0.155 * arc + 0.029 * t;
             let dy = 0.038 * PI * (t * PI).cos() - 0.47 * t;
             let dz = 0.155 * 2.12 * rise + 0.029;
-            let r = (0.025 + 0.006 * (PI * t).sin()) * span * c / dy.hypot(dz).max(0.001);
+            let r = (0.034 + 0.010 * (PI * t).sin()) * span * c / dy.hypot(dz).max(0.001);
             // Ease out the fold before closing the tip so the final ring is planar.
             let fold = c.max(0.) * smooth(0.2, 0.8, t) * (1. - smooth(0.80, 1., t)) * span;
-            let width = 0.073 * span;
+            let width = 0.105 * span;
             let p = [-width * s + 0.022 * t, y + r * dz - 0.012 * fold, z - r * dy - 0.018 * fold];
             let edge = smooth(0.61, 0.98, s.abs()) * 0.25;
             (p, lerp3(primary, secondary, 0.2 + 0.47 * t + edge))
@@ -318,7 +318,7 @@ pub(super) fn ear(id: &str, primary: V3, secondary: V3) -> BakedMesh {
         let t = row as f32 / 22.0;
         let (s, c) = angle.sin_cos();
         let span = if id == "ear-round" {
-            (1.0 - (1.65 * t - 0.65).powi(2)).max(0.0002).sqrt()
+            (1.0 - (1.50 * t - 0.50).powi(2)).max(0.0004).sqrt()
         } else {
             (0.84 + 0.24 * (PI * t).sin()) * (1.0 - 0.995 * t.powf(1.8)).powf(0.65)
         };
@@ -449,13 +449,13 @@ pub fn bake_jaw(id: &str, coat: &CoatAppearance) -> Option<BakedMesh> {
     }
     if id == "mouth-beak" {
         return Some(bake_tapered_tube(
-            [0., -0.024, 0.01],
-            [0., -0.034, 0.132],
-            [0.052, 0.026],
-            [0.012, 0.008],
+            [0., -0.018, 0.010],
+            [0., -0.030, 0.140],
+            [0.056, 0.028],
+            [0.014, 0.010],
             [0.78, 0.56, 0.18],
             [0.56, 0.38, 0.12],
-            12,
+            18,
         ));
     }
     let (w, y, z, l, h, tint) = match id {

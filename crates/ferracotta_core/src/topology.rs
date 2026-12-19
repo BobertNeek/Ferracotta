@@ -47,8 +47,23 @@ pub fn unpair(bp: &mut CreatureBlueprint, id: u32, mirrored: bool) -> Change<u32
     if bp.attachments[i].symmetry != SymmetryMode::BilateralX {
         return Err("Select a mirror pair");
     }
-    if bp.attachments.len() >= MAX_ATTACHMENTS {
-        return Err("Separating the pair would exceed 32 parts");
+    let paired_children = bp
+        .attachments
+        .iter()
+        .filter(|a| {
+            a.symmetry != SymmetryMode::Single
+                && matches!(
+                    a.anchor,
+                    AttachmentAnchor::LimbJoint { parent_attachment_id, .. } if parent_attachment_id == id
+                )
+        })
+        .count();
+    if bp.attachments.len() + 1 + paired_children > MAX_ATTACHMENTS {
+        return Err(if paired_children > 0 {
+            "Separating the ornaments would exceed 32 parts"
+        } else {
+            "Separating the pair would exceed 32 parts"
+        });
     }
     let next = bp.next_attachment_id();
     let mut right = bp.attachments[i].clone();

@@ -796,4 +796,274 @@ mod tests {
         assert!(joints[1][0] > joints[0][0] + 0.08, "arthropod knee should arch outward");
         assert!(joints[2][0] > joints[0][0] + 0.05, "arthropod ankle should not S-kink inward");
     }
+
+    #[test]
+    fn wave3_genetics_topology_edit_part_ik_and_sculpt_invariants() {
+        // 1. Genetics crossover across unequal spine counts, blank × rigged, and SdfSpine × RiggedBase.
+        let mut rigged = CreatureBlueprint::preset_biped();
+        rigged.core = BodyCore::RiggedBase {
+            base_id: "base-test".into(),
+            slots: Default::default(),
+            bone_scales: Default::default(),
+        };
+        rigged.attachments.clear();
+        rigged.attachments.push(ModularAttachment {
+            design: Default::default(),
+            id: 1,
+            part_id: "horn-straight".into(),
+            role: PartRole::ArmorOrOrnament,
+            anchor: AttachmentAnchor::BoneSocket { socket: "head".into(), local_offset: [0.0, 0.1, 0.0] },
+            symmetry: SymmetryMode::Centerline,
+            scale: [1.0; 3],
+            rotation_xyz: [0.0; 3],
+            limb_chain: None,
+        });
+        let pairs = [
+            (CreatureBlueprint::preset_serpent(), CreatureBlueprint::preset_biped()),
+            (CreatureBlueprint::preset_blank(), CreatureBlueprint::preset_kilnivore()),
+            (CreatureBlueprint::preset_biped(), rigged.clone()),
+            (rigged, CreatureBlueprint::preset_quadruped()),
+        ];
+        for (idx, (a, b)) in pairs.iter().enumerate() {
+            for seed in 0..8u64 {
+                let child = crossover_and_mutate(a, b, seed + idx as u64 * 100, BreedingConfig::default());
+                assert!(
+                    child.validate().is_ok(),
+                    "crossover pair {idx} seed {seed} failed validation: {:?}",
+                    child.validate()
+                );
+            }
+        }
+
+        // 2. Genetics MAX_SOURCE_VERTICES pruning also drops orphaned LimbJoint children and clears mismatched tip_profile.
+        let big_src = std::sync::Arc::new(SourceMesh {
+            vertices: vec![[0.0, 0.0, 0.0]; 4200],
+            triangles: vec![[0, 1, 2]],
+            colors: Vec::new(),
+            rest: Vec::new(),
+            contacts: Vec::new(),
+        });
+        let mut p_heavy_a = CreatureBlueprint::preset_biped();
+        let mut p_heavy_b = CreatureBlueprint::preset_quadruped();
+        for att in &mut p_heavy_a.attachments {
+            if att.limb_chain.is_some() {
+                att.design.tip_profile = Some("foot-hoof".into());
+            }
+        }
+        for bp in [&mut p_heavy_a, &mut p_heavy_b] {
+            let limb_id = bp.next_attachment_id();
+            let mut limb = ModularAttachment {
+                design: PartDesign { source: Some(big_src.clone()), ..Default::default() },
+                id: limb_id,
+                part_id: "leg-stout".into(),
+                role: PartRole::LocomotionLimb,
+                anchor: AttachmentAnchor::SdfSurface {
+                    spine_segment: 0,
+                    t: 0.5,
+                    radial_dir: [1.0, 0.0, 0.0],
+                    embed_depth: 0.04,
+                },
+                symmetry: SymmetryMode::BilateralX,
+                scale: [1.0; 3],
+                rotation_xyz: [0.0; 3],
+                limb_chain: Some(LimbChain {
+                    segments: vec![LimbSegment { length: 0.25, start_radius: 0.06, end_radius: 0.04 }],
+                    pole_dir: [0.0, 0.0, -1.0],
+                    end_effector: EndEffectorKind::Paw,
+                }),
+            };
+            limb.design.tip_profile = Some("foot-paw".into());
+            bp.attachments.push(limb);
+            let child_id = bp.next_attachment_id();
+            bp.attachments.push(ModularAttachment {
+                design: Default::default(),
+                id: child_id,
+                part_id: "armor-shoulder".into(),
+                role: PartRole::ArmorOrOrnament,
+                anchor: AttachmentAnchor::LimbJoint {
+                    parent_attachment_id: limb_id,
+                    segment_index: 0,
+                    t: 0.8,
+                    radial_dir: [0.0, 1.0, 0.0],
+                    parent_mirrored: false,
+                },
+                symmetry: SymmetryMode::BilateralX,
+                scale: [1.0; 3],
+                rotation_xyz: [0.0; 3],
+                limb_chain: None,
+            });
+        }
+        let child = crossover_and_mutate(&p_heavy_a, &p_heavy_b, 77, BreedingConfig::default());
+        assert!(child.validate().is_ok(), "heavy crossover failed validation: {:?}", child.validate());
+
+        // 3. topology::unpair rejects atomically at MAX_ATTACHMENTS when paired children would overflow.
+        let mut full = CreatureBlueprint::preset_blank();
+        let limb_id = 1;
+        full.attachments.push(ModularAttachment {
+            design: Default::default(),
+            id: limb_id,
+            part_id: "arm-clawed".into(),
+            role: PartRole::ManipulatorLimb,
+            anchor: AttachmentAnchor::SdfSurface {
+                spine_segment: 0,
+                t: 0.5,
+                radial_dir: [1.0, 0.0, 0.0],
+                embed_depth: 0.03,
+            },
+            symmetry: SymmetryMode::BilateralX,
+            scale: [1.0; 3],
+            rotation_xyz: [0.0; 3],
+            limb_chain: Some(LimbChain {
+                segments: vec![LimbSegment { length: 0.22, start_radius: 0.05, end_radius: 0.035 }],
+                pole_dir: [0.0, 0.0, 1.0],
+                end_effector: EndEffectorKind::Hand,
+            }),
+        });
+        full.attachments.push(ModularAttachment {
+            design: Default::default(),
+            id: 2,
+            part_id: "armor-shoulder".into(),
+            role: PartRole::ArmorOrOrnament,
+            anchor: AttachmentAnchor::LimbJoint {
+                parent_attachment_id: limb_id,
+                segment_index: 0,
+                t: 0.7,
+                radial_dir: [0.0, 1.0, 0.0],
+                parent_mirrored: false,
+            },
+            symmetry: SymmetryMode::BilateralX,
+            scale: [1.0; 3],
+            rotation_xyz: [0.0; 3],
+            limb_chain: None,
+        });
+        while full.attachments.len() < crate::blueprint::MAX_ATTACHMENTS - 1 {
+            let next = full.next_attachment_id();
+            full.attachments.push(ModularAttachment {
+                design: Default::default(),
+                id: next,
+                part_id: "horn-straight".into(),
+                role: PartRole::ArmorOrOrnament,
+                anchor: AttachmentAnchor::SdfSurface {
+                    spine_segment: 0,
+                    t: 0.5,
+                    radial_dir: [0.0, 1.0, 0.0],
+                    embed_depth: 0.02,
+                },
+                symmetry: SymmetryMode::Centerline,
+                scale: [1.0; 3],
+                rotation_xyz: [0.0; 3],
+                limb_chain: None,
+            });
+        }
+        let snapshot = full.clone();
+        // Needs +2 slots (parent + paired child) but only 1 slot remains -> must error without mutating.
+        assert!(topology::unpair(&mut full, limb_id, false).is_err());
+        assert_eq!(full, snapshot);
+
+        // 4. PartBlueprint::from_attachment preserves embed_depth & symmetry for sculpted non-"mesh" parts.
+        let mut att = CreatureBlueprint::preset_biped().attachments[0].clone();
+        att.part_id = "ear-pointed".into();
+        att.symmetry = SymmetryMode::BilateralX;
+        att.anchor =
+            AttachmentAnchor::SdfSurface { spine_segment: 2, t: 0.6, radial_dir: [1.0, 0.0, 0.0], embed_depth: 0.077 };
+        att.design.source = Some(std::sync::Arc::new(SourceMesh {
+            vertices: vec![[0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [0.0, 0.1, 0.0], [0.0, 0.0, 0.1]],
+            triangles: vec![[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2]],
+            colors: Vec::new(),
+            rest: Vec::new(),
+            contacts: Vec::new(),
+        }));
+        let saved = PartBlueprint::from_attachment("Custom Ear", &att).unwrap();
+        let saved_embed = match saved.part.anchor {
+            AttachmentAnchor::SdfSurface { embed_depth, .. } => embed_depth,
+            _ => panic!("expected SdfSurface socket"),
+        };
+        assert!((saved_embed - 0.077).abs() < 1e-6);
+        assert_eq!(saved.part.symmetry, SymmetryMode::BilateralX);
+
+        // 5. edit::apply emits reusable PartBlueprint entries for clear_finish, symmetry, and rotation.
+        let base_bp = CreatureBlueprint::preset_biped();
+        let target_id = base_bp.attachments[0].id;
+        for json in [
+            format!(r#"{{"version":1,"operations":[{{"op":"part","target":{target_id},"clear_finish":true}}]}}"#),
+            format!(r#"{{"version":1,"operations":[{{"op":"part","target":{target_id},"symmetry":"centerline"}}]}}"#),
+            format!(r#"{{"version":1,"operations":[{{"op":"part","target":{target_id},"rotation":[0.1,0.2,0.3]}}]}}"#),
+        ] {
+            let edited = edit::apply(&base_bp, json.as_bytes(), |_| Err("unused".into())).unwrap();
+            assert!(!edited.parts.is_empty(), "Edited.parts missed {target_id} for {json}");
+        }
+
+        // 6. Blueprint validation rejects out-of-range roll_rad on a SourceMesh rest spine.
+        let mut bad_bp = CreatureBlueprint::preset_biped();
+        let mut bad_node = SpineNode::new([0.0, 0.2, 0.0], 0.15);
+        bad_node.roll_rad = 10.0;
+        bad_bp.design.source = Some(std::sync::Arc::new(SourceMesh {
+            vertices: vec![[0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [0.0, 0.1, 0.0]],
+            triangles: vec![[0, 1, 2]],
+            colors: Vec::new(),
+            rest: vec![bad_node, SpineNode::new([0.0, 0.5, 0.0], 0.15)],
+            contacts: Vec::new(),
+        }));
+        assert!(bad_bp.validate().is_err());
+
+        // 7. FABRIK handles zero and NaN segment lengths safely without NaNs.
+        for segs in [&[0.0f32, 0.0, 0.0][..], &[f32::NAN, 0.2, 0.2][..]] {
+            let solved = solve_fabrik([0.0, 0.5, 0.0], segs, [0.3, 0.1, -0.2], [0.0, 0.0, -1.0], 8);
+            assert_eq!(solved.len(), segs.len() + 1);
+            for j in solved {
+                assert!(j.iter().all(|v| v.is_finite()), "non-finite FABRIK joint {j:?}");
+            }
+        }
+
+        // 8. All Wave 3 curved-tube / sculpted parts have outward-aligned normals and finite meshes.
+        let coat = CoatAppearance::default();
+        for (id, role) in [
+            ("eye-compound", PartRole::VisionOrgan),
+            ("ear-frill", PartRole::HearingOrgan),
+            ("ear-floppy", PartRole::HearingOrgan),
+            ("ear-round", PartRole::HearingOrgan),
+            ("mouth-beak", PartRole::Mouth),
+            ("mouth-fangs", PartRole::Mouth),
+            ("mouth-grazer", PartRole::Mouth),
+            ("mouth-mandibles", PartRole::Mouth),
+            ("mouth-proboscis", PartRole::Mouth),
+            ("nose-pig", PartRole::ChemicalSensor),
+            ("nose-trunk", PartRole::ChemicalSensor),
+            ("nose-ridge", PartRole::ChemicalSensor),
+            ("antennae-feeler", PartRole::ChemicalSensor),
+            ("horn-antler", PartRole::ArmorOrOrnament),
+            ("horn-crown", PartRole::ArmorOrOrnament),
+            ("shell-spiral", PartRole::ArmorOrOrnament),
+            ("armor-scute", PartRole::ArmorOrOrnament),
+            ("slime-drip", PartRole::ArmorOrOrnament),
+            ("slime-mantle", PartRole::ArmorOrOrnament),
+            ("glow-bulb", PartRole::ArmorOrOrnament),
+        ] {
+            let m = bake_procedural_part_mesh(id, role, &coat);
+            assert!(!m.indices.is_empty(), "{id} baked empty mesh");
+            assert!(m.positions.iter().all(|p| p.iter().all(|v| v.is_finite())), "{id} has non-finite pos");
+            let mut aligned = 0usize;
+            let mut total = 0usize;
+            for tri in m.indices.chunks_exact(3) {
+                let (a, b, c) =
+                    (m.positions[tri[0] as usize], m.positions[tri[1] as usize], m.positions[tri[2] as usize]);
+                let fn_raw = math::cross(math::sub(b, a), math::sub(c, a));
+                if math::len(fn_raw) < 1e-9 {
+                    continue;
+                }
+                let avg_n = math::add(
+                    math::add(m.normals[tri[0] as usize], m.normals[tri[1] as usize]),
+                    m.normals[tri[2] as usize],
+                );
+                if math::dot(fn_raw, avg_n) > 0.0 {
+                    aligned += 1;
+                }
+                total += 1;
+            }
+            assert!(
+                total > 0 && (aligned as f32 / total as f32) >= 0.90,
+                "{id} outward winding ratio too low: {aligned}/{total}"
+            );
+        }
+    }
 }

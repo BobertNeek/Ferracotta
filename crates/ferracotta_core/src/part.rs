@@ -90,6 +90,10 @@ impl PartBlueprint {
         if let Some(mesh) = &a.design.source {
             if a.part_id != "mesh" {
                 let mut fitted = Self::from_mesh(name, (**mesh).clone())?;
+                if let AttachmentAnchor::SdfSurface { embed_depth, .. } = a.anchor {
+                    fitted.part.anchor = socket(embed_depth);
+                }
+                fitted.part.symmetry = a.symmetry;
                 fitted.part.scale = a.scale;
                 fitted.part.rotation_xyz = a.rotation_xyz;
                 fitted.part.design.frame = a.design.frame;

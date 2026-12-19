@@ -395,6 +395,7 @@ impl SourceMesh {
                     || !(0.04..=0.85).contains(&p.radius)
                     || p.stretch.iter().any(|v| !(0.35..=2.75).contains(v))
                     || !p.roll_rad.is_finite()
+                    || p.roll_rad.abs() > std::f32::consts::TAU
             })
         {
             return Err(BlueprintError::InvalidSource);

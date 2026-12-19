@@ -316,11 +316,14 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                     a.design.surface = surface;
                 }
                 if scale.is_some()
+                    || rotation.is_some()
+                    || symmetry.is_some()
                     || morph.is_some()
                     || pigment.is_some()
                     || surface.is_some()
                     || flipped.is_some()
                     || frame.is_some()
+                    || clear_finish
                 {
                     self.changed.insert(id);
                 }

@@ -50,7 +50,7 @@ pub(super) fn shaft(
         (56, 28)
     } else if slip {
         (56, 36)
-    } else if matches!(id, "leg-stubclaw" | "tail-scroll" | "leg-sock" | "arm-mitten" | "arm-relaxed") {
+    } else if matches!(id, "leg-stubclaw" | "tail-scroll" | "leg-sock" | "arm-mitten" | "arm-relaxed" | "leg-insect") {
         (24, 12)
     } else {
         (SIDES, STEPS)

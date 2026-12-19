@@ -149,7 +149,7 @@ pub(super) fn inspect(family: &CreatureBlueprint, form: CreatureFormId) -> Value
                 "id":a.id, "part":a.part_id, "role":a.role,"anchor":a.anchor, "symmetry":a.symmetry,
                 "scale":a.scale, "rotation_xyz":a.rotation_xyz,
                 "tag":a.design.tag,"region":bp.design.region(a),"morph":a.design.morph,"pigment":a.design.pigment,
-                "surface":a.design.surface,"flipped":a.design.flipped,"limb":a.limb_chain,
+                "surface":a.design.surface,"frame":a.design.frame,"flipped":a.design.flipped,"limb":a.limb_chain,
                 "joint_directions":a.design.joint_directions,
                 "tip_profile":a.design.tip_profile,
                 "vertices":a.design.source.as_ref().map(|s|s.vertices.len()),
@@ -181,6 +181,11 @@ pub(super) fn bundle(
     style: &StudioTheme,
 ) -> Result<(), String> {
     use std::fs;
+    if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if !parent.try_exists().map_err(|e| e.to_string())? {
+            return Err(format!("Parent directory {} does not exist", parent.display()));
+        }
+    }
     let tmp = dest.with_file_name(format!(
         ".ferracotta-{}-{}",
         std::process::id(),
@@ -253,11 +258,16 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
             return Err("Use --attach FILE.fpart with a creature to edit or export it".into());
         }
         let item = bevy_ferracotta::open_part(p)?;
+        let embed_depth = match item.part.anchor {
+            ferracotta_core::AttachmentAnchor::SdfSurface { embed_depth, .. } => Some(embed_depth),
+            _ => None,
+        };
         println!(
             "{}",
             json!({"ok":true,"name":item.name,"id":item.key(),"category":item.category(),
             "tag":item.part.design.tag,"part":item.part.part_id,"scale":item.part.scale,
-            "symmetry":item.part.symmetry,"role":item.part.role,"limb":item.part.limb_chain,
+            "symmetry":item.part.symmetry,"role":item.part.role,"frame":item.part.design.frame,
+            "embed_depth":embed_depth,"limb":item.part.limb_chain,
             "vertices":item.part.design.source.as_ref().map(|s|s.vertices.len())})
         );
         return Ok(Launch::Done);
@@ -369,7 +379,6 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
     }
     if let Some(path) = &options.export {
         if let Some(item) = extracted {
-            ids.push(lib.keep(&item)?);
             save_part(&item, path)?;
         } else {
             let output = if matches!(suffix(path).as_str(), "blend" | "glb") { subject } else { &bp };
@@ -381,10 +390,25 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         bundle(&bp, form, path, style)?;
     }
     if let Some(path) = &options.sheet {
-        let mut file =
-            std::fs::OpenOptions::new().create_new(true).write(true).open(path).map_err(|e| e.to_string())?;
-        use std::io::Write;
-        file.write_all(&view_sheet_with_theme(subject, 384, style)?).map_err(|e| e.to_string())?;
+        let bytes = view_sheet_with_theme(subject, 384, style)?;
+        let tmp = path.with_file_name(format!(
+            ".ferracotta-sheet-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos()
+        ));
+        let write_res = std::fs::write(&tmp, &bytes).map_err(|e| e.to_string());
+        if let Err(e) = write_res {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        if path.try_exists().map_err(|e| e.to_string())? {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("Choose a new destination. {} already exists", path.display()));
+        }
+        if let Err(e) = std::fs::rename(&tmp, path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.to_string());
+        }
     }
     let receipt = if headless || scripted || options.mode.is_some() || options.plan_in.is_some() {
         let mut report = inspect(&bp, form);

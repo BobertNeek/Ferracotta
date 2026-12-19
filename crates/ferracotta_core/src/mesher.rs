@@ -525,10 +525,26 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
         "eye-compound" => {
-            let mut m = bake_ellipsoid([0.0, 0.0, 0.018], [0.056, 0.046, 0.038], iris, 12, 8);
-            for (ox, oy) in [(-0.020, 0.014), (0.020, 0.014), (0.0, -0.016), (-0.018, -0.012), (0.018, -0.012)] {
-                let facet = bake_ellipsoid([ox, oy, 0.042], [0.018, 0.016, 0.014], secondary, 8, 6);
-                m.append(&facet);
+            let rim = lerp3(secondary, [0.08, 0.08, 0.10], 0.45);
+            let mut m = bake_ellipsoid([0.0, 0.0, 0.012], [0.060, 0.050, 0.026], rim, 14, 8);
+            m.append(&bake_ellipsoid([0.0, 0.0, 0.020], [0.055, 0.046, 0.036], iris, 14, 8));
+            // 19 hexagonal-grid ommatidia lenses seated over the curved corneal dome.
+            let hex_col_a = lerp3(iris, accent, 0.28);
+            let hex_col_b = lerp3(iris, secondary, 0.32);
+            let push_lens = |dst: &mut BakedMesh, nx: f32, ny: f32, r_lens: f32, col: [f32; 3]| {
+                let nz = (1.0 - (nx * nx + ny * ny).min(0.88)).sqrt();
+                let pos = [nx * 0.052, ny * 0.043, 0.020 + nz * 0.035];
+                dst.append(&bake_ellipsoid(pos, [r_lens, r_lens * 0.92, r_lens * 0.62], col, 8, 5));
+            };
+            push_lens(&mut m, 0.0, 0.0, 0.0115, hex_col_a);
+            for i in 0..6 {
+                let a = i as f32 * (TAU / 6.0);
+                push_lens(&mut m, a.cos() * 0.36, a.sin() * 0.36, 0.0108, hex_col_b);
+            }
+            for i in 0..12 {
+                let a = i as f32 * (TAU / 12.0) + TAU / 24.0;
+                let col = if i % 2 == 0 { hex_col_a } else { hex_col_b };
+                push_lens(&mut m, a.cos() * 0.70, a.sin() * 0.70, 0.0095, col);
             }
             m
         }
@@ -538,227 +554,241 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             anatomy::ear(part_id, primary, secondary)
         }
         "ear-frill" => {
-            let mut m = BakedMesh::empty();
+            // Swept axolotl/aquatic gill frill: fleshy root cushion + 3 gracefully arched fronds +
+            // scalloped translucent gill membrane spanning between fronds.
+            let mut m = bake_ellipsoid([-0.004, 0.0, 0.012], [0.022, 0.032, 0.022], primary, 10, 6);
+            let tip_col = lerp3(accent, secondary, 0.45);
+            let mut tips = [[0.0f32; 3]; 3];
+            let mut mids = [[0.0f32; 3]; 3];
             for i in 0_i32..3 {
-                let spread = (i as f32 - 1.0) * 0.055;
-                let frond = bake_tapered_tube(
-                    [0.0, 0.0, 0.0],
-                    [-0.015, spread, 0.18 + (1 - (i - 1).abs()) as f32 * 0.04],
-                    [0.016, 0.022],
-                    [0.008, 0.010],
-                    accent,
-                    secondary,
-                    8,
-                );
-                m.append(&frond);
+                let f = i as f32 - 1.0;
+                let reach = 0.185 + (1.0 - f.abs()) * 0.042;
+                let spread = f * 0.068;
+                let p0 = [0.0, f * 0.010, 0.0];
+                let p1 = [-0.014, spread * 0.36, reach * 0.38];
+                let p2 = [-0.036, spread * 0.76, reach * 0.74];
+                let p3 = [-0.052, spread, reach];
+                mids[i as usize] = p2;
+                tips[i as usize] = p3;
+                m.append(&bake_curved_tube(
+                    &[
+                        (p0, [0.014, 0.020], primary),
+                        (p1, [0.012, 0.017], accent),
+                        (p2, [0.009, 0.013], accent),
+                        (p3, [0.004, 0.006], tip_col),
+                    ],
+                    10,
+                ));
             }
+            let web_a = lerp3(accent, primary, 0.35);
+            let web_b = lerp3(accent, secondary, 0.55);
+            let notch0 = scale(add(mids[0], mids[1]), 0.48);
+            let notch1 = scale(add(mids[1], mids[2]), 0.48);
+            m.append(&bake_double_sided_fan_membrane(
+                [-0.004, 0.0, 0.015],
+                &[tips[0], notch0, tips[1], notch1, tips[2]],
+                web_a,
+                web_b,
+            ));
             m
         }
 
         "mouth-snout" => anatomy::muzzle(primary, accent),
         "mouth-beak" => {
-            // Upper hooked beak curves gently downward; lower mandible sits underneath (-Y).
-            let mut m = bake_tapered_tube(
-                [0.0, 0.012, 0.0],
-                [0.0, 0.004, 0.140],
-                [0.070, 0.054],
-                [0.026, 0.022],
-                [0.92, 0.72, 0.22],
-                [0.62, 0.42, 0.14],
-                10,
-            );
-            let amber = [0.62, 0.42, 0.14];
-            m.append(&bake_ellipsoid([0.0, 0.004, 0.140], [0.026, 0.022, 0.024], amber, 10, 6));
-            m.append(&bake_tapered_tube(
-                [0.0, 0.004, 0.140],
-                [0.0, -0.039, 0.182],
-                [0.026, 0.022],
-                [0.006, 0.006],
-                amber,
-                [0.36, 0.22, 0.08],
-                10,
+            // Smooth continuous hooked raptor beak + fleshy cere cushion at base.
+            let cere = lerp3(primary, [0.84, 0.68, 0.28], 0.55);
+            let gold = [0.92, 0.72, 0.22];
+            let amber = [0.68, 0.46, 0.15];
+            let tip_col = [0.34, 0.20, 0.07];
+            let mut m = bake_ellipsoid([0.0, 0.026, 0.016], [0.064, 0.038, 0.030], cere, 12, 6);
+            m.append(&bake_curved_tube(
+                &[
+                    ([0.0, 0.014, -0.006], [0.068, 0.052], gold),
+                    ([0.0, 0.016, 0.048], [0.054, 0.042], gold),
+                    ([0.0, 0.012, 0.102], [0.038, 0.032], lerp3(gold, amber, 0.5)),
+                    ([0.0, 0.000, 0.146], [0.022, 0.022], amber),
+                    ([0.0, -0.020, 0.174], [0.011, 0.012], lerp3(amber, tip_col, 0.6)),
+                    ([0.0, -0.042, 0.184], [0.004, 0.005], tip_col),
+                ],
+                12,
             ));
+            for side in [-1.0f32, 1.0] {
+                m.append(&bake_ellipsoid([side * 0.026, 0.030, 0.036], [0.008, 0.006, 0.010], tip_col, 8, 4));
+            }
             m
         }
         "mouth-fangs" => {
-            let mut m = bake_tapered_tube(
-                [0.0, 0.0, -0.01],
-                [0.0, 0.0, 0.145],
-                [0.108, 0.080],
-                [0.068, 0.050],
-                secondary,
-                secondary,
-                12,
+            // Rounded predator muzzle with sculpted whiskerpads, nose leather, and curved ivory fangs.
+            let mut m = bake_curved_tube(
+                &[
+                    ([0.0, 0.004, -0.014], [0.106, 0.076], primary),
+                    ([0.0, 0.006, 0.045], [0.094, 0.068], lerp3(primary, secondary, 0.45)),
+                    ([0.0, 0.002, 0.106], [0.076, 0.054], secondary),
+                    ([0.0, -0.006, 0.144], [0.054, 0.040], secondary),
+                ],
+                14,
             );
-            let nose = bake_ellipsoid([0.0, 0.024, 0.150], [0.034, 0.022, 0.022], [0.10, 0.09, 0.10], 10, 6);
-            // Saber fangs descend downward (-Y) from the upper jaw.
-            let fang_l = bake_tapered_tube(
-                [-0.036, -0.022, 0.125],
-                [-0.038, -0.084, 0.135],
-                [0.014, 0.014],
-                [0.003, 0.003],
-                [0.96, 0.94, 0.88],
-                [0.98, 0.97, 0.94],
-                8,
-            );
-            let fang_r = bake_tapered_tube(
-                [0.036, -0.022, 0.125],
-                [0.038, -0.084, 0.135],
-                [0.014, 0.014],
-                [0.003, 0.003],
-                [0.96, 0.94, 0.88],
-                [0.98, 0.97, 0.94],
-                8,
-            );
-            m.append(&nose);
-            m.append(&fang_l);
-            m.append(&fang_r);
+            for side in [-1.0f32, 1.0] {
+                m.append(&bake_ellipsoid([side * 0.034, -0.014, 0.130], [0.040, 0.028, 0.032], secondary, 10, 6));
+                m.append(&bake_curved_tube(
+                    &[
+                        ([side * 0.036, -0.018, 0.122], [0.014, 0.014], [0.95, 0.92, 0.85]),
+                        ([side * 0.038, -0.046, 0.132], [0.010, 0.011], [0.97, 0.95, 0.90]),
+                        ([side * 0.036, -0.074, 0.134], [0.006, 0.006], [0.98, 0.97, 0.94]),
+                        ([side * 0.034, -0.092, 0.128], [0.0025, 0.0025], [0.99, 0.98, 0.96]),
+                    ],
+                    10,
+                ));
+            }
+            m.append(&bake_ellipsoid([0.0, 0.022, 0.148], [0.034, 0.022, 0.024], [0.11, 0.09, 0.10], 10, 6));
             m
         }
         "mouth-grazer" => {
-            let mut m = bake_tapered_tube(
-                [0.0, 0.0, -0.01],
-                [0.0, -0.010, 0.135],
-                [0.102, 0.084],
-                [0.084, 0.060],
-                accent,
-                accent,
-                12,
+            // Soft rounded herbivore snout with contoured upper lip and recessed dark nostrils.
+            let soft = lerp3(primary, accent, 0.65);
+            let mut m = bake_curved_tube(
+                &[
+                    ([0.0, 0.004, -0.014], [0.100, 0.082], primary),
+                    ([0.0, 0.000, 0.046], [0.094, 0.074], soft),
+                    ([0.0, -0.008, 0.106], [0.086, 0.062], accent),
+                    ([0.0, -0.014, 0.140], [0.072, 0.048], accent),
+                ],
+                14,
             );
-            let lip = bake_ellipsoid([0.0, -0.020, 0.142], [0.082, 0.040, 0.038], accent, 10, 6);
-            let nostril_l = bake_ellipsoid([-0.032, 0.018, 0.152], [0.014, 0.010, 0.010], secondary, 8, 4);
-            let nostril_r = bake_ellipsoid([0.032, 0.018, 0.152], [0.014, 0.010, 0.010], secondary, 8, 4);
+            let lip = bake_ellipsoid([0.0, -0.022, 0.146], [0.078, 0.036, 0.034], accent, 12, 8);
+            let nostril_col = lerp3(secondary, [0.10, 0.08, 0.09], 0.65);
+            let nostril_l = bake_ellipsoid([-0.034, 0.014, 0.148], [0.014, 0.010, 0.012], nostril_col, 8, 5);
+            let nostril_r = bake_ellipsoid([0.034, 0.014, 0.148], [0.014, 0.010, 0.012], nostril_col, 8, 5);
             m.append(&lip);
             m.append(&nostril_l);
             m.append(&nostril_r);
             m
         }
         "mouth-mandibles" => {
-            let mut m = bake_ellipsoid([0.0, 0.0, 0.03], [0.072, 0.048, 0.042], secondary, 10, 6);
+            // Armored labrum plate + smooth curved opposing arthropod pincers with inner teeth.
+            let tip_col = lerp3(secondary, [0.10, 0.09, 0.10], 0.35);
+            let mut m = bake_ellipsoid([0.0, 0.004, 0.026], [0.074, 0.046, 0.040], secondary, 12, 6);
+            m.append(&bake_ellipsoid([0.0, 0.016, 0.052], [0.046, 0.024, 0.028], accent, 10, 6));
             for side in [-1.0f32, 1.0] {
-                let base = bake_tapered_tube(
-                    [side * 0.048, 0.0, 0.03],
-                    [side * 0.082, -0.010, 0.125],
-                    [0.024, 0.020],
-                    [0.016, 0.014],
-                    secondary,
+                m.append(&bake_curved_tube(
+                    &[
+                        ([side * 0.044, -0.002, 0.026], [0.024, 0.020], secondary),
+                        ([side * 0.076, -0.006, 0.078], [0.020, 0.017], lerp3(secondary, accent, 0.45)),
+                        ([side * 0.082, -0.010, 0.132], [0.016, 0.013], accent),
+                        ([side * 0.056, -0.014, 0.174], [0.010, 0.009], lerp3(accent, tip_col, 0.55)),
+                        ([side * 0.020, -0.016, 0.196], [0.004, 0.004], tip_col),
+                    ],
+                    10,
+                ));
+                // Inner serrated cutting tooth.
+                m.append(&bake_tapered_tube(
+                    [side * 0.068, -0.010, 0.128],
+                    [side * 0.044, -0.012, 0.142],
+                    [0.009, 0.008],
+                    [0.003, 0.003],
                     accent,
-                    8,
-                );
-                let pincer = bake_tapered_tube(
-                    [side * 0.082, -0.010, 0.125],
-                    [side * 0.024, -0.016, 0.195],
-                    [0.016, 0.014],
-                    [0.004, 0.004],
-                    accent,
-                    secondary,
-                    8,
-                );
-                m.append(&base);
-                m.append(&pincer);
+                    tip_col,
+                    6,
+                ));
             }
             m
         }
         "mouth-proboscis" => {
-            let mut m = bake_tapered_tube(
-                [0.0, 0.0, 0.0],
-                [0.0, -0.022, 0.13],
-                [0.045, 0.045],
-                [0.022, 0.022],
-                primary,
-                accent,
-                10,
-            );
-            let tip = bake_tapered_tube(
-                [0.0, -0.022, 0.13],
-                [0.0, -0.078, 0.24],
-                [0.022, 0.022],
-                [0.012, 0.012],
-                accent,
-                secondary,
-                8,
-            );
-            m.append(&tip);
+            // Smooth tapering curved nectar proboscis with soft basal collar.
+            let mut m = bake_ellipsoid([0.0, 0.0, 0.010], [0.050, 0.046, 0.024], primary, 10, 6);
+            m.append(&bake_curved_tube(
+                &[
+                    ([0.0, 0.0, 0.0], [0.042, 0.042], primary),
+                    ([0.0, -0.006, 0.062], [0.030, 0.030], lerp3(primary, accent, 0.45)),
+                    ([0.0, -0.024, 0.128], [0.021, 0.021], accent),
+                    ([0.0, -0.054, 0.190], [0.014, 0.014], lerp3(accent, secondary, 0.5)),
+                    ([0.0, -0.084, 0.236], [0.009, 0.009], secondary),
+                    ([0.0, -0.098, 0.250], [0.006, 0.006], secondary),
+                ],
+                12,
+            ));
             m
         }
 
         // --- NOSES & SENSES (6) ---
         "nose-button" => bake_ellipsoid([0.0, 0.0, 0.032], [0.040, 0.028, 0.034], [0.14, 0.11, 0.12], 10, 6),
         "nose-pig" => {
-            let mut m = bake_tapered_tube(
-                [0.0, 0.0, 0.0],
-                [0.0, 0.0, 0.088],
-                [0.062, 0.052],
-                [0.060, 0.048],
-                [0.92, 0.66, 0.66],
-                [0.94, 0.70, 0.70],
-                12,
+            // Contoured porcine snout flaring into a softly beveled disc with recessed dark nostrils.
+            let pink_base = [0.90, 0.62, 0.63];
+            let pink_disc = [0.95, 0.71, 0.72];
+            let mut m = bake_curved_tube(
+                &[
+                    ([0.0, 0.0, -0.006], [0.056, 0.046], pink_base),
+                    ([0.0, 0.0, 0.034], [0.054, 0.044], pink_base),
+                    ([0.0, 0.002, 0.074], [0.062, 0.050], pink_disc),
+                    ([0.0, 0.002, 0.088], [0.054, 0.044], pink_disc),
+                ],
+                14,
             );
-            let nl = bake_ellipsoid([-0.020, 0.0, 0.090], [0.012, 0.016, 0.008], [0.22, 0.12, 0.14], 8, 4);
-            let nr = bake_ellipsoid([0.020, 0.0, 0.090], [0.012, 0.016, 0.008], [0.22, 0.12, 0.14], 8, 4);
+            let nl = bake_ellipsoid([-0.020, 0.002, 0.089], [0.011, 0.016, 0.007], [0.22, 0.11, 0.14], 8, 5);
+            let nr = bake_ellipsoid([0.020, 0.002, 0.089], [0.011, 0.016, 0.007], [0.22, 0.11, 0.14], 8, 5);
             m.append(&nl);
             m.append(&nr);
             m
         }
         "nose-trunk" => {
-            let mut m = bake_tapered_tube(
-                [0.0, 0.0, 0.0],
-                [0.0, -0.035, 0.12],
-                [0.058, 0.054],
-                [0.038, 0.036],
-                primary,
-                accent,
-                10,
+            // Continuous sweeping elephant trunk curving downward and curling at the prehensile tip.
+            let mid_col = lerp3(primary, accent, 0.55);
+            let mut m = bake_curved_tube(
+                &[
+                    ([0.0, 0.006, -0.008], [0.060, 0.056], primary),
+                    ([0.0, -0.004, 0.054], [0.049, 0.046], lerp3(primary, mid_col, 0.45)),
+                    ([0.0, -0.032, 0.116], [0.039, 0.036], mid_col),
+                    ([0.0, -0.072, 0.172], [0.031, 0.029], lerp3(mid_col, secondary, 0.5)),
+                    ([0.0, -0.104, 0.214], [0.024, 0.023], secondary),
+                    ([0.0, -0.106, 0.242], [0.019, 0.018], lerp3(secondary, accent, 0.55)),
+                    ([0.0, -0.090, 0.252], [0.014, 0.013], accent),
+                ],
+                12,
             );
-            let mid = bake_tapered_tube(
-                [0.0, -0.035, 0.12],
-                [0.0, -0.105, 0.21],
-                [0.038, 0.036],
-                [0.026, 0.024],
-                accent,
-                secondary,
-                10,
-            );
-            let curl = bake_tapered_tube(
-                [0.0, -0.105, 0.21],
-                [0.0, -0.095, 0.245],
-                [0.026, 0.024],
-                [0.020, 0.018],
-                secondary,
-                accent,
-                8,
-            );
-            m.append(&mid);
-            m.append(&curl);
+            // Prehensile upper & lower trunk lip nibs.
+            m.append(&bake_ellipsoid([0.0, -0.080, 0.256], [0.010, 0.008, 0.011], accent, 8, 5));
+            m.append(&bake_ellipsoid([0.0, -0.096, 0.255], [0.009, 0.007, 0.009], secondary, 8, 5));
             m
         }
         "nose-ridge" => {
-            let mut m = bake_tapered_tube(
-                [0.0, 0.0, 0.0],
-                [0.0, -0.012, 0.11],
-                [0.044, 0.056],
-                [0.024, 0.032],
-                secondary,
-                primary,
-                10,
+            // Contoured dragon/reptile nasal bridge with sculpted keratin crest and subtle nostril flares.
+            let mut m = bake_curved_tube(
+                &[
+                    ([0.0, 0.004, -0.008], [0.048, 0.054], secondary),
+                    ([0.0, 0.002, 0.044], [0.040, 0.046], lerp3(secondary, primary, 0.45)),
+                    ([0.0, -0.006, 0.092], [0.030, 0.034], primary),
+                    ([0.0, -0.014, 0.116], [0.020, 0.022], primary),
+                ],
+                12,
             );
-            let crest = bake_ellipsoid([0.0, 0.022, 0.06], [0.016, 0.030, 0.062], accent, 8, 6);
-            m.append(&crest);
+            m.append(&bake_curved_tube(
+                &[
+                    ([0.0, 0.036, 0.012], [0.013, 0.022], accent),
+                    ([0.0, 0.042, 0.056], [0.011, 0.024], accent),
+                    ([0.0, 0.024, 0.098], [0.007, 0.014], secondary),
+                ],
+                8,
+            ));
+            for side in [-1.0f32, 1.0] {
+                m.append(&bake_ellipsoid([side * 0.022, 0.002, 0.092], [0.008, 0.007, 0.011], secondary, 8, 4));
+            }
             m
         }
         "antennae-feeler" => {
-            let mut m = bake_tapered_tube(
-                [0.0, 0.0, 0.0],
-                [0.0, 0.08, 0.18],
-                [0.018, 0.018],
-                [0.009, 0.009],
-                secondary,
-                accent,
-                8,
-            );
-            let bulb = bake_ellipsoid([0.0, 0.084, 0.188], [0.020, 0.020, 0.024], accent, 8, 6);
-            m.append(&bulb);
-            m
+            // Gracefully arching sensory antenna tapering into a soft teardrop sensory club.
+            let mid_col = lerp3(secondary, accent, 0.55);
+            bake_curved_tube(
+                &[
+                    ([0.0, 0.0, -0.004], [0.018, 0.018], secondary),
+                    ([0.0, 0.016, 0.056], [0.013, 0.013], lerp3(secondary, mid_col, 0.5)),
+                    ([0.0, 0.046, 0.118], [0.009, 0.009], mid_col),
+                    ([0.0, 0.082, 0.168], [0.008, 0.008], accent),
+                    ([0.0, 0.096, 0.188], [0.017, 0.017], accent),
+                    ([0.0, 0.102, 0.204], [0.008, 0.008], lerp3(accent, primary, 0.3)),
+                ],
+                10,
+            )
         }
         "whisker-tuft" => {
             let mut m = BakedMesh::empty();
@@ -918,45 +948,37 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             bake_tapered_tube([0.0, 0.0, 0.0], [0.0, 0.0, 0.28], [0.036, 0.036], [0.005, 0.005], accent, secondary, 10)
         }
         "horn-antler" => {
-            let mut m = bake_tapered_tube(
-                [0.0, 0.0, 0.0],
-                [0.0, 0.04, 0.18],
-                [0.028, 0.028],
-                [0.016, 0.016],
-                accent,
-                secondary,
+            // Sweeping organic antler: basal coronet burr, smoothly curving main beam, and 3 curved tines.
+            let mid_col = lerp3(accent, secondary, 0.5);
+            let mut m = bake_ellipsoid([0.0, 0.0, 0.008], [0.034, 0.034, 0.016], secondary, 10, 6);
+            m.append(&bake_curved_tube(
+                &[
+                    ([0.0, 0.0, 0.0], [0.026, 0.026], accent),
+                    ([0.004, 0.012, 0.068], [0.021, 0.021], lerp3(accent, mid_col, 0.5)),
+                    ([0.006, 0.032, 0.138], [0.017, 0.017], mid_col),
+                    ([0.014, 0.044, 0.214], [0.012, 0.012], lerp3(mid_col, secondary, 0.6)),
+                    ([0.028, 0.028, 0.296], [0.004, 0.004], secondary),
+                ],
+                10,
+            ));
+            // Brow tine curving outward & forward.
+            m.append(&bake_curved_tube(
+                &[
+                    ([0.004, 0.018, 0.092], [0.017, 0.017], accent),
+                    ([0.036, 0.044, 0.152], [0.012, 0.012], mid_col),
+                    ([0.068, 0.082, 0.222], [0.004, 0.004], secondary),
+                ],
                 8,
-            );
-            let b1 = bake_tapered_tube(
-                [0.0, 0.02, 0.10],
-                [0.065, 0.08, 0.22],
-                [0.018, 0.018],
-                [0.005, 0.005],
-                accent,
-                secondary,
+            ));
+            // Upper royal tine curving back & inward.
+            m.append(&bake_curved_tube(
+                &[
+                    ([0.006, 0.034, 0.160], [0.015, 0.015], mid_col),
+                    ([-0.020, 0.072, 0.226], [0.010, 0.010], lerp3(mid_col, secondary, 0.5)),
+                    ([-0.046, 0.112, 0.294], [0.004, 0.004], secondary),
+                ],
                 8,
-            );
-            let b2 = bake_tapered_tube(
-                [0.0, 0.04, 0.17],
-                [-0.045, 0.11, 0.29],
-                [0.015, 0.015],
-                [0.004, 0.004],
-                accent,
-                secondary,
-                8,
-            );
-            let b3 = bake_tapered_tube(
-                [0.0, 0.04, 0.18],
-                [0.030, 0.01, 0.30],
-                [0.014, 0.014],
-                [0.004, 0.004],
-                accent,
-                secondary,
-                8,
-            );
-            m.append(&b1);
-            m.append(&b2);
-            m.append(&b3);
+            ));
             m
         }
         "horn-rhino" => {
@@ -1006,20 +1028,29 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
         "horn-crown" => {
-            let mut m = BakedMesh::empty();
+            // Joined curved brow circlet uniting all 5 tapered crown spikes.
+            let mut band_pts = Vec::with_capacity(9);
+            for i in 0..9 {
+                let t = i as f32 / 8.0;
+                let angle = (t - 0.5) * 1.92;
+                let col = lerp3(secondary, accent, 1.0 - (t - 0.5).abs() * 1.4);
+                band_pts.push(([angle.sin() * 0.082, angle.cos() * 0.034, 0.010], [0.015, 0.018], col));
+            }
+            let mut m = bake_curved_tube(&band_pts, 10);
             for i in 0..5 {
                 let angle = (i as f32 - 2.0) * 0.42;
-                let h = 0.13 - (i as f32 - 2.0).abs() * 0.018;
-                let spike = bake_tapered_tube(
-                    [angle.sin() * 0.075, angle.cos() * 0.03, 0.0],
-                    [angle.sin() * 0.11, angle.cos() * 0.04, h],
-                    [0.018, 0.018],
-                    [0.004, 0.004],
-                    accent,
-                    secondary,
+                let h = 0.135 - (i as f32 - 2.0).abs() * 0.018;
+                let root = [angle.sin() * 0.078, angle.cos() * 0.032, 0.008];
+                let mid = [angle.sin() * 0.094, angle.cos() * 0.037, h * 0.52];
+                let tip = [angle.sin() * 0.112, angle.cos() * 0.042, h];
+                m.append(&bake_curved_tube(
+                    &[
+                        (root, [0.018, 0.018], accent),
+                        (mid, [0.012, 0.012], lerp3(accent, secondary, 0.45)),
+                        (tip, [0.004, 0.004], secondary),
+                    ],
                     8,
-                );
-                m.append(&spike);
+                ));
             }
             m
         }
@@ -1032,11 +1063,26 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
         "shell-spiral" => {
-            let mut m = bake_ellipsoid([0.0, 0.0, 0.09], [0.13, 0.15, 0.13], accent, 12, 8);
-            let w1 = bake_ellipsoid([0.035, 0.02, 0.13], [0.095, 0.105, 0.095], secondary, 10, 6);
-            let w2 = bake_ellipsoid([0.068, 0.035, 0.15], [0.056, 0.062, 0.056], accent, 10, 6);
-            m.append(&w1);
-            m.append(&w2);
+            // Swept logarithmic helical snail shell: flared dorsal aperture seating into the back
+            // and coiling 2.35 turns upward into a lateral apex spire.
+            let steps = 40usize;
+            let mut pts = Vec::with_capacity(steps + 1);
+            for i in 0..=steps {
+                let u = i as f32 / steps as f32;
+                let theta = -0.78 + u * TAU * 2.35;
+                let orbit = 0.092 * (1.0 - 0.80 * u);
+                let tube_r = 0.070 * (1.0 - 0.84 * u).max(0.08);
+                let x = -0.025 + u * 0.125;
+                let y = -orbit * theta.cos();
+                let z = 0.092 + orbit * theta.sin();
+                // Subtle ribbed whorl banding along the spiral coil.
+                let band = ((u * 14.0 * PI).sin() * 0.5 + 0.5) * 0.55;
+                let col = lerp3(accent, secondary, band);
+                pts.push(([x, y, z], [tube_r * 0.94, tube_r], col));
+            }
+            let mut m = bake_curved_tube(&pts, 14);
+            // Soft basal collar seating the shell smoothly onto the creature's back.
+            m.append(&bake_ellipsoid([-0.020, -0.028, 0.022], [0.098, 0.118, 0.036], secondary, 12, 6));
             m
         }
         "shell-spiked" => {
@@ -1088,18 +1134,25 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
         "armor-scute" => {
-            // Overlapping armadillo-style dorsal bands (ry=0.046 > half-spacing 0.0375).
-            let mut m = BakedMesh::empty();
+            // Arched overlapping armadillo-style dorsal armor bands curving over the spine.
+            let mut m = bake_ellipsoid([0.0, 0.0, 0.016], [0.135, 0.165, 0.026], secondary, 12, 6);
             for i in 0..4 {
-                let y = (i as f32 - 1.5) * 0.075;
-                let band = bake_ellipsoid(
-                    [0.0, y, 0.028],
-                    [0.15, 0.046, 0.048],
-                    if i % 2 == 0 { secondary } else { accent },
-                    10,
-                    6,
-                );
-                m.append(&band);
+                let y = (i as f32 - 1.5) * 0.072;
+                let width = 0.155 - (i as f32 - 1.5).abs() * 0.012;
+                let col_mid = if i % 2 == 0 { secondary } else { accent };
+                let col_edge = lerp3(col_mid, primary, 0.25);
+                let mut arc = Vec::with_capacity(7);
+                for k in 0..7 {
+                    let u = k as f32 / 6.0 * 2.0 - 1.0; // -1..1 across back
+                    let x = u * width;
+                    let arch_z = 0.048 - u * u * 0.046;
+                    let sweep_y = y - u * u * 0.018;
+                    let r_thick = 0.024 + (1.0 - u * u) * 0.012;
+                    let r_len = 0.038 + (1.0 - u * u) * 0.010;
+                    let col = lerp3(col_mid, col_edge, u.abs() * 0.7);
+                    arc.push(([x, sweep_y, arch_z], [r_thick, r_len], col));
+                }
+                m.append(&bake_curved_tube(&arc, 10));
             }
             m
         }
@@ -1159,17 +1212,20 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
 
         // --- SLIME & ORGANIC EXTRAS (5 non-limb) ---
         "slime-drip" => {
-            let mut m = bake_tapered_tube(
-                [0.0, 0.0, 0.0],
-                [0.0, -0.09, 0.10],
-                [0.038, 0.038],
-                [0.014, 0.014],
-                accent,
-                primary,
-                10,
-            );
-            let drop = bake_ellipsoid([0.0, -0.115, 0.11], [0.028, 0.036, 0.028], accent, 10, 6);
-            m.append(&drop);
+            // Continuous viscous teardrop drip with flared root puddle, pinched neck, heavy drop, and side bead.
+            let mut m = bake_ellipsoid([0.0, 0.008, 0.014], [0.048, 0.042, 0.020], accent, 10, 6);
+            m.append(&bake_curved_tube(
+                &[
+                    ([0.0, 0.004, 0.006], [0.038, 0.036], accent),
+                    ([0.0, -0.028, 0.042], [0.022, 0.022], lerp3(accent, primary, 0.35)),
+                    ([0.0, -0.068, 0.074], [0.013, 0.013], primary),
+                    ([0.0, -0.102, 0.096], [0.027, 0.027], lerp3(primary, accent, 0.55)),
+                    ([0.0, -0.128, 0.104], [0.024, 0.024], accent),
+                    ([0.0, -0.144, 0.105], [0.008, 0.008], accent),
+                ],
+                12,
+            ));
+            m.append(&bake_ellipsoid([0.034, -0.046, 0.048], [0.016, 0.022, 0.016], primary, 8, 6));
             m
         }
         "slime-blob" => {
@@ -1183,21 +1239,34 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
         "slime-mantle" => {
-            let mut m = bake_ellipsoid([0.0, 0.0, 0.032], [0.13, 0.15, 0.054], primary, 12, 8);
-            for i in 0..4 {
-                let x = (i as f32 - 1.5) * 0.055;
-                let drip = bake_tapered_tube(
-                    [x, -0.04, 0.042],
-                    [x * 1.05, -0.14, 0.068],
-                    [0.024, 0.022],
-                    [0.010, 0.010],
-                    primary,
-                    accent,
-                    8,
-                );
-                let bead = bake_ellipsoid([x * 1.05, -0.15, 0.072], [0.018, 0.022, 0.018], accent, 8, 6);
-                m.append(&drip);
-                m.append(&bead);
+            // Draped gelatinous cape with 5 varied curved viscous tendrils and bulbous droplet tips.
+            let mut m = bake_ellipsoid([0.0, 0.010, 0.030], [0.138, 0.148, 0.052], primary, 14, 8);
+            m.append(&bake_ellipsoid([0.0, 0.026, 0.052], [0.104, 0.108, 0.036], lerp3(primary, accent, 0.35), 12, 6));
+            for (i, &(x, drop_len, z_out)) in [
+                (-0.092f32, 0.118f32, 0.054f32),
+                (-0.046, 0.148, 0.066),
+                (0.0, 0.162, 0.072),
+                (0.046, 0.144, 0.064),
+                (0.092, 0.114, 0.052),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let sway = if i % 2 == 0 { 0.008 } else { -0.008 };
+                m.append(&bake_curved_tube(
+                    &[
+                        ([x, -0.022, 0.038], [0.024, 0.022], primary),
+                        (
+                            [x * 1.03 + sway * 0.5, -0.022 - drop_len * 0.42, z_out * 0.85],
+                            [0.014, 0.014],
+                            lerp3(primary, accent, 0.45),
+                        ),
+                        ([x * 1.06 + sway, -0.022 - drop_len * 0.78, z_out], [0.010, 0.010], accent),
+                        ([x * 1.06 + sway, -0.022 - drop_len, z_out + 0.004], [0.019, 0.019], accent),
+                        ([x * 1.06 + sway, -0.022 - drop_len - 0.014, z_out + 0.004], [0.007, 0.007], accent),
+                    ],
+                    10,
+                ));
             }
             m
         }
@@ -1205,17 +1274,23 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             bake_tapered_tube([0.0, 0.0, 0.0], [0.0, -0.05, 0.22], [0.022, 0.095], [0.008, 0.022], secondary, accent, 8)
         }
         "glow-bulb" => {
-            let mut m = bake_tapered_tube(
-                [0.0, 0.0, 0.0],
-                [0.0, -0.05, 0.18],
-                [0.014, 0.014],
-                [0.008, 0.008],
-                secondary,
-                secondary,
-                8,
+            // Gracefully arching anglerfish lure stalk + calyx collar + luminous lantern bulb.
+            let mut m = bake_curved_tube(
+                &[
+                    ([0.0, 0.0, 0.0], [0.016, 0.016], secondary),
+                    ([0.0, 0.018, 0.064], [0.012, 0.012], secondary),
+                    ([0.0, 0.010, 0.132], [0.009, 0.009], lerp3(secondary, accent, 0.35)),
+                    ([0.0, -0.028, 0.184], [0.008, 0.008], accent),
+                    ([0.0, -0.062, 0.204], [0.016, 0.016], accent),
+                ],
+                10,
             );
-            let orb = bake_ellipsoid([0.0, -0.06, 0.20], [0.036, 0.036, 0.040], [0.85, 0.98, 0.72], 12, 8);
+            let glow_core = [0.88, 0.99, 0.74];
+            let glow_tip = [0.70, 0.96, 0.56];
+            let orb = bake_ellipsoid([0.0, -0.076, 0.212], [0.034, 0.038, 0.036], glow_core, 12, 8);
+            let tip = bake_ellipsoid([0.0, -0.104, 0.216], [0.018, 0.022, 0.018], glow_tip, 10, 6);
             m.append(&orb);
+            m.append(&tip);
             m
         }
 
@@ -1296,12 +1371,13 @@ pub fn bake_limb_with_tip(
             [0.0, 0.0, 1.0]
         };
         let (t_right, t_up, t_fwd) = basis_from_forward(tip_dir);
+        let shaft_end = lerp3(primary, secondary, 0.71);
         let mut end_mesh = match chain.end_effector {
             EndEffectorKind::Talon | EndEffectorKind::Webbed | EndEffectorKind::Pad => {
-                let (foot_id, ankle_col, z_tuck) = match chain.end_effector {
-                    EndEffectorKind::Talon => ("foot-talon", secondary, 0.16),
-                    EndEffectorKind::Webbed => ("foot-webbed", primary, 0.28),
-                    _ => ("foot-pad", primary, 0.18),
+                let (foot_id, z_tuck) = match chain.end_effector {
+                    EndEffectorKind::Talon => ("foot-talon", 0.16),
+                    EndEffectorKind::Webbed => ("foot-webbed", 0.28),
+                    _ => ("foot-pad", 0.18),
                 };
                 let mut m = bake_fixed_part(foot_id, PartRole::LocomotionLimb, coat);
                 // Map local foot-* (+X left, +Y forward, +Z down) into creature limb-tip space
@@ -1318,7 +1394,7 @@ pub fn bake_limb_with_tip(
                 m.append(&bake_ellipsoid(
                     add(tip, [0.0, -r * 0.28, -r * 0.12]),
                     [r * 1.06, r * 0.72, r * 1.10],
-                    ankle_col,
+                    shaft_end,
                     12,
                     8,
                 ));
@@ -1361,11 +1437,11 @@ pub fn bake_limb_with_tip(
             }
             EndEffectorKind::Hand => anatomy::hand(tip, t_fwd, r, primary, secondary),
             EndEffectorKind::Hoof => {
-                // Sculpted fetlock collar enclosing shin end + flat-bottomed cloven two-toe dark keratin hoof.
+                // Sculpted fetlock collar matching the shin end + flat-bottomed cloven two-toe dark keratin hoof.
                 let mut m = bake_ellipsoid(
                     add(tip, [0.0, r * 0.16, -r * 0.04]),
                     [r * 1.08, r * 0.68, r * 1.08],
-                    secondary,
+                    shaft_end,
                     12,
                     8,
                 );
@@ -1379,7 +1455,7 @@ pub fn bake_limb_with_tip(
                         [tip[0] + side * r * 0.46, sole_y, tip[2] - r * 0.08],
                         [r * 0.44, r * 0.66],
                         [r * 0.50, r * 0.78],
-                        secondary,
+                        shaft_end,
                         hoof_col,
                         10,
                     );
@@ -1501,14 +1577,14 @@ pub fn bake_limb_with_tip(
                     let mut m = bake_ellipsoid(
                         add(tip, [0.0, -r * 0.28, -r * 0.12]),
                         [r * 1.06, r * 0.72, r * 1.10],
-                        secondary,
+                        shaft_end,
                         12,
                         8,
                     );
                     let blade = bake_ellipsoid(
                         add(tip, [0.0, -r * 0.62, -r * 1.55]),
                         [r * 1.65, r * 0.38, r * 2.20],
-                        secondary,
+                        shaft_end,
                         14,
                         8,
                     );
@@ -1526,8 +1602,8 @@ pub fn bake_limb_with_tip(
                     // Broad, solid swim flipper paddle for manipulator arms (symmetric left/right).
                     let side = if tip[0] < 0.0 { -1.0 } else { 1.0 };
                     let (blade_w, blade_n) = hand_axes(tip_dir, side);
-                    let mut m = bake_ellipsoid(tip, [r * 1.02, r * 0.88, r * 1.02], secondary, 10, 6);
-                    let mut paddle = bake_ellipsoid([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], secondary, 14, 10);
+                    let mut m = bake_ellipsoid(tip, [r * 1.02, r * 0.88, r * 1.02], shaft_end, 10, 6);
+                    let mut paddle = bake_ellipsoid([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], shaft_end, 14, 10);
                     let tip_col = lerp3(secondary, accent, 0.45);
                     for (p, (n, col)) in
                         paddle.positions.iter_mut().zip(paddle.normals.iter_mut().zip(paddle.colors.iter_mut()))
@@ -1552,7 +1628,7 @@ pub fn bake_limb_with_tip(
                             ),
                             blade_n,
                         );
-                        let c = lerp3(secondary, tip_col, (t * t).clamp(0.0, 1.0));
+                        let c = lerp3(shaft_end, tip_col, (t * t).clamp(0.0, 1.0));
                         *col = [c[0], c[1], c[2], 1.0];
                     }
                     // Ensure outward CCW winding matches the right-handed/mirrored basis.
@@ -1842,6 +1918,130 @@ fn bake_tapered_tube(
         } else {
             mesh.indices.extend_from_slice(&[end_center_idx, b, a]);
         }
+    }
+
+    mesh.recompute_bounds();
+    mesh
+}
+
+/// Sweep a closed, smooth, strictly outward-CCW elliptical tube along a sequence of
+/// `(center, [rx, ry], rgb)` rings using parallel-transport (Bishop) frames.
+pub fn bake_curved_tube(rings: &[([f32; 3], [f32; 2], [f32; 3])], slices: usize) -> BakedMesh {
+    let slices = slices.max(4);
+    if rings.len() < 2 {
+        return BakedMesh::empty();
+    }
+    let n = rings.len();
+    let mut tangents = Vec::with_capacity(n);
+    for i in 0..n {
+        let raw = if i == 0 {
+            sub(rings[1].0, rings[0].0)
+        } else if i == n - 1 {
+            sub(rings[n - 1].0, rings[n - 2].0)
+        } else {
+            sub(rings[i + 1].0, rings[i - 1].0)
+        };
+        let fallback = if i > 0 { tangents[i - 1] } else { [0.0, 0.0, 1.0] };
+        tangents.push(normalize_or(raw, fallback));
+    }
+
+    // Build parallel-transport right-handed frames `(right, up, fwd)` with `cross(right, up) = +fwd`.
+    let (mut right, mut up, f0) = basis_from_forward(tangents[0]);
+    if crate::math::dot(cross(right, up), f0) < 0.0 {
+        right = scale(right, -1.0);
+    }
+    let mut frames = Vec::with_capacity(n);
+    frames.push((right, up, tangents[0]));
+    for i in 1..n {
+        let f_prev = tangents[i - 1];
+        let f_curr = tangents[i];
+        let axis = cross(f_prev, f_curr);
+        let axis_len = len(axis);
+        if axis_len > 1.0e-5 {
+            let k = scale(axis, 1.0 / axis_len);
+            let cos_a = crate::math::dot(f_prev, f_curr).clamp(-1.0, 1.0);
+            let (s, c) = (cos_a.acos() * 0.5).sin_cos();
+            let q = [k[0] * s, k[1] * s, k[2] * s, c];
+            right = normalize_or(crate::math::quat_rotate(q, right), right);
+        }
+        // Re-orthonormalize strictly against `f_curr`.
+        right = normalize_or(sub(right, scale(f_curr, crate::math::dot(right, f_curr))), right);
+        up = normalize_or(cross(f_curr, right), up);
+        frames.push((right, up, f_curr));
+    }
+
+    let mut mesh = BakedMesh::empty();
+    let stride = slices + 1;
+    for (r, &(center, radii, rgb)) in rings.iter().enumerate() {
+        let (rx, ry) = (radii[0].max(1.0e-4), radii[1].max(1.0e-4));
+        let (fr, fu, ff) = frames[r];
+        let v = r as f32 / (n - 1) as f32;
+        let color = [rgb[0], rgb[1], rgb[2], 1.0];
+        let slope_r = if r == 0 {
+            let d = len(sub(rings[1].0, rings[0].0)).max(1.0e-4);
+            (rings[0].1[0] - rings[1].1[0]) / d
+        } else if r == n - 1 {
+            let d = len(sub(rings[n - 1].0, rings[n - 2].0)).max(1.0e-4);
+            (rings[n - 2].1[0] - rings[n - 1].1[0]) / d
+        } else {
+            let d = len(sub(rings[r + 1].0, rings[r - 1].0)).max(1.0e-4);
+            (rings[r - 1].1[0] - rings[r + 1].1[0]) / d
+        };
+        for s in 0..=slices {
+            let u = s as f32 / slices as f32;
+            let theta = u * TAU;
+            let (sin_t, cos_t) = theta.sin_cos();
+            let radial = add(scale(fr, cos_t * rx), scale(fu, sin_t * ry));
+            let pos = add(center, radial);
+            let normal = normalize_or(
+                add(add(scale(fr, cos_t / rx), scale(fu, sin_t / ry)), scale(ff, slope_r / rx.max(ry))),
+                ff,
+            );
+            mesh.positions.push(pos);
+            mesh.normals.push(normal);
+            mesh.uvs.push([u, v]);
+            mesh.colors.push(color);
+            mesh.joint_indices.push([0, 0, 0, 0]);
+            mesh.joint_weights.push([1.0, 0.0, 0.0, 0.0]);
+        }
+    }
+
+    // Because `cross(right, up) = +fwd`, `[a, b, c, a, c, d]` is strictly outward CCW.
+    for r in 0..(n - 1) {
+        for s in 0..slices {
+            let a = (r * stride + s) as u32;
+            let b = (r * stride + s + 1) as u32;
+            let c = ((r + 1) * stride + s + 1) as u32;
+            let d = ((r + 1) * stride + s) as u32;
+            mesh.indices.extend_from_slice(&[a, b, c, a, c, d]);
+        }
+    }
+
+    // Closed start cap (normal -f0).
+    let start_idx = mesh.positions.len() as u32;
+    let (p0, _, rgb0) = rings[0];
+    mesh.positions.push(p0);
+    mesh.normals.push(scale(frames[0].2, -1.0));
+    mesh.uvs.push([0.5, 0.0]);
+    mesh.colors.push([rgb0[0], rgb0[1], rgb0[2], 1.0]);
+    mesh.joint_indices.push([0, 0, 0, 0]);
+    mesh.joint_weights.push([1.0, 0.0, 0.0, 0.0]);
+    for s in 0..slices as u32 {
+        mesh.indices.extend_from_slice(&[start_idx, s + 1, s]);
+    }
+
+    // Closed end cap (normal +f_last).
+    let end_idx = mesh.positions.len() as u32;
+    let (pn, _, rgbn) = rings[n - 1];
+    mesh.positions.push(pn);
+    mesh.normals.push(frames[n - 1].2);
+    mesh.uvs.push([0.5, 1.0]);
+    mesh.colors.push([rgbn[0], rgbn[1], rgbn[2], 1.0]);
+    mesh.joint_indices.push([0, 0, 0, 0]);
+    mesh.joint_weights.push([1.0, 0.0, 0.0, 0.0]);
+    let last_ring = ((n - 1) * stride) as u32;
+    for s in 0..slices as u32 {
+        mesh.indices.extend_from_slice(&[end_idx, last_ring + s, last_ring + s + 1]);
     }
 
     mesh.recompute_bounds();

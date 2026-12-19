@@ -342,8 +342,31 @@ pub fn run(desktop: bool, dialogs: bool) -> AppExit {
             rfd::MessageDialog::new().set_title("Ferracotta Studio").set_level(level).set_description(message).show();
         }
     };
-    if args.iter().any(|s| s == "--help" || s == "-h" || s == "--version") {
-        let message = if args.iter().any(|s| s == "--version") { env!("CARGO_PKG_VERSION") } else { HELP };
+    let mut help_or_version: Option<&'static str> = None;
+    {
+        let mut iter = args.iter();
+        while let Some(arg) = iter.next() {
+            let s = arg.to_string_lossy();
+            match s.as_ref() {
+                "--help" | "-h" => {
+                    help_or_version = Some(HELP);
+                    break;
+                }
+                "--version" => {
+                    help_or_version = Some(env!("CARGO_PKG_VERSION"));
+                    break;
+                }
+                "--template" | "--theme" | "--icons" | "--export-icons" | "--open" | "--starter" | "--export"
+                | "--capture" | "--capture-showcase" | "--plan-in" | "--plan-out" | "--label" | "--category"
+                | "--type" | "--form" | "--search" | "--apply" | "--library" | "--bundle" | "--sheet" | "--as"
+                | "--part-id" | "--attach" | "--at" | "--pose" | "--time" | "--view" | "--size" => {
+                    let _ = iter.next();
+                }
+                _ => {}
+            }
+        }
+    }
+    if let Some(message) = help_or_version {
         println!("{message}");
         show(message, rfd::MessageLevel::Info);
         return AppExit::Success;
@@ -378,11 +401,7 @@ fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
     if appearance::discover(&options, desktop)? {
         return Ok(AppExit::Success);
     }
-    let style = if options.list || options.schema {
-        bevy_ferracotta::StudioTheme::default()
-    } else {
-        appearance::theme(&options, &parts::root(options.library.clone(), desktop))?
-    };
+    let style = appearance::theme(&options, &parts::root(options.library.clone(), desktop))?;
     let (initial_blueprint, save_path, queued, proposal, form, receipt) =
         match parts::prepare(&options, desktop, &style)? {
             parts::Launch::Start { family, save, queued, form, receipt } => {
