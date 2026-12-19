@@ -75,6 +75,20 @@ pub struct BodyDesign {
     pub regions: Vec<crate::SurfaceRegion>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachmentFrame {
+    #[default]
+    Standard,
+    Dorsal,
+}
+
+impl AttachmentFrame {
+    pub fn is_standard(&self) -> bool {
+        matches!(self, Self::Standard)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PartDesign {
@@ -89,6 +103,9 @@ pub struct PartDesign {
     /// style even when both tips use the same kind of grip.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tip_profile: Option<String>,
+    /// Surface tangent-frame convention for this attachment.
+    #[serde(default, skip_serializing_if = "AttachmentFrame::is_standard")]
+    pub frame: AttachmentFrame,
     /// Reflect local geometry without turning a part upside down.
     pub flipped: bool,
     /// A bend, a flare and a twist in the attachment's local frame.

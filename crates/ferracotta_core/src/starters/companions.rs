@@ -36,7 +36,7 @@ pub(crate) fn companion_parts() -> [PartDescriptor; 16] {
         piece("mouth-kit", "Kit smile", "Mouths", Mouth, Centerline, 0.056, None),
         piece("mouth-whisker", "Whisker smile", "Mouths", Mouth, Centerline, 0.056, None),
         piece("mouth-skipper", "Skipper smile", "Mouths", Mouth, Centerline, 0.056, None),
-        piece("tuft-forelock", "Windswept forelock", "Slime & Extra", ArmorOrOrnament, Centerline, 0.046, None),
+        piece("tuft-forelock", "Windswept forelock", "Slime & Extra", ArmorOrOrnament, Centerline, 0.024, None),
         piece("tuft-bib", "Chest ruff", "Slime & Extra", ArmorOrOrnament, Centerline, 0.032, None),
         piece("mark-pearls", "Sea sparkle", "Slime & Extra", ArmorOrOrnament, BilateralX, 0.005, None),
         piece("fin-sunset", "Sunset sail", "Tails & Wings", WingOrFin, Centerline, 0.031, None),
@@ -138,12 +138,12 @@ impl CreatureBlueprint {
             core: BodyCore::SdfSpine { nodes, smooth_k: 0.069 },
             attachments: vec![
                 mount(1, "eye-dewdrop", 1., [0.397, 0.161, -0.769], [0.41, 0.038, -1.]),
-                mount(2, "ear-brush", 1., [0.574, 0.51, 0.149], SIDE),
+                mount(2, "ear-brush", 1., [0.574, 0.51, 0.149], [0.5, 0.8660254, 0.]),
                 mount(3, "mouth-kit", 1., [0., -0.298, -0.647], FRONT),
                 mount(4, "arm-mitten", 0.506, [0.85, 0., -0.24], [1., 0., -0.18]),
                 mount(5, "leg-sock", 0., [0.692, -0.157, 0.], SIDE),
                 mount(6, "tail-brush", 0., [0., 0.01, 0.736], [0., 0., 1.]),
-                mount(7, "tuft-forelock", 1., [0., 0.794, -0.368], FRONT),
+                mount(7, "tuft-forelock", 1., [0., 0.5736, -0.368], [0., 1., 0.]),
                 mount(8, "tuft-bib", 0.52, [0., 0.108, -0.768], FRONT),
             ],
             coat: CoatAppearance {

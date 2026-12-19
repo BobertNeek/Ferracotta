@@ -243,7 +243,7 @@ fn at(part: &ModularAttachment, normal: V, mirror: bool, offset: V, point: V) ->
         euler[1] *= -1.;
         euler[2] *= -1.;
     }
-    let rot = quat_mul(attachment_frame_quat(normal), quat_from_euler_xyz(euler));
+    let rot = quat_mul(part.frame_quat(normal), quat_from_euler_xyz(euler));
     add(point, quat_rotate(rot, mul_elem(offset, part.scale)))
 }
 fn mounted(mut m: BakedMesh, part: &ModularAttachment, p: V, n: V, mirror: bool) -> BakedMesh {
@@ -256,7 +256,7 @@ fn mounted(mut m: BakedMesh, part: &ModularAttachment, p: V, n: V, mirror: bool)
         euler[1] *= -1.;
         euler[2] *= -1.;
     }
-    let q = quat_mul(attachment_frame_quat(n), quat_from_euler_xyz(euler));
+    let q = quat_mul(part.frame_quat(n), quat_from_euler_xyz(euler));
     for (pos, normal) in m.positions.iter_mut().zip(&mut m.normals) {
         *pos = add(p, quat_rotate(q, mul_elem(*pos, part.scale)));
         *normal = quat_rotate(q, mul_elem(*normal, part.scale.map(f32::recip)));

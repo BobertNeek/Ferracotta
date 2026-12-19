@@ -311,7 +311,7 @@ pub fn solve_creature_pose(
     for att in &blueprint.attachments {
         let Some(chain) = &att.limb_chain else {
             if let Some(source) = att.design.source.as_ref().filter(|s| !s.contacts.is_empty()) {
-                use crate::math::{attachment_frame_quat, mul_elem, quat_from_euler_xyz, quat_mul, quat_rotate};
+                use crate::math::{mul_elem, quat_from_euler_xyz, quat_mul, quat_rotate};
                 let (lo, hi) = source
                     .contact_points()
                     .fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), v| (a.min(v[2]), b.max(v[2])));
@@ -321,7 +321,7 @@ pub fn solve_creature_pose(
                         euler[1] *= -1.;
                         euler[2] *= -1.;
                     }
-                    let q = quat_mul(attachment_frame_quat(point.normal), quat_from_euler_xyz(euler));
+                    let q = quat_mul(att.frame_quat(point.normal), quat_from_euler_xyz(euler));
                     let sample = sdf.sample(point.position);
                     let mut root = point.position;
                     for (i, weight) in sample.joint_indices.into_iter().zip(sample.joint_weights) {
@@ -390,8 +390,9 @@ pub fn solve_creature_pose(
                     // must have room to unfold below the old floor. Apply
                     // ground_y once, after all contact points are known.
                     let stance_y = root[1] - total_len * 0.86;
+                    let splay = if att.part_id == "leg-insect" { 0.36 } else { 0.18 };
                     let rest_foot =
-                        authored_tip.unwrap_or([root[0] + pt.normal[0] * total_len * 0.18, stance_y, root[2]]);
+                        authored_tip.unwrap_or([root[0] + pt.normal[0] * total_len * splay, stance_y, root[2]]);
 
                     let target = match activity {
                         AnimationActivity::Moving => {
@@ -410,6 +411,15 @@ pub fn solve_creature_pose(
 
                     if let Some(joints) = rest.filter(|_| target == rest_foot) {
                         joints
+                    } else if att.part_id == "leg-insect" && seg_lengths.len() == 3 {
+                        // Crisp two-stage arthropod arch: high outward-angled femur knee, then
+                        // convex outward/forward tibia-tarsus drop (avoids FABRIK S-curve kinks).
+                        let side = if pt.mirrored { -1.0 } else { 1.0 };
+                        let lower_span = (seg_lengths[1] + seg_lengths[2]) * 0.94;
+                        let upper = solve_two_bone_ik(root, target, seg_lengths[0], lower_span, pole);
+                        let lower_pole = [side * 0.45, 0.15, -0.88];
+                        let lower = solve_two_bone_ik(upper[1], target, seg_lengths[1], seg_lengths[2], lower_pole);
+                        vec![upper[0], upper[1], lower[1], lower[2]]
                     } else {
                         solve_fabrik(root, &seg_lengths, target, pole, 6)
                     }

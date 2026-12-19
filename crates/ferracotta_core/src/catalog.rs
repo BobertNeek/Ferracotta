@@ -703,7 +703,7 @@ impl PartCatalog {
                     LimbSegment::new(0.22, 0.034, 0.024),
                     LimbSegment::new(0.20, 0.024, 0.015),
                 ],
-                pole_dir: [0.75, 0.65, 0.0],
+                pole_dir: [0.78, 0.58, -0.24],
                 end_effector: EndEffectorKind::Claw,
             }),
             0.0036,

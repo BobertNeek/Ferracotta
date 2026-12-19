@@ -2,7 +2,7 @@
 //! Run from the checkout with:
 //!   cargo run --locked --release -p ferracotta --example prepare_samples -- --write
 use bevy_ferracotta::editor::{creature_parts, decode_card, encode_card, open_blueprint, open_part};
-use ferracotta_core::{PartBlueprint, PartCategory, PartTag, SocketAlignment};
+use ferracotta_core::{PartBlueprint, PartCategory, PartTag, SocketAlignment, SymmetryMode};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -26,6 +26,7 @@ struct Spec {
     label: &'static str,
     category: PartCategory,
     paired: bool,
+    symmetry: SymmetryMode,
     align: SocketAlignment,
     extent: f32,
     embed: f32,
@@ -37,6 +38,7 @@ fn curate(source: &BTreeMap<String, PartBlueprint>, spec: &Spec) -> Result<PartB
     let mut tag = PartTag::new(spec.label, spec.category);
     tag.paired = spec.paired;
     item.set_tag(tag).map_err(|e| format!("{}: {e}", spec.stem))?;
+    item.part.symmetry = spec.symmetry;
     Ok(item)
 }
 
@@ -82,9 +84,10 @@ fn main() -> Result<(), String> {
             label: "Tufted Forest ear",
             category: PartCategory::Ears,
             paired: true,
+            symmetry: SymmetryMode::BilateralX,
             align: SocketAlignment::UprightEar,
-            extent: 0.25,
-            embed: 0.032,
+            extent: 0.21,
+            embed: 0.044,
         },
         Spec {
             id: "pip-ear",
@@ -92,6 +95,7 @@ fn main() -> Result<(), String> {
             label: "Broad Fennec ear",
             category: PartCategory::Ears,
             paired: true,
+            symmetry: SymmetryMode::BilateralX,
             align: SocketAlignment::SideEar,
             extent: 0.27,
             embed: 0.028,
@@ -102,6 +106,7 @@ fn main() -> Result<(), String> {
             label: "Shaggy crown",
             category: PartCategory::Head,
             paired: false,
+            symmetry: SymmetryMode::Centerline,
             align: SocketAlignment::TopCrown,
             extent: 0.27,
             embed: 0.022,
@@ -112,6 +117,7 @@ fn main() -> Result<(), String> {
             label: "Spiked head crest",
             category: PartCategory::Head,
             paired: false,
+            symmetry: SymmetryMode::Centerline,
             align: SocketAlignment::TopCrown,
             extent: 0.22,
             embed: 0.022,
@@ -122,6 +128,7 @@ fn main() -> Result<(), String> {
             label: "Plume tail",
             category: PartCategory::Tails,
             paired: false,
+            symmetry: SymmetryMode::Centerline,
             align: SocketAlignment::RearTail,
             extent: 0.42,
             embed: 0.030,
@@ -132,6 +139,7 @@ fn main() -> Result<(), String> {
             label: "Curled kit tail",
             category: PartCategory::Tails,
             paired: false,
+            symmetry: SymmetryMode::Centerline,
             align: SocketAlignment::RearTail,
             extent: 0.36,
             embed: 0.028,
@@ -142,9 +150,10 @@ fn main() -> Result<(), String> {
             label: "Fluffy chest ruff",
             category: PartCategory::Slime,
             paired: false,
-            align: SocketAlignment::Front,
+            symmetry: SymmetryMode::Centerline,
+            align: SocketAlignment::FrontDrape,
             extent: 0.30,
-            embed: 0.022,
+            embed: 0.012,
         },
         Spec {
             id: "ochre-nose",
@@ -152,6 +161,7 @@ fn main() -> Result<(), String> {
             label: "Sculpted kit nose",
             category: PartCategory::Noses,
             paired: false,
+            symmetry: SymmetryMode::Centerline,
             align: SocketAlignment::Front,
             extent: 0.095,
             embed: 0.015,

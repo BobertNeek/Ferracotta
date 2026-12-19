@@ -352,14 +352,13 @@ pub(crate) fn visual_transform(
 }
 
 pub(crate) fn attachment_transform(
+    att: &ferracotta_core::ModularAttachment,
     pos: [f32; 3],
     normal: [f32; 3],
     mirrored: bool,
-    rotation_xyz: [f32; 3],
-    scale_arr: [f32; 3],
 ) -> Transform {
-    let align = math::attachment_frame_quat(normal);
-    let mut euler = rotation_xyz;
+    let align = att.frame_quat(normal);
+    let mut euler = att.rotation_xyz;
     if mirrored {
         euler[1] = -euler[1];
         euler[2] = -euler[2];
@@ -368,7 +367,7 @@ pub(crate) fn attachment_transform(
     let q = math::quat_mul(align, extra);
     let rot = Quat::from_xyzw(q[0], q[1], q[2], q[3]).normalize();
     // Keep strictly positive scale so triangle winding is never inverted under back-face culling!
-    let scale = Vec3::from_array(scale_arr);
+    let scale = Vec3::from_array(att.scale);
     Transform { translation: Vec3::from_array(pos), rotation: rot, scale }
 }
 

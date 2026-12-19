@@ -6,7 +6,9 @@ mod classification;
 pub use classification::{PartCategory, PartTag};
 pub mod design;
 pub mod edit;
-pub use design::{BodyDesign, BrushKind, FinishMask, PartDesign, SourceMesh, Stamp, MAX_SOURCE_VERTICES, MAX_STAMPS};
+pub use design::{
+    AttachmentFrame, BodyDesign, BrushKind, FinishMask, PartDesign, SourceMesh, Stamp, MAX_SOURCE_VERTICES, MAX_STAMPS,
+};
 pub mod genetics;
 pub mod glb;
 pub use glb::export_glb;
@@ -489,5 +491,172 @@ mod tests {
         let pts = resolve_limb_joint_points(&bp, &pose, &single_limb_child.anchor, single_limb_child.symmetry);
         assert_eq!(pts.len(), 1);
         assert!(pts[0].mirrored, "Single LimbJoint must preserve parent_mirrored=true side");
+    }
+
+    #[test]
+    fn dorsal_frame_and_orientation_invariants_hold() {
+        // 1. dorsal_frame_quat never flips across the |normal.y| = 0.96 seam on upper or lower hemisphere.
+        for normal in [
+            [0.0, 1.0, 0.0],
+            [0.0, 0.85, -0.52],
+            [0.0, 0.85, 0.52],
+            [0.0, 0.65, -0.76],
+            [0.0, -1.0, 0.0],
+            [0.5, -0.8, -0.3],
+            [-0.5, -0.8, -0.3],
+        ] {
+            let q = math::dorsal_frame_quat(normal);
+            let fwd = math::quat_rotate(q, [0.0, 1.0, 0.0]);
+            assert!(fwd[2] < -0.5, "dorsal_frame_quat({normal:?}) flipped local +Y -> {fwd:?}");
+        }
+        // Chest normal (|normal.z| >= 0.96) keeps local +Y pointing UP so mantles drape downward.
+        let chest_up = math::quat_rotate(math::dorsal_frame_quat([0.0, -0.2, -0.98]), [0.0, 1.0, 0.0]);
+        assert!(chest_up[1] > 0.9, "chest dorsal_frame_quat should keep +Y up, got {chest_up:?}");
+
+        // Bilateral mirror invariance of dorsal_frame_quat.
+        let n_r = math::normalize_or([0.5, -0.8, -0.3], [0.0, -1.0, 0.0]);
+        let p_loc = [0.04, 0.11, 0.03];
+        let w_r = math::quat_rotate(math::dorsal_frame_quat(n_r), p_loc);
+        let w_l = math::quat_rotate(math::dorsal_frame_quat(math::mirror_x(n_r)), math::mirror_x(p_loc));
+        assert!(len(sub(w_l, math::mirror_x(w_r))) < 1.0e-4, "dorsal bilateral mirror mismatch");
+
+        // 2. AttachmentFrame::Standard omits `frame` in JSON; Dorsal changes digest and enables dorsal frame.
+        let mut att = CreatureBlueprint::preset_blank();
+        let default_json = serde_json::to_string(&PartDesign::default()).unwrap();
+        assert!(!default_json.contains("frame"), "Standard frame must be skipped in JSON");
+        let base_digest = att.digest();
+        att.attachments.push(ModularAttachment {
+            design: PartDesign { frame: AttachmentFrame::Dorsal, ..Default::default() },
+            id: 1,
+            part_id: "mesh".into(),
+            role: PartRole::ArmorOrOrnament,
+            anchor: AttachmentAnchor::SdfSurface {
+                spine_segment: 0,
+                t: 0.5,
+                radial_dir: [0.0, 0.85, -0.52],
+                embed_depth: 0.02,
+            },
+            symmetry: SymmetryMode::Centerline,
+            scale: [1.0; 3],
+            rotation_xyz: [0.0; 3],
+            limb_chain: None,
+        });
+        assert!(att.attachments[0].uses_dorsal_frame());
+        assert_ne!(att.digest(), base_digest);
+
+        let coat = CoatAppearance::default();
+
+        // 3. Standalone feet extend forward (+Y) and downward (+Z) in dorsal_frame_quat space.
+        for id in ["foot-paw", "foot-hoof", "foot-talon", "foot-webbed", "foot-pad", "foot-flipper"] {
+            let m = bake_procedural_part_mesh(id, PartRole::ArmorOrOrnament, &coat);
+            assert!(m.bounds_max[1] > 0.05, "{id} toes must extend forward along +Y, got {:?}", m.bounds_max);
+            assert!(m.bounds_max[2] > 0.03, "{id} must have downward depth along +Z, got {:?}", m.bounds_max);
+        }
+
+        // 4. Tip-snapped feet on thick leg-stout connect to tip with zero vertical gap and flat sole at tip.y - r.
+        let joints = [[0.2, 0.5, 0.0], [0.2, 0.25, -0.04], [0.2, 0.10, 0.0]];
+        let r = 0.095;
+        for (ee, tip_id) in [
+            (EndEffectorKind::Webbed, "foot-webbed"),
+            (EndEffectorKind::Pad, "foot-pad"),
+            (EndEffectorKind::Talon, "foot-talon"),
+            (EndEffectorKind::Flipper, "foot-flipper"),
+            (EndEffectorKind::Hoof, "foot-hoof"),
+        ] {
+            let chain = LimbChain {
+                segments: vec![LimbSegment::new(0.22, 0.125, 0.105), LimbSegment::new(0.20, 0.102, r)],
+                pole_dir: [0.0, 0.0, -1.0],
+                end_effector: ee,
+            };
+            let m = mesher::bake_limb_with_tip("leg-stout", tip_id, &joints, &chain, 1.0, &coat);
+            let min_y = m.bounds_min[1];
+            assert!(
+                (min_y - (joints[2][1] - r)).abs() < 0.015,
+                "{tip_id} sole should sit near tip.y - r ({}), got {min_y}",
+                joints[2][1] - r
+            );
+        }
+
+        // 5. Whiskers sweep rearward on cheek; horn-tusk curves outward on jaw; horn-curved clears midline.
+        let whisker = bake_procedural_part_mesh("whisker-tuft", PartRole::ChemicalSensor, &coat);
+        let q_cheek = math::attachment_frame_quat(math::normalize_or([0.8, 0.0, -0.6], [1.0, 0.0, 0.0]));
+        let w_max_z =
+            whisker.positions.iter().map(|&p| math::quat_rotate(q_cheek, p)[2]).fold(f32::NEG_INFINITY, f32::max);
+        assert!(w_max_z > 0.02, "whisker-tuft should sweep rearward (+Z) on cheek, got max_z={w_max_z}");
+
+        let tusk = bake_procedural_part_mesh("horn-tusk", PartRole::ArmorOrOrnament, &coat);
+        let q_jaw = math::attachment_frame_quat(math::normalize_or([0.5, -0.25, -0.85], [0.0, 0.0, -1.0]));
+        let t_tip = tusk.positions.iter().copied().max_by(|a, b| a[2].total_cmp(&b[2])).unwrap();
+        let t_world = math::quat_rotate(q_jaw, t_tip);
+        assert!(t_world[0] > 0.09 && t_world[1] > 0.06, "horn-tusk should curve outward & up on jaw, got {t_world:?}");
+
+        let curved = bake_procedural_part_mesh("horn-curved", PartRole::ArmorOrOrnament, &coat);
+        let c_tip = curved.positions.iter().copied().max_by(|a, b| a[2].total_cmp(&b[2])).unwrap();
+        for n in [[0.45, 0.80, -0.35], [0.31, 0.92, 0.20]] {
+            let q = math::attachment_frame_quat(math::normalize_or(n, [0.0, 1.0, 0.0]));
+            let w = math::quat_rotate(q, c_tip);
+            assert!(w[0] > 0.06, "horn-curved tip should clear midline on {n:?}, got {w:?}");
+        }
+
+        // 6. ear-brush extends outward along +Z; tuft-forelock sweeps rearward on both top and forehead.
+        let ear = bake_procedural_part_mesh("ear-brush", PartRole::HearingOrgan, &coat);
+        assert!(ear.bounds_max[2] > 0.30, "ear-brush should extend along +Z, got {:?}", ear.bounds_max);
+        let forelock = bake_procedural_part_mesh("tuft-forelock", PartRole::ArmorOrOrnament, &coat);
+        for n in [[0.0, 1.0, 0.0], [0.0, 0.75, -0.66]] {
+            let q = math::dorsal_frame_quat(math::normalize_or(n, [0.0, 1.0, 0.0]));
+            let tip = forelock.positions.iter().copied().max_by(|a, b| a[2].total_cmp(&b[2])).unwrap();
+            let w = math::quat_rotate(q, tip);
+            assert!(w[1] > 0.08, "tuft-forelock should stand up on {n:?}, got {w:?}");
+        }
+
+        // 7. leg-insect solves cleanly without inward lateral S-curve kink and preserves bone lengths.
+        let mut bug = CreatureBlueprint::preset_blank();
+        let cat = PartCatalog::starter_library();
+        let desc = cat.get("leg-insect").unwrap();
+        let chain = desc.default_limb_chain.clone().unwrap();
+        bug.attachments.push(ModularAttachment {
+            design: Default::default(),
+            id: 1,
+            part_id: "leg-insect".into(),
+            role: PartRole::LocomotionLimb,
+            anchor: AttachmentAnchor::SdfSurface {
+                spine_segment: 0,
+                t: 0.4,
+                radial_dir: [1.0, -0.3, 0.0],
+                embed_depth: 0.04,
+            },
+            symmetry: SymmetryMode::BilateralX,
+            scale: [1.0; 3],
+            rotation_xyz: [0.0; 3],
+            limb_chain: Some(chain.clone()),
+        });
+        let pose = solve_creature_pose(&bug, AnimationActivity::Idle, 0.0, 0.0, 0.0);
+        let right_leg = pose.limbs.iter().find(|l| !l.mirrored).unwrap();
+        assert_eq!(right_leg.joints.len(), 4);
+        assert!(right_leg.joints[1][0] > right_leg.joints[0][0] + 0.08, "insect knee should splay outward");
+        assert!(right_leg.joints[2][0] > right_leg.joints[0][0] + 0.05, "insect ankle must not kink inward");
+        for (i, seg) in chain.segments.iter().enumerate() {
+            let d = len(sub(right_leg.joints[i + 1], right_leg.joints[i]));
+            assert!((d - seg.length).abs() < 0.01, "leg-insect seg {i} length mismatch: {d} vs {}", seg.length);
+        }
+
+        // 8. SocketAlignment::RearTail centers off-center curved tail stem at x=0; TopCrown sets Dorsal frame.
+        let tail_mesh = SourceMesh {
+            vertices: vec![[0.40, 0.00, 0.50], [0.42, 0.02, 0.50], [0.38, -0.02, 0.48], [-0.20, 0.30, 0.00]],
+            triangles: vec![[0, 1, 3], [1, 2, 3], [2, 0, 3], [0, 2, 1]],
+            colors: vec![[200, 120, 60]; 4],
+            rest: Vec::new(),
+            contacts: Vec::new(),
+        };
+        let mut tail_part = PartBlueprint::from_mesh("Tail", tail_mesh.clone()).unwrap();
+        tail_part.align_from_front_mesh(SocketAlignment::RearTail, 0.40, 0.03).unwrap();
+        let vs = &tail_part.part.design.source.as_ref().unwrap().vertices;
+        let stem_avg_x: f32 = vs.iter().filter(|v| v[2] < 0.03).map(|v| v[0]).sum::<f32>()
+            / vs.iter().filter(|v| v[2] < 0.03).count().max(1) as f32;
+        assert!(stem_avg_x.abs() < 0.02, "RearTail stem should center at x=0, got {stem_avg_x}");
+
+        let mut crown_part = PartBlueprint::from_mesh("Crown", tail_mesh).unwrap();
+        crown_part.align_from_front_mesh(SocketAlignment::TopCrown, 0.25, 0.02).unwrap();
+        assert_eq!(crown_part.part.design.frame, AttachmentFrame::Dorsal);
     }
 }

@@ -764,10 +764,10 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             let mut m = BakedMesh::empty();
             for i in 0..3 {
                 let dy = (i as f32 - 1.0) * 0.026;
-                // Sweep rearward (-X on right cheek, mirrored cleanly on left cheek).
+                // Sweep clearly rearward (-X on right cheek, mirrored cleanly on left cheek).
                 let w = bake_tapered_tube(
                     [0.0, dy * 0.3, 0.0],
-                    [-0.028, dy, 0.16],
+                    [-0.12, dy, 0.11],
                     [0.007, 0.007],
                     [0.002, 0.002],
                     accent,
@@ -779,23 +779,24 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
 
-        // --- FEET & HOOVES (6 standalone attachable parts) ---
+        // --- FEET & HOOVES (6 standalone attachable parts in dorsal_frame_quat space:
+        //     ankle root at [0,0,0], depth downward along +Z, toes forward along +Y) ---
         "foot-paw" => {
-            let mut m = bake_ellipsoid([0.0, 0.0, 0.036], [0.068, 0.036, 0.064], secondary, 10, 6);
-            for (dx, len_z) in [(-0.046f32, 0.105f32), (-0.016, 0.120), (0.016, 0.120), (0.046, 0.105)] {
+            let mut m = bake_ellipsoid([0.0, 0.036, 0.024], [0.068, 0.064, 0.036], secondary, 10, 6);
+            for (dx, len_y) in [(-0.046f32, 0.105f32), (-0.016, 0.120), (0.016, 0.120), (0.046, 0.105)] {
                 let toe = bake_tapered_tube(
-                    [dx * 0.65, -0.004, 0.042],
-                    [dx, -0.010, len_z],
+                    [dx * 0.65, 0.042, 0.030],
+                    [dx, len_y, 0.038],
                     [0.019, 0.017],
                     [0.015, 0.014],
                     secondary,
                     accent,
                     8,
                 );
-                let pad = bake_ellipsoid([dx, -0.012, len_z], [0.016, 0.014, 0.018], accent, 6, 4);
+                let pad = bake_ellipsoid([dx, len_y, 0.040], [0.016, 0.018, 0.014], accent, 6, 4);
                 let claw = bake_tapered_tube(
-                    [dx, -0.008, len_z + 0.008],
-                    [dx, -0.016, len_z + 0.028],
+                    [dx, len_y + 0.008, 0.036],
+                    [dx, len_y + 0.028, 0.044],
                     [0.007, 0.007],
                     [0.002, 0.002],
                     [0.18, 0.15, 0.14],
@@ -809,33 +810,33 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
         "foot-hoof" => {
-            let mut m = bake_tapered_tube(
-                [-0.020, 0.0, 0.0],
-                [-0.022, 0.0, 0.085],
-                [0.026, 0.044],
-                [0.028, 0.052],
-                secondary,
-                [0.18, 0.15, 0.14],
-                8,
-            );
-            let right = bake_tapered_tube(
-                [0.020, 0.0, 0.0],
-                [0.022, 0.0, 0.085],
-                [0.026, 0.044],
-                [0.028, 0.052],
-                secondary,
-                [0.18, 0.15, 0.14],
-                8,
-            );
-            m.append(&right);
+            let mut m = bake_ellipsoid([0.0, 0.006, 0.008], [0.052, 0.052, 0.028], secondary, 8, 6);
+            let hoof_col = [0.16, 0.14, 0.13];
+            for side in [-1.0f32, 1.0] {
+                let mut toe = bake_tapered_tube(
+                    [side * 0.024, 0.010, 0.0],
+                    [side * 0.024, 0.010, 0.068],
+                    [0.022, 0.034],
+                    [0.025, 0.042],
+                    secondary,
+                    hoof_col,
+                    8,
+                );
+                for p in &mut toe.positions {
+                    let t = (p[2] / 0.068).clamp(0.0, 1.0);
+                    p[1] += t * 0.016;
+                }
+                toe.recompute_bounds();
+                m.append(&toe);
+            }
             m
         }
         "foot-talon" => {
-            let mut m = bake_ellipsoid([0.0, 0.0, 0.028], [0.044, 0.032, 0.042], secondary, 8, 6);
+            let mut m = bake_ellipsoid([0.0, 0.028, 0.022], [0.044, 0.042, 0.032], secondary, 8, 6);
             for dx in [-0.036f32, 0.0, 0.036] {
                 let claw = bake_tapered_tube(
-                    [dx * 0.6, 0.0, 0.04],
-                    [dx * 1.3, -0.018, 0.14],
+                    [dx * 0.6, 0.040, 0.024],
+                    [dx * 1.3, 0.140, 0.044],
                     [0.016, 0.014],
                     [0.003, 0.003],
                     accent,
@@ -847,19 +848,21 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
         "foot-webbed" => {
-            let mut m = bake_tapered_tube(
-                [0.0, 0.0, 0.0],
-                [0.0, 0.0, 0.12],
+            let mut m = bake_ellipsoid([0.0, 0.012, 0.012], [0.044, 0.036, 0.022], primary, 8, 6);
+            let web = bake_tapered_tube(
+                [0.0, 0.0, 0.024],
+                [0.0, 0.120, 0.028],
                 [0.045, 0.016],
                 [0.095, 0.010],
                 primary,
                 accent,
                 10,
             );
+            m.append(&web);
             for dx in [-0.062f32, 0.0, 0.062] {
                 let ray = bake_tapered_tube(
-                    [dx * 0.3, 0.0, 0.01],
-                    [dx, 0.0, 0.135],
+                    [dx * 0.3, 0.010, 0.024],
+                    [dx, 0.135, 0.028],
                     [0.012, 0.012],
                     [0.007, 0.007],
                     secondary,
@@ -871,47 +874,44 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
         "foot-pad" => {
-            let mut m = bake_ellipsoid([0.0, 0.0, 0.03], [0.048, 0.026, 0.044], primary, 8, 6);
-            for (dx, dz) in [(-0.045, 0.095), (-0.016, 0.115), (0.016, 0.115), (0.045, 0.095)] {
+            let mut m = bake_ellipsoid([0.0, 0.030, 0.020], [0.048, 0.044, 0.026], primary, 8, 6);
+            for (dx, dy) in [(-0.045, 0.095), (-0.016, 0.115), (0.016, 0.115), (0.045, 0.095)] {
                 let toe = bake_tapered_tube(
-                    [dx * 0.4, 0.0, 0.03],
-                    [dx, 0.0, dz],
+                    [dx * 0.4, 0.030, 0.026],
+                    [dx, dy, 0.034],
                     [0.010, 0.010],
                     [0.016, 0.010],
                     primary,
                     accent,
                     6,
                 );
-                let pad = bake_ellipsoid([dx, 0.0, dz + 0.008], [0.018, 0.010, 0.018], accent, 6, 4);
+                let pad = bake_ellipsoid([dx, dy + 0.008, 0.036], [0.018, 0.018, 0.010], accent, 6, 4);
                 m.append(&toe);
                 m.append(&pad);
             }
             m
         }
-        "foot-flipper" => bake_ellipsoid([0.0, 0.0, 0.09], [0.092, 0.022, 0.135], secondary, 12, 6),
+        "foot-flipper" => {
+            let mut m = bake_ellipsoid([0.0, 0.018, 0.014], [0.056, 0.046, 0.024], secondary, 10, 6);
+            let blade = bake_ellipsoid([0.0, 0.088, 0.026], [0.092, 0.132, 0.020], secondary, 12, 6);
+            m.append(&blade);
+            m
+        }
 
         // --- HORNS & ANTLERS (6) ---
         "horn-curved" => {
-            let mut m = bake_tapered_tube(
-                [0.0, 0.0, 0.0],
-                [0.0, 0.05, 0.13],
-                [0.044, 0.044],
-                [0.026, 0.026],
-                accent,
-                secondary,
-                10,
-            );
-            let tip = bake_tapered_tube(
-                [0.0, 0.05, 0.13],
-                [0.0, 0.14, 0.21],
-                [0.026, 0.026],
-                [0.006, 0.006],
-                secondary,
-                secondary,
-                10,
-            );
-            m.append(&bake_ellipsoid([0.0, 0.05, 0.13], [0.026; 3], secondary, 10, 6));
-            m.append(&tip);
+            // Smooth ram-horn arc sweeping outward & rearward (-X, -Y, +Z) so tips clear midline
+            // on frontbrow, sidebrow, dorsal, and glider mounts without sharp kinks.
+            let p0 = [0.0, 0.0, 0.0];
+            let p1 = [-0.012, -0.012, 0.085];
+            let p2 = [-0.038, -0.042, 0.160];
+            let p3 = [-0.072, -0.088, 0.210];
+            let mid_col = lerp3(accent, secondary, 0.5);
+            let mut m = bake_tapered_tube(p0, p1, [0.044, 0.044], [0.034, 0.034], accent, mid_col, 10);
+            m.append(&bake_ellipsoid(p1, [0.034; 3], mid_col, 10, 6));
+            m.append(&bake_tapered_tube(p1, p2, [0.034, 0.034], [0.021, 0.021], mid_col, secondary, 10));
+            m.append(&bake_ellipsoid(p2, [0.021; 3], secondary, 10, 6));
+            m.append(&bake_tapered_tube(p2, p3, [0.021, 0.021], [0.006, 0.006], secondary, secondary, 10));
             m
         }
         "horn-straight" => {
@@ -982,10 +982,10 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
         "horn-tusk" => {
-            // Upward-curving ivory boar/warthog tusk (+Y up, +X gently outward).
+            // Upward-curving ivory boar/warthog tusk (+Y up, -X gently outward on cheek/jaw).
             let mut m = bake_tapered_tube(
                 [0.0, 0.0, 0.0],
-                [0.02, 0.045, 0.10],
+                [-0.02, 0.045, 0.10],
                 [0.026, 0.026],
                 [0.016, 0.016],
                 [0.95, 0.92, 0.84],
@@ -993,15 +993,15 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
                 8,
             );
             let tip = bake_tapered_tube(
-                [0.02, 0.045, 0.10],
-                [0.035, 0.125, 0.15],
+                [-0.02, 0.045, 0.10],
+                [-0.035, 0.125, 0.15],
                 [0.016, 0.016],
                 [0.004, 0.004],
                 [0.98, 0.96, 0.90],
                 [0.99, 0.98, 0.94],
                 8,
             );
-            m.append(&bake_ellipsoid([0.02, 0.045, 0.10], [0.016; 3], [0.98, 0.96, 0.90], 10, 6));
+            m.append(&bake_ellipsoid([-0.02, 0.045, 0.10], [0.016; 3], [0.98, 0.96, 0.90], 10, 6));
             m.append(&tip);
             m
         }
@@ -1286,6 +1286,7 @@ pub fn bake_limb_with_tip(
         return BakedMesh::empty();
     }
     let mut mesh = limb::shaft(id, joints, chain, r_scale, primary, secondary, accent);
+    let limb_id = id;
     let id = tip_profile;
     if let (Some(&tip), Some(last_seg)) = (joints.last(), chain.segments.last()) {
         let r = last_seg.end_radius * r_scale;
@@ -1297,21 +1298,31 @@ pub fn bake_limb_with_tip(
         let (t_right, t_up, t_fwd) = basis_from_forward(tip_dir);
         let mut end_mesh = match chain.end_effector {
             EndEffectorKind::Talon | EndEffectorKind::Webbed | EndEffectorKind::Pad => {
-                let id = match chain.end_effector {
-                    EndEffectorKind::Talon => "foot-talon",
-                    EndEffectorKind::Webbed => "foot-webbed",
-                    _ => "foot-pad",
+                let (foot_id, ankle_col, z_tuck) = match chain.end_effector {
+                    EndEffectorKind::Talon => ("foot-talon", secondary, 0.16),
+                    EndEffectorKind::Webbed => ("foot-webbed", primary, 0.28),
+                    _ => ("foot-pad", primary, 0.18),
                 };
-                let mut m = bake_fixed_part(id, PartRole::LocomotionLimb, coat);
-                // Turn the catalog's outward-facing +Z into model-forward.
-                // Seat the lowest pad at the same plane as the original paw.
-                let floor = m.positions.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
+                let mut m = bake_fixed_part(foot_id, PartRole::LocomotionLimb, coat);
+                // Map local foot-* (+X left, +Y forward, +Z down) into creature limb-tip space
+                // (-X left, -Z forward, -Y down; strictly right-handed det = +1), seating the
+                // sole flat at `tip[1] - r` and bridging into the shin via an ankle dome.
+                let sole = m.positions.iter().map(|p| p[2]).fold(f32::NEG_INFINITY, f32::max);
+                let s = r / 0.052;
                 for p in &mut m.positions {
-                    *p = add(tip, scale([-p[0], p[1] - floor - 0.052, -p[2]], r / 0.052));
+                    *p = add(tip, [-p[0] * s, (sole - p[2] - 0.052) * s, -p[1] * s + r * z_tuck]);
                 }
                 for n in &mut m.normals {
-                    *n = [-n[0], n[1], -n[2]];
+                    *n = [-n[0], -n[2], -n[1]];
                 }
+                m.append(&bake_ellipsoid(
+                    add(tip, [0.0, -r * 0.28, -r * 0.12]),
+                    [r * 1.06, r * 0.72, r * 1.10],
+                    ankle_col,
+                    12,
+                    8,
+                ));
+                m.recompute_bounds();
                 m
             }
             EndEffectorKind::Paw if matches!(id, "leg-tide" | "leg-sock") => {
@@ -1350,20 +1361,34 @@ pub fn bake_limb_with_tip(
             }
             EndEffectorKind::Hand => anatomy::hand(tip, t_fwd, r, primary, secondary),
             EndEffectorKind::Hoof => {
-                // Sculpted fetlock + cloven two-toe dark keratin hoof with clear center cleft.
-                let mut m =
-                    bake_ellipsoid(add(tip, [0.0, r * 0.30, 0.0]), [r * 0.96, r * 0.72, r * 0.96], secondary, 8, 6);
+                // Sculpted fetlock collar enclosing shin end + flat-bottomed cloven two-toe dark keratin hoof.
+                let mut m = bake_ellipsoid(
+                    add(tip, [0.0, r * 0.16, -r * 0.04]),
+                    [r * 1.08, r * 0.68, r * 1.08],
+                    secondary,
+                    12,
+                    8,
+                );
                 let hoof_col = [0.16, 0.14, 0.13];
+                let top_y = tip[1] + r * 0.06;
+                let sole_y = tip[1] - r;
+                let height = (top_y - sole_y).max(1e-4);
                 for side in [-1.0f32, 1.0] {
-                    let toe = bake_tapered_tube(
-                        add(tip, [side * r * 0.36, r * 0.25, 0.0]),
-                        add(tip, [side * r * 0.44, -r * 0.85, -r * 0.25]),
-                        [r * 0.46, r * 0.78],
-                        [r * 0.52, r * 0.92],
+                    let mut toe = bake_tapered_tube(
+                        [tip[0] + side * r * 0.46, top_y, tip[2] - r * 0.08],
+                        [tip[0] + side * r * 0.46, sole_y, tip[2] - r * 0.08],
+                        [r * 0.44, r * 0.66],
+                        [r * 0.50, r * 0.78],
                         secondary,
                         hoof_col,
-                        8,
+                        10,
                     );
+                    // Shear forward along -Z as height drops while keeping every ring & sole strictly horizontal.
+                    for p in &mut toe.positions {
+                        let t = ((top_y - p[1]) / height).clamp(0.0, 1.0);
+                        p[2] -= t * r * 0.24;
+                    }
+                    toe.recompute_bounds();
                     m.append(&toe);
                 }
                 m
@@ -1432,23 +1457,114 @@ pub fn bake_limb_with_tip(
                 m
             }
             EndEffectorKind::Flipper => {
-                // Aquatic fluke / paddle oriented along the final segment direction (tail fluke sweeps rearward!).
-                let mut m = BakedMesh::empty();
-                let root = tip;
-                let lobe_l = add(add(tip, scale(t_fwd, r * 3.0)), scale(t_right, r * 2.2));
-                let lobe_r = add(add(tip, scale(t_fwd, r * 3.0)), scale(t_right, -r * 2.2));
-                let notch = add(tip, scale(t_fwd, r * 1.85));
-                let blade_l =
-                    bake_tapered_tube(root, lobe_l, [r * 0.65, r * 0.34], [r * 0.30, r * 0.14], secondary, accent, 8);
-                let blade_r =
-                    bake_tapered_tube(root, lobe_r, [r * 0.65, r * 0.34], [r * 0.30, r * 0.14], secondary, accent, 8);
-                let center_web =
-                    bake_tapered_tube(root, notch, [r * 0.85, r * 0.34], [r * 0.50, r * 0.14], primary, secondary, 8);
-                m.append(&blade_l);
-                m.append(&blade_r);
-                m.append(&center_web);
-                m.append(&bake_double_sided_fan_membrane(root, &[lobe_l, notch, lobe_r], primary, accent));
-                m
+                if id == "tail-fin" || limb_id.starts_with("tail-") {
+                    // Aquatic tail fluke oriented along the final tail segment direction.
+                    let mut m = BakedMesh::empty();
+                    let root = tip;
+                    let lobe_l = add(add(tip, scale(t_fwd, r * 3.0)), scale(t_right, r * 2.2));
+                    let lobe_r = add(add(tip, scale(t_fwd, r * 3.0)), scale(t_right, -r * 2.2));
+                    let notch = add(tip, scale(t_fwd, r * 1.85));
+                    let blade_l = bake_tapered_tube(
+                        root,
+                        lobe_l,
+                        [r * 0.65, r * 0.34],
+                        [r * 0.30, r * 0.14],
+                        secondary,
+                        accent,
+                        8,
+                    );
+                    let blade_r = bake_tapered_tube(
+                        root,
+                        lobe_r,
+                        [r * 0.65, r * 0.34],
+                        [r * 0.30, r * 0.14],
+                        secondary,
+                        accent,
+                        8,
+                    );
+                    let center_web = bake_tapered_tube(
+                        root,
+                        notch,
+                        [r * 0.85, r * 0.34],
+                        [r * 0.50, r * 0.14],
+                        primary,
+                        secondary,
+                        8,
+                    );
+                    m.append(&blade_l);
+                    m.append(&blade_r);
+                    m.append(&center_web);
+                    m.append(&bake_double_sided_fan_membrane(root, &[lobe_l, notch, lobe_r], primary, accent));
+                    m
+                } else if id == "foot-flipper" || limb_id.starts_with("leg-") {
+                    // Broad, flat-soled forward-facing aquatic foot flipper seated onto the ankle.
+                    let mut m = bake_ellipsoid(
+                        add(tip, [0.0, -r * 0.28, -r * 0.12]),
+                        [r * 1.06, r * 0.72, r * 1.10],
+                        secondary,
+                        12,
+                        8,
+                    );
+                    let blade = bake_ellipsoid(
+                        add(tip, [0.0, -r * 0.62, -r * 1.55]),
+                        [r * 1.65, r * 0.38, r * 2.20],
+                        secondary,
+                        14,
+                        8,
+                    );
+                    let rim = bake_ellipsoid(
+                        add(tip, [0.0, -r * 0.66, -r * 2.25]),
+                        [r * 1.42, r * 0.28, r * 1.35],
+                        lerp3(secondary, accent, 0.35),
+                        12,
+                        6,
+                    );
+                    m.append(&blade);
+                    m.append(&rim);
+                    m
+                } else {
+                    // Broad, solid swim flipper paddle for manipulator arms (symmetric left/right).
+                    let side = if tip[0] < 0.0 { -1.0 } else { 1.0 };
+                    let (blade_w, blade_n) = hand_axes(tip_dir, side);
+                    let mut m = bake_ellipsoid(tip, [r * 1.02, r * 0.88, r * 1.02], secondary, 10, 6);
+                    let mut paddle = bake_ellipsoid([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], secondary, 14, 10);
+                    let tip_col = lerp3(secondary, accent, 0.45);
+                    for (p, (n, col)) in
+                        paddle.positions.iter_mut().zip(paddle.normals.iter_mut().zip(paddle.colors.iter_mut()))
+                    {
+                        // Unit sphere coords: u in [-1,1] along length, v along width, w along thickness.
+                        let u = p[2];
+                        let t = (u + 1.0) * 0.5; // 0 at wrist, 1 at paddle tip
+                        let width_profile = (0.68 + 0.82 * (t * PI).sin()).max(0.28);
+                        let thick_profile = lerp(0.62, 0.24, t);
+                        let local_f = t * r * 3.45;
+                        let local_w = p[0] * r * 1.15 * width_profile;
+                        let local_n = p[1] * r * 0.48 * thick_profile;
+                        *p =
+                            add(tip, add(scale(t_fwd, local_f), add(scale(blade_w, local_w), scale(blade_n, local_n))));
+                        *n = normalize_or(
+                            add(
+                                scale(t_fwd, n[2] / 1.7),
+                                add(
+                                    scale(blade_w, n[0] / (1.15 * width_profile)),
+                                    scale(blade_n, n[1] / (0.48 * thick_profile)),
+                                ),
+                            ),
+                            blade_n,
+                        );
+                        let c = lerp3(secondary, tip_col, (t * t).clamp(0.0, 1.0));
+                        *col = [c[0], c[1], c[2], 1.0];
+                    }
+                    // Ensure outward CCW winding matches the right-handed/mirrored basis.
+                    if crate::math::dot(cross(blade_w, blade_n), t_fwd) < 0.0 {
+                        for tri in paddle.indices.as_chunks_mut::<3>().0 {
+                            tri.swap(1, 2);
+                        }
+                    }
+                    paddle.recompute_bounds();
+                    m.append(&paddle);
+                    m
+                }
             }
             EndEffectorKind::Tip => {
                 // Smoothly rounded tapered plush tip instead of a blunt ball.
@@ -1545,10 +1661,14 @@ fn bake_double_sided_fan_membrane(
         let c = w[1];
         let n = normalize_or(cross(sub(b, a), sub(c, a)), [0.0, 1.0, 0.0]);
         let neg_n = scale(n, -1.0);
-        // Front face (+n)
+        let edge_len = len(sub(b, a)).max(len(sub(c, a)));
+        let half = (edge_len * 0.004).clamp(0.0006, 0.0022);
+        let off_f = scale(n, half);
+        let off_b = scale(neg_n, half);
+        // Front face (+n), offset slightly to avoid coplanar z-fighting.
         let base_f = mesh.positions.len() as u32;
         for (p, col, uv) in [(a, c_in, [0.5, 0.0]), (b, c_out, [0.0, 1.0]), (c, c_out, [1.0, 1.0])] {
-            mesh.positions.push(p);
+            mesh.positions.push(add(p, off_f));
             mesh.normals.push(n);
             mesh.uvs.push(uv);
             mesh.colors.push(col);
@@ -1556,10 +1676,10 @@ fn bake_double_sided_fan_membrane(
             mesh.joint_weights.push([1.0, 0.0, 0.0, 0.0]);
         }
         mesh.indices.extend_from_slice(&[base_f, base_f + 1, base_f + 2]);
-        // Share the exact edge positions across folds. Opposite winding handles culling.
+        // Back face (-n), opposite winding and offset along -n.
         let base_b = mesh.positions.len() as u32;
         for (p, col, uv) in [(a, c_in, [0.5, 0.0]), (c, c_out, [1.0, 1.0]), (b, c_out, [0.0, 1.0])] {
-            mesh.positions.push(p);
+            mesh.positions.push(add(p, off_b));
             mesh.normals.push(neg_n);
             mesh.uvs.push(uv);
             mesh.colors.push(col);

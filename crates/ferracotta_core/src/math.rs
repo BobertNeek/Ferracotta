@@ -167,6 +167,18 @@ pub fn attachment_frame_quat(normal: [f32; 3]) -> [f32; 4] {
     quat_from_basis(right, up, forward)
 }
 
+/// Pole-free dorsal/ventral attachment orientation quaternion `[x, y, z, w]`
+/// mapping local `+Z` onto `normal` and local `+Y` onto projected creature FRONT (`-Z`),
+/// avoiding any 180° flip across the `|normal.y| = 0.96` north/south pole seams while
+/// preserving exact bilateral mirror symmetry across `X = 0`.
+pub fn dorsal_frame_quat(normal: [f32; 3]) -> [f32; 4] {
+    let forward = normalize_or(normal, [0.0, 1.0, 0.0]);
+    let ref_up = if forward[2].abs() < 0.96 { [0.0, 0.0, -1.0] } else { [0.0, 1.0, 0.0] };
+    let right = normalize_or(cross(ref_up, forward), [1.0, 0.0, 0.0]);
+    let up = normalize_or(cross(forward, right), [0.0, 0.0, -1.0]);
+    quat_from_basis(right, up, forward)
+}
+
 /// Shortest-arc quaternion rotating unit vector `from` to unit vector `to`.
 pub fn quat_from_rotation_arc(from: [f32; 3], to: [f32; 3]) -> [f32; 4] {
     let a = normalize_or(from, [0.0, 1.0, 0.0]);

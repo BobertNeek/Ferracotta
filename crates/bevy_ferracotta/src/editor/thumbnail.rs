@@ -160,11 +160,18 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
         (bake_limb_with_tip(&desc.id, profile, &joints, chain, 1., &coat), view)
     } else {
         let view = match desc.default_role {
-            _ if desc.id.starts_with("foot-") => Quat::from_euler(EulerRot::XYZ, 0.74, -0.57, -0.09),
-            PartRole::ArmorOrOrnament if desc.id == "shell-kiln" => Quat::from_rotation_y(-0.2),
-            PartRole::HearingOrgan if matches!(desc.id.as_str(), "ear-brush" | "ear-fan") => {
-                Quat::from_rotation_y(-1.37)
+            _ if desc.id.starts_with("foot-") => {
+                Quat::from_euler(EulerRot::XYZ, 0.74, -0.57, -0.09) * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)
             }
+            PartRole::ArmorOrOrnament if desc.id == "shell-kiln" => Quat::from_rotation_y(-0.2),
+            PartRole::ArmorOrOrnament if desc.id == "tuft-forelock" => {
+                Quat::from_euler(EulerRot::XYZ, 0.22, std::f32::consts::PI - 0.42, 0.)
+                    * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+            }
+            PartRole::HearingOrgan if desc.id == "ear-brush" => {
+                Quat::from_rotation_y(-1.37) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_3)
+            }
+            PartRole::HearingOrgan if desc.id == "ear-fan" => Quat::from_rotation_y(-1.37),
             PartRole::HearingOrgan if desc.id == "ear-frill" => {
                 Quat::from_rotation_z(1.17) * Quat::from_rotation_y(1.42)
             }
@@ -244,7 +251,7 @@ fn portrait_at(bp: &CreatureBlueprint, size: usize, backdrop: Option<&StudioThem
         };
         a.design.deform(&mut m);
         for (p, n, mirror) in anchors {
-            let tf = crate::runtime::attachment_transform(p, n, mirror, a.rotation_xyz, a.scale);
+            let tf = crate::runtime::attachment_transform(a, p, n, mirror);
             if mirror {
                 preview.add(&mirror_baked_mesh_x(&m), tf, view)
             } else {

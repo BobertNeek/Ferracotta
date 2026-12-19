@@ -135,7 +135,7 @@ pub(super) fn animate_creatures(
                     .iter()
                     .find(|p| p.mirrored == mirrored)
                 {
-                    tf = attachment_transform(pt.position, pt.normal, mirrored, att.rotation_xyz, att.scale);
+                    tf = attachment_transform(att, pt.position, pt.normal, mirrored);
                 }
             } else if let Some(sample) = piece.follow {
                 for (i, w) in sample.joint_indices.into_iter().zip(sample.joint_weights) {

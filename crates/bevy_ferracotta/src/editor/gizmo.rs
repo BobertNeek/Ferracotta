@@ -211,12 +211,12 @@ impl Overlay {
             resolve_limb_joint_points(bp, pose, &part.anchor, part.symmetry)
                 .into_iter()
                 .min_by_key(|p| p.mirrored != state.selected_mirrored)
-                .map(|p| (p.position, Quat::from_array(math::attachment_frame_quat(p.normal)), p.mirrored))
+                .map(|p| (p.position, Quat::from_array(part.frame_quat(p.normal)), p.mirrored))
         } else {
             sdf.resolve_anchor_scaled(&part.anchor, part.symmetry, part.scale)
                 .into_iter()
                 .min_by_key(|p| p.mirrored != state.selected_mirrored)
-                .map(|p| (p.position, Quat::from_array(math::attachment_frame_quat(p.normal)), p.mirrored))
+                .map(|p| (p.position, Quat::from_array(part.frame_quat(p.normal)), p.mirrored))
         };
         let Some((p, rot, mirrored)) = target else { return Self(paths) };
         let Some(center) = project(p) else { return Self(paths) };

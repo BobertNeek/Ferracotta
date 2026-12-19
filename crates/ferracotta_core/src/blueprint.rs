@@ -287,6 +287,39 @@ impl ModularAttachment {
             SymmetryMode::Centerline | SymmetryMode::Single => 1,
         }
     }
+
+    pub fn uses_dorsal_frame(&self) -> bool {
+        self.design.frame == crate::AttachmentFrame::Dorsal
+            || matches!(
+                self.part_id.as_str(),
+                "fin-sunset"
+                    | "fin-dorsal"
+                    | "crest-dorsal"
+                    | "shell-plate"
+                    | "shell-spiked"
+                    | "shell-spiral"
+                    | "armor-scute"
+                    | "slime-mantle"
+                    | "slime-blob"
+                    | "glow-bulb"
+                    | "horn-crown"
+                    | "tuft-forelock"
+                    | "foot-paw"
+                    | "foot-hoof"
+                    | "foot-talon"
+                    | "foot-webbed"
+                    | "foot-pad"
+                    | "foot-flipper"
+            )
+    }
+
+    pub fn frame_quat(&self, normal: [f32; 3]) -> [f32; 4] {
+        if self.uses_dorsal_frame() {
+            crate::math::dorsal_frame_quat(normal)
+        } else {
+            crate::math::attachment_frame_quat(normal)
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default)]
@@ -747,6 +780,9 @@ impl CreatureBlueprint {
                 }
                 if att.design.flipped {
                     hasher.update(b"reflect-x");
+                }
+                if !att.design.frame.is_standard() {
+                    hasher.update(b"frame_dorsal");
                 }
                 hasher.update(b"part_design");
                 hasher.update(&[att.design.surface.map_or(255, |s| s as u8), att.design.pigment.is_some() as u8]);

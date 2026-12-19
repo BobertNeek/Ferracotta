@@ -437,7 +437,7 @@ pub(super) fn sync_creature_blueprints(
             for (position, normal, mirrored) in points {
                 let key = PartKey::Part(att.id, mirrored);
                 let mut piece = bake.piece(root, &mut old, key, external.is_some(), false);
-                piece.rest = attachment_transform(position, normal, mirrored, att.rotation_xyz, att.scale);
+                piece.rest = attachment_transform(att, position, normal, mirrored);
                 piece.mounted = mounted;
                 piece.follow = (!mounted).then(|| sdf.sample(position));
                 if let Some(path) = &external {

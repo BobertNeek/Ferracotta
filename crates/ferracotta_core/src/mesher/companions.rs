@@ -321,6 +321,17 @@ pub(super) fn forelock(primary: V, secondary: V) -> BakedMesh {
         ));
     }
     trim(&mut m, 0.55);
+    // Re-orient into dorsal_frame_quat / TopCrown space: root sits at z = 0,
+    // locks rise along +Z and sweep rearward along -Y (det = +1).
+    for p in &mut m.positions {
+        let [x, y, z] = *p;
+        *p = [-x, z, y + 0.052];
+    }
+    for n in &mut m.normals {
+        let [x, y, z] = *n;
+        *n = [-x, z, y];
+    }
+    m.recompute_bounds();
     m
 }
 
@@ -431,6 +442,18 @@ pub(super) fn ear(primary: V, secondary: V, accent: V) -> BakedMesh {
         trim(&mut tuft, 0.24);
         m.append(&tuft);
     }
+    // Rotate around local +X by +60° so the ear extends outward along local +Z
+    // (matching ear-pointed/ear-fennec/ear-imp) while keeping the inner cup facing +X (creature FRONT).
+    let (s, c) = std::f32::consts::FRAC_PI_3.sin_cos();
+    for p in &mut m.positions {
+        let [x, y, z] = *p;
+        *p = [x, y * c - z * s, y * s + z * c];
+    }
+    for n in &mut m.normals {
+        let [x, y, z] = *n;
+        *n = [x, y * c - z * s, y * s + z * c];
+    }
+    m.recompute_bounds();
     m
 }
 
