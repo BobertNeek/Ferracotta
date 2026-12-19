@@ -293,9 +293,15 @@ pub(super) fn update(
         drive.response = 0.36;
     }
     if !test {
+        if drive.locomotion || drive.performing {
+            driver.activity = AnimationActivity::Idle;
+            driver.grip = 0.;
+            driver.speed = 0.;
+        }
+        drive.locomotion = false;
+        drive.performing = false;
         drive.airborne = 0.;
         drive.vertical_speed = 0.;
-        drive.performing = false;
         if drive.response > 0. {
             drive.response = (drive.response - dt).max(0.);
             driver.expression =
@@ -412,7 +418,7 @@ pub(super) fn update(
             child_driver.turntable_yaw = driver.turntable_yaw;
         } else {
             drive.imitating = None;
-            commands.spawn((
+            let mut child = commands.spawn((
                 game::Owned,
                 Follower,
                 Name::new("Youngster"),
@@ -421,6 +427,9 @@ pub(super) fn update(
                 CreatureBlueprintComponent::new(source.clone()),
                 CreatureAnimationDriver { visual_scale: 0.72, ..default() },
             ));
+            if arena {
+                child.insert(CreatureGround::new(|p| Some(terrain(p.xz()))));
+            }
         }
     } else if let Ok((e, _, _, _, _)) = follower.single_mut() {
         commands.entity(e).try_despawn();
@@ -460,4 +469,57 @@ fn movement_follows_the_view_honors_ramp_and_returns_to_ground() {
         d.walk(&mut p, Vec2::ZERO, 0., false, 0.025);
     }
     assert!(d.destination.is_none() && p.distance(Vec2::new(-1., -0.5)) < 0.06);
+}
+
+#[test]
+fn arena_exit_while_performing_jump_pause_and_follower_ground() {
+    use bevy::ecs::system::RunSystemOnce;
+    // 1. Analytic ground-plane fallback hits from a far/high camera beyond 180 raymarch steps (25.2m).
+    let far_ray = Ray3d::new(Vec3::new(0.0, 35.0, 20.0), Dir3::new(Vec3::new(0.0, -35.0, -20.0)).unwrap());
+    let hit = goal(far_ray).expect("far camera ray should land via analytic plane fallback");
+    assert!(hit.length() < 0.1, "expected origin hit, got {hit:?}");
+
+    // 2. Stage-mode exit while performing clears activity/grip/speed, paused jump waits, and Follower gets CreatureGround.
+    let (mut app, _win, actor, _) = crate::editor::tests::pointer_fixture();
+    let w = app.world_mut();
+    w.init_resource::<Drive>();
+    w.init_resource::<Time>();
+    w.resource_mut::<Time>().advance_by(std::time::Duration::from_millis(33));
+
+    // Enter TestDrive stage mode, start dancing (performing = true), then switch straight back to Sculpt.
+    {
+        let mut st = w.resource_mut::<StudioState>();
+        st.active_tab = StudioTab::TestDrive;
+        st.tools.arena = false;
+        st.tools.dance = true;
+    }
+    w.run_system_once(update).unwrap();
+    assert_eq!(w.get::<CreatureAnimationDriver>(actor).unwrap().activity, AnimationActivity::Signaling);
+    w.resource_mut::<StudioState>().active_tab = StudioTab::Sculpt;
+    w.run_system_once(update).unwrap();
+    let drv = w.get::<CreatureAnimationDriver>(actor).unwrap();
+    assert_eq!(drv.activity, AnimationActivity::Idle);
+    assert_eq!(drv.grip, 0.0);
+    assert_eq!(drv.speed, 0.0);
+
+    // Clicking Jump while paused must preserve `state.tools.jump` until resumed, and Follower spawns grounded in arena.
+    {
+        let mut st = w.resource_mut::<StudioState>();
+        st.active_tab = StudioTab::TestDrive;
+        st.tools.arena = true;
+        st.tools.dance = false;
+        st.tools.companion = true;
+        st.tools.jump = true;
+    }
+    w.get_mut::<CreatureAnimationDriver>(actor).unwrap().paused = true;
+    w.run_system_once(update).unwrap();
+    assert!(w.resource::<StudioState>().tools.jump, "jump click was silently swallowed while paused");
+    let follower_grounded = w.query_filtered::<Has<CreatureGround>, With<Follower>>().single(w).unwrap();
+    assert!(follower_grounded, "Follower should carry CreatureGround on frame 1 in arena");
+
+    // Unpause -> queued jump executes cleanly.
+    w.get_mut::<CreatureAnimationDriver>(actor).unwrap().paused = false;
+    w.run_system_once(update).unwrap();
+    assert!(!w.resource::<StudioState>().tools.jump);
+    assert!(w.resource::<Drive>().airborne > 0.0);
 }

@@ -249,3 +249,52 @@ fn paint_and_sample_the_subject_mesh_through_the_viewport() {
     click(w, Vec2::splat(20.));
     assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, original);
 }
+
+#[test]
+fn clicking_non_body_part_with_brush_emits_notice_without_painting() {
+    use crate::editor::tests::{pointer, pointer_fixture};
+    use bevy::{
+        camera::visibility::{SetViewVisibility, ViewVisibility},
+        mesh::skinning::SkinnedMeshInverseBindposes,
+    };
+    let (mut app, win, actor, _) = pointer_fixture();
+    app.add_plugins(TransformPlugin)
+        .init_asset::<SkinnedMeshInverseBindposes>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<Image>()
+        .init_resource::<Time>();
+    let w = app.world_mut();
+    w.resource_mut::<StudioState>().active_tab = StudioTab::Paint;
+    w.resource_mut::<StudioState>().tools.brush = Some(BrushKind::Color);
+    w.run_schedule(PreStartup);
+    w.run_schedule(PostUpdate);
+    let body = w.get::<crate::CreatureVisualRig>(actor).unwrap().body_entity;
+    // Mark attached part meshes visible while leaving the torso hidden so rays hit a non-body part.
+    let part_entities: Vec<Entity> = w.query_filtered::<Entity, With<Mesh3d>>().iter(w).collect();
+    for e in part_entities {
+        if e != body {
+            if let Some(mut v) = w.get_mut::<ViewVisibility>(e) {
+                v.set_visible();
+            }
+        }
+    }
+    let input = w.register_system(paint);
+    let mut hit_notice = false;
+    'scan: for y in (180..580).step_by(24) {
+        for x in (440..840).step_by(24) {
+            pointer(w, win, Vec2::new(x as f32, y as f32), true);
+            w.run_system(input).unwrap();
+            pointer(w, win, Vec2::new(x as f32, y as f32), false);
+            w.run_system(input).unwrap();
+            if w.resource::<StudioState>().tools.notice.as_deref()
+                == Some("Brushes paint the body — use Part Finish for attached parts")
+            {
+                hit_notice = true;
+                break 'scan;
+            }
+        }
+    }
+    assert!(hit_notice, "clicking an attached part with a brush should emit the Part Finish notice");
+    assert!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.design.paint.is_empty());
+    assert!(w.resource::<StudioHistory>().undo_stack.is_empty());
+}

@@ -179,6 +179,9 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
                 Quat::from_euler(EulerRot::XYZ, 0.22, std::f32::consts::PI - 0.42, 0.)
                     * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
             }
+            PartRole::ArmorOrOrnament if desc.id == "horn-antler" => {
+                Quat::from_rotation_z(-0.62) * Quat::from_euler(EulerRot::XYZ, 0.22, -1.12, 0.12)
+            }
             PartRole::ArmorOrOrnament if desc.id.starts_with("horn-") && desc.id != "horn-crown" => {
                 Quat::from_euler(EulerRot::XYZ, 0.22, -1.12, 0.12)
             }

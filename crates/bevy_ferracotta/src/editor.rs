@@ -2192,9 +2192,7 @@ fn handle_keyboard_shortcuts(
         state.tools.dropper = false;
         return;
     }
-    let action = if state.tools.shelf.game.is_some() && (hit(Enter) || hit(NumpadEnter)) {
-        Action::Tool(ToolCommand::Finish(true))
-    } else if state.tools.import.is_some() {
+    let action = if state.tools.import.is_some() {
         if hit(Escape) {
             Action::Tool(ToolCommand::CancelImport)
         } else if hit(KeyP) {
@@ -2212,6 +2210,8 @@ fn handle_keyboard_shortcuts(
         } else {
             return;
         }
+    } else if state.tools.shelf.game.is_some() && (hit(Enter) || hit(NumpadEnter)) {
+        Action::Tool(ToolCommand::Finish(true))
     } else if ctrl {
         if hit(KeyY) || hit(KeyZ) && shift {
             Action::RedoEdit

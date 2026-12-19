@@ -182,17 +182,18 @@ impl View {
                     p[..3].copy_from_slice(&c.to_array().map(|x| x as u8));
                 }
             }
+            let mut pixels = Some(pixels);
             let reused = self.handle.as_ref().and_then(|h| images.get_mut(h)).is_some_and(|img| {
                 let sz = img.texture_descriptor.size;
                 if sz.width == self.size.x && sz.height == self.size.y {
-                    img.data = Some(pixels.clone());
+                    img.data = pixels.take();
                     true
                 } else {
                     false
                 }
             });
             if !reused {
-                self.handle = Some(images.add(ui::image(self.size.x, self.size.y, pixels)));
+                self.handle = Some(images.add(ui::image(self.size.x, self.size.y, pixels.unwrap())));
             }
             self.dirty = false;
         }

@@ -509,6 +509,12 @@ mod tests {
             let fwd = math::quat_rotate(q, [0.0, 1.0, 0.0]);
             assert!(fwd[2] < -0.5, "dorsal_frame_quat({normal:?}) flipped local +Y -> {fwd:?}");
         }
+        // Continuity across the standard |normal.y| == 0.96 pole seam.
+        let q_lo = math::dorsal_frame_quat([0.0, 0.955, -0.296]);
+        let q_hi = math::dorsal_frame_quat([0.0, 0.965, -0.262]);
+        let y_lo = math::quat_rotate(q_lo, [0.0, 1.0, 0.0]);
+        let y_hi = math::quat_rotate(q_hi, [0.0, 1.0, 0.0]);
+        assert!(math::dot(y_lo, y_hi) > 0.99, "dorsal_frame_quat discontinuity at 0.96 seam: {y_lo:?} vs {y_hi:?}");
         // Chest normal (|normal.z| >= 0.96) keeps local +Y pointing UP so mantles drape downward.
         let chest_up = math::quat_rotate(math::dorsal_frame_quat([0.0, -0.2, -0.98]), [0.0, 1.0, 0.0]);
         assert!(chest_up[1] > 0.9, "chest dorsal_frame_quat should keep +Y up, got {chest_up:?}");
@@ -557,6 +563,7 @@ mod tests {
         let joints = [[0.2, 0.5, 0.0], [0.2, 0.25, -0.04], [0.2, 0.10, 0.0]];
         let r = 0.095;
         for (ee, tip_id) in [
+            (EndEffectorKind::Paw, "foot-paw"),
             (EndEffectorKind::Webbed, "foot-webbed"),
             (EndEffectorKind::Pad, "foot-pad"),
             (EndEffectorKind::Talon, "foot-talon"),
@@ -1145,5 +1152,10 @@ mod tests {
             glow.positions.iter().zip(&glow.emission).filter(|(p, _)| p[2] > 0.19).any(|(_, &e)| e > 1.5);
         assert!(!stalk_emissive, "glow-bulb stalk should not emit");
         assert!(bulb_emissive, "glow-bulb orb should emit");
+
+        // 5. SDF raycast safely rejects NaN origins and non-finite max_dist.
+        let sdf = SpineSdf::from_blueprint(&CreatureBlueprint::preset_biped());
+        assert!(sdf.raycast([f32::NAN, 0.5, 0.0], [0.0, 0.0, -1.0], 5.0).is_none());
+        assert!(sdf.raycast([0.0, 0.5, -2.0], [0.0, 0.0, 1.0], f32::NAN).is_none());
     }
 }

@@ -10,15 +10,16 @@ spine at the far left to start from scratch. The cube below it shows
 the older body plans. Use the pencil to name the creature. Click the
 check mark, then the disk in Sculptiary to save it there.
 
-The tray includes 90 catalog parts, 48 pieces from the examples and
-six Tidepool recipes. Your saved shapes appear alongside them.
+The tray includes 96 catalog parts, 9 curated sample pieces (105 bundled),
+48 pieces from the examples and six Tidepool recipes. Your saved shapes appear alongside them.
 Pick the grid icon for All parts to see everything.
 Scroll over the tray or click the arrows below it to turn the page.
 Click the stack to see your own parts. Pick any category to return.
 
 Hand (1)    Build. Drag a piece over the body to see it in place.
             Release to keep it or right-click to cancel.
-            Move edits accessories. Body (B) edits the spine and limbs.
+            Move (and Shape) directly edit accessories, arms, legs and the
+            head spine. Body (B) exposes full spine and vertebra controls.
             Drag a shoulder or hip to relocate a limb, a gold joint to
             bend it or a mint cross to place a hand or foot.
             Choose Rotate (R), then drag a ring or click a 15° arrow.

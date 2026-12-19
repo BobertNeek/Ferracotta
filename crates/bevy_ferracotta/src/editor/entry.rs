@@ -23,13 +23,14 @@ impl<F> TextEntry<F> {
             return text;
         }
         // Keep the caret visible when editing either end of a long name.
-        let start = self.cursor.saturating_sub(width / 2).min(len - (width - 2));
+        let inner = width.saturating_sub(2);
+        let start = self.cursor.saturating_sub(width / 2).min(len.saturating_sub(inner));
         let mut out = String::new();
         if start > 0 {
             out.push('…');
         }
-        out.extend(text.chars().skip(start).take(width - 2));
-        if start + width - 2 < len {
+        out.extend(text.chars().skip(start).take(inner));
+        if start + inner < len {
             out.push('…');
         }
         out
@@ -72,7 +73,7 @@ impl<F> TextEntry<F> {
                         self.cursor = 0;
                         self.replace = false;
                     }
-                    if self.buffer.chars().count() >= limit {
+                    if self.buffer.len() + c.len_utf8() > limit {
                         break;
                     }
                     let index = self.buffer.char_indices().nth(self.cursor).map_or(self.buffer.len(), |v| v.0);

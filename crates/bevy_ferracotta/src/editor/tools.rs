@@ -463,6 +463,7 @@ pub(super) fn advance(
         let gaze = window
             .single()
             .ok()
+            .filter(|w| w.size().min_element() > 0.)
             .and_then(|w| state.cursor(w).map(|p| (p / w.size() - Vec2::splat(0.5)) * Vec2::new(-2., 2.)))
             .unwrap_or_default();
         driver.gaze = driver.gaze.lerp(gaze, 0.14);

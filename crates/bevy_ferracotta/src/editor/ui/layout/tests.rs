@@ -589,6 +589,10 @@ fn drive_buttons_override_a_walk_or_dance_and_leave_the_model_unchanged() {
     click(w, tool(Cmd::Home));
     assert_eq!(w.get::<Transform>(actor).unwrap().translation, Vec3::ZERO);
     click(w, Act::SwitchTab(StudioTab::Sculpt));
+    let drv = w.get::<CreatureAnimationDriver>(actor).unwrap();
+    assert_eq!(drv.activity, AnimationActivity::Idle);
+    assert_eq!(drv.grip, 0.0);
+    assert_eq!(drv.speed, 0.0);
     assert_eq!(w.query_filtered::<Entity, With<drive::Follower>>().iter(w).count(), 0);
     assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, original);
     assert!(w.resource::<StudioHistory>().undo_stack.is_empty());
@@ -707,4 +711,16 @@ fn sculptiary_can_breed_a_saved_five_form_creature_with_a_starter_then_undo() {
     let mut restored = w.resource::<StudioFormBank>().clone();
     restored.store_current(&w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint);
     assert_eq!(restored.pack_for_save(), saved);
+}
+
+#[test]
+fn quick_help_and_tooltips_stay_current() {
+    let sculpt_help = super::super::shortcuts(StudioTab::Sculpt, None);
+    assert!(sculpt_help.contains("Move   Drag parts, joints, or spine"));
+    assert!(sculpt_help.contains("Resize  (S)"));
+    assert!(sculpt_help.contains("Ctrl P  Save part"));
+    assert!(!sculpt_help.contains("Choose Body to edit this limb"));
+    let drive_help = super::super::shortcuts(StudioTab::TestDrive, None);
+    assert!(drive_help.contains("Space  Jump"));
+    assert!(drive_help.contains("Shift  Run"));
 }

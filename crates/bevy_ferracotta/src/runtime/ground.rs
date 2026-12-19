@@ -127,3 +127,38 @@ fn feet_hit_a_ramp_independently_and_a_miss_is_safe() {
         assert!((bottom - p[0] * 0.2).abs() < 0.005, "foot at {p:?}, bottom {bottom}");
     }
 }
+
+#[test]
+fn ground_plant_preserves_insect_arthropod_arch_on_uneven_terrain() {
+    use ferracotta_core::SymmetryMode;
+    let ramp =
+        CreatureGround::triangles(vec![[Vec3::new(-2., -0.4, -2.), Vec3::new(2., 0.4, -2.), Vec3::new(0., 0., 2.)]]);
+    let catalog = ferracotta_core::PartCatalog::starter_library();
+    let mut bp = CreatureBlueprint::preset_blank();
+    let desc = catalog.get("leg-insect").unwrap();
+    let leg_id = ferracotta_core::topology::place(
+        &mut bp,
+        desc,
+        None,
+        AttachmentAnchor::SdfSurface {
+            spine_segment: 1,
+            t: 0.4,
+            radial_dir: [1., -0.2, 0.],
+            embed_depth: desc.default_embed_depth,
+        },
+        SymmetryMode::BilateralX,
+    )
+    .unwrap();
+    let driver = CreatureAnimationDriver::default();
+    let mut pose = solve_creature_pose(&bp, driver.activity, 0., 0., 0.);
+    let feet = plant(&bp, &mut pose, &driver, &GlobalTransform::IDENTITY, &ramp);
+    assert_eq!(feet.len(), 2);
+    let right = pose.limbs.iter().find(|l| l.attachment_id == leg_id && !l.mirrored).unwrap();
+    assert_eq!(right.joints.len(), 4);
+    assert!(right.joints[1][0] > right.joints[0][0] + 0.08, "arthropod knee lost outward arch: {:?}", right.joints);
+    assert!(right.joints[2][0] > right.joints[0][0] + 0.05, "arthropod ankle kinked inward: {:?}", right.joints);
+    let tip = right.joints.last().unwrap();
+    let r = desc.default_limb_chain.as_ref().unwrap().segments.last().unwrap().end_radius;
+    let bottom = tip[1] + pose.root_y_offset - r;
+    assert!((bottom - tip[0] * 0.2).abs() < 0.005, "insect foot bottom {bottom} off ramp {}", tip[0] * 0.2);
+}

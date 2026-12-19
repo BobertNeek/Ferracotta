@@ -273,11 +273,11 @@ impl Artwork {
 
 fn shortcuts(tab: StudioTab, game: Option<&game::Menu>) -> String {
     let mode = match tab {
-        StudioTab::Sculpt => "BUILD\nDrag from the tray to add a part.\nMove   Drag parts, joints, or spine\nBody   Spine, limbs and joints  (B)\nRotate   Drag a ring or click arrows  (R)\nSpark   Copy, separate or join by dragging\nScroll over a grip to resize.",
+        StudioTab::Sculpt => "BUILD\nDrag from the tray to add a part.\nMove   Drag parts, joints, or spine\nBody   Spine, limbs and joints  (B)\nRotate  (R)   Resize  (S)   Reshape  (M)\nSymmetry  (X)   Flip  (Ctrl F)   Scale  ([ / ])\nInsert / Delete  Add or remove   Ctrl D  Duplicate\nCtrl P  Save part   Spark  Copy, separate or join",
         StudioTab::Paint if game.is_some_and(|m| m.rules.palette.is_some()) =>
             "PAINT\nChoose which color to change in the top row.\nPick a replacement from the tray below.",
         StudioTab::Paint => "PAINT\nChoose a brush, then a swatch.\nDrag over the body to paint.\n[  Smaller brush      ]  Larger brush\nUse Part Finish to recolor a part.",
-        StudioTab::TestDrive => "TEST DRIVE\nClick a destination or use WASD.\nRunning figure  Run     Jump icon  Jump\nPause or resume with the playback button",
+        StudioTab::TestDrive => "TEST DRIVE\nClick a destination or use WASD.\nShift  Run     Space  Jump     P  Pause",
     };
     if let Some(menu) = game {
         let tabs =
@@ -289,7 +289,7 @@ fn shortcuts(tab: StudioTab, game: Option<&game::Menu>) -> String {
                 .join("     ");
         return format!("{mode}\n\nRight drag to orbit. Middle drag to pan.\nScroll on empty space to zoom. F to frame.\n{tabs}\n\nEnter  Use this creature\nF1, Esc or click to close");
     }
-    format!("{mode}\n\nRight drag to orbit. Middle drag to pan.\nScroll on empty space to zoom. F to frame.\n1  Build     2  Paint     3  Test Drive\nG  Starters and saved creatures\n\nCtrl Z  Undo     Ctrl S  Save JSON\nCtrl Shift S  Save an editable card\n\nF1, Esc or click to close")
+    format!("{mode}\n\nRight drag to orbit. Middle drag to pan.\nScroll on empty space to zoom. F to frame. Space/P  Pause\n1  Build     2  Paint     3  Test Drive     G  Gallery\n\nCtrl Z  Undo     Ctrl S  Save JSON     Ctrl Shift S  Save Card\nCtrl I  Import   Ctrl E  Blend   Ctrl Shift E  GLB   F12  Photo\n\nF1, Esc or click to close")
 }
 
 // Prefer the nearby clear space. Clamping a tooltip to the right edge
@@ -369,15 +369,15 @@ pub(super) fn input(
         hud.suppress_hover = true;
     }
     let hover = hud.items.iter().rposition(|item| item.rect.contains(cursor));
-    if !held && !released {
+    let modal = state.tools.gallery || state.tools.import.is_some() || state.tools.quick_help;
+    if !held && !released || modal || !window.focused {
         hud.color_drag = None;
     }
-    if click {
+    if click && !modal {
         hud.color_source = paint_target(&state, &bp.blueprint).unwrap_or(state.tools.paint);
         hud.color_drag =
             hover.and_then(|i| hud.items[i].art.clone()).filter(|a| matches!(a, Art::Spectrum | Art::Value));
     }
-    let modal = state.tools.gallery || state.tools.import.is_some() || state.tools.quick_help;
     let trigger = hover.is_some_and(|i| hud.items[i].action == Some(Act::Tool(Cmd::Categories)));
     let now = time.elapsed_secs();
     if !trigger {

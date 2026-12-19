@@ -138,16 +138,16 @@ pub fn quat_from_basis(right: [f32; 3], up: [f32; 3], forward: [f32; 3]) -> [f32
     let m22 = forward[2];
     let trace = m00 + m11 + m22;
     let q = if trace > 0.0 {
-        let s = (trace + 1.0).sqrt() * 2.0;
+        let s = (trace + 1.0).max(0.0).sqrt() * 2.0;
         [(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, 0.25 * s]
     } else if m00 > m11 && m00 > m22 {
-        let s = (1.0 + m00 - m11 - m22).sqrt() * 2.0;
+        let s = (1.0 + m00 - m11 - m22).max(0.0).sqrt() * 2.0;
         [0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s]
     } else if m11 > m22 {
-        let s = (1.0 + m11 - m00 - m22).sqrt() * 2.0;
+        let s = (1.0 + m11 - m00 - m22).max(0.0).sqrt() * 2.0;
         [(m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s]
     } else {
-        let s = (1.0 + m22 - m00 - m11).sqrt() * 2.0;
+        let s = (1.0 + m22 - m00 - m11).max(0.0).sqrt() * 2.0;
         [(m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s]
     };
     quat_normalize(q)

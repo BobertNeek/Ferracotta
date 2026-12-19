@@ -27,7 +27,7 @@ Nine curated sample parts from the example creatures and Tidepool template (`sam
 
 For a machine-readable run, check the exit status first, then parse standard output as one JSON document. A failed command exits nonzero and writes an error to standard error. Graphics and build diagnostics may also appear there. Use the console binary on Windows so the shell waits for that exit status.
 
-Inspection includes the family digest, selected form, spine, coat and stable attachment IDs. The digest covers **all** forms. The base is `adult_female`. The other forms are `baby`, `adult_male`, `pregnant` and `elder`. A loaded blueprint without variants gets the same initial family as Studio.
+Inspection includes the family digest, selected form, spine, coat, and stable attachment IDs (including each attachment's `frame`). Inspecting an `.fpart` reports its top-level `frame` and `embed_depth`. The digest covers **all** forms. The base is `adult_female`. The other forms are `baby`, `adult_male`, `pregnant` and `elder`. A loaded blueprint without variants gets the same initial family as Studio.
 
 ## Edit a copy
 
@@ -76,7 +76,7 @@ ferracotta --open critter.blend --plan-in proposal.json --dry-run
 ferracotta --open critter.blend --plan-in proposal.json --bundle Critter
 ```
 
-An `.fpart` without `--part-id` captures the body. `--attach` accepts catalog IDs, sample IDs, library keys or part files. Use `--library ROOT` to isolate a project. The same root contains **Parts** and **Sculptiary**. Accepted source meshes and reusable pieces live there independently of their original file.
+An `.fpart` without `--part-id` captures the body. Standalone `--export name.fpart` writes the part file without adding to **Parts**. `--attach` accepts catalog IDs, sample IDs, library keys or part files. Use `--library ROOT` to isolate a project. The same root contains **Parts** and **Sculptiary**. Accepted source meshes and reusable pieces live there independently of their original file.
 
 For model import, install Blender locally or set `BLENDER_BIN` to its executable. Only open models you trust. The proposal keeps the source digest, mode, ordered groups and one group index per triangle. Group zero is the body of a creature. Each group needs faces and a label, category, type and pairing preference. Preserve the digest and face order when editing a proposal. Ferracotta checks it against the evaluated mesh. Regenerate it when the source changes. `--plan-out` only writes the proposal. `--review` opens a window where a person can select and reassign faces before confirming.
 

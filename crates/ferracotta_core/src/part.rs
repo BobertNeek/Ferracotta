@@ -408,4 +408,54 @@ mod tests {
         arm.limb_chain.as_mut().unwrap().segments[0].length *= 1.5;
         assert_ne!(a.key(), PartBlueprint::from_attachment("arm", &arm).unwrap().key());
     }
+
+    #[test]
+    fn socket_alignment_is_right_handed_and_roots_upright_ear_and_front_drape() {
+        // Positive-volume asymmetric tetrahedron in front-facing mesh space.
+        let tet = SourceMesh {
+            vertices: vec![[0.0, 0.0, 0.0], [0.2, 0.0, 0.0], [0.0, 0.3, 0.0], [0.0, 0.0, 0.4]],
+            triangles: vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+            colors: vec![[220, 210, 200]; 4],
+            rest: vec![],
+            contacts: vec![],
+        };
+        let signed_vol = |m: &SourceMesh| -> f32 {
+            m.triangles
+                .iter()
+                .map(|&[i, j, k]| {
+                    let (a, b, c) = (m.vertices[i as usize], m.vertices[j as usize], m.vertices[k as usize]);
+                    crate::math::dot(a, crate::math::cross(b, c)) / 6.0
+                })
+                .sum()
+        };
+        let base_sign = signed_vol(&tet).signum();
+        assert!(base_sign != 0.0);
+
+        for align in [
+            SocketAlignment::Front,
+            SocketAlignment::FrontDrape,
+            SocketAlignment::TopCrown,
+            SocketAlignment::SideEar,
+            SocketAlignment::UprightEar,
+            SocketAlignment::RearTail,
+        ] {
+            let mut item = PartBlueprint::from_mesh("tet", tet.clone()).unwrap();
+            let before_sign = signed_vol(item.part.design.source.as_ref().unwrap()).signum();
+            item.align_from_front_mesh(align, 0.2, 0.02).unwrap();
+            let aligned = item.part.design.source.as_ref().unwrap();
+            assert_eq!(
+                signed_vol(aligned).signum(),
+                before_sign,
+                "SocketAlignment::{align:?} inverted triangle handedness (det != +1)"
+            );
+            if align == SocketAlignment::UprightEar {
+                let min_z = aligned.vertices.iter().map(|v| v[2]).fold(f32::INFINITY, f32::min);
+                assert!(min_z.abs() < 1e-5, "UprightEar base should sit at z == 0, got {min_z}");
+            } else if align == SocketAlignment::FrontDrape {
+                let min_z = aligned.vertices.iter().map(|v| v[2]).fold(f32::INFINITY, f32::min);
+                let max_z = aligned.vertices.iter().map(|v| v[2]).fold(f32::NEG_INFINITY, f32::max);
+                assert!(min_z < 0.0 && max_z > 0.0, "FrontDrape collar plane should straddle z == 0");
+            }
+        }
+    }
 }

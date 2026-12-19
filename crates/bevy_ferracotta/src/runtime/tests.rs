@@ -255,3 +255,53 @@ fn provisional_limbs_are_posed_and_removed_without_rebaking_the_body() {
     assert!(rig.parts.contains_key(&PartKey::Part(id, false)));
     assert!(app.world().resource::<CreatureMeshCache>().field_bakes > bakes);
 }
+
+#[test]
+fn flat_foot_keeps_locomotion_feet_level_and_tail_fin_follows_bone() {
+    use ferracotta_core::SymmetryMode;
+    let mut app = app();
+    let catalog = ferracotta_core::PartCatalog::starter_library();
+    let mut bp = CreatureBlueprint::preset_blank();
+    let add_part = |bp: &mut CreatureBlueprint, id: &str, seg: u8, dir: [f32; 3], sym: SymmetryMode| {
+        let desc = catalog.get(id).expect("catalog part");
+        ferracotta_core::topology::place(
+            bp,
+            desc,
+            None,
+            AttachmentAnchor::SdfSurface {
+                spine_segment: seg,
+                t: 0.5,
+                radial_dir: dir,
+                embed_depth: desc.default_embed_depth,
+            },
+            sym,
+        )
+        .unwrap()
+    };
+    let talon_id = add_part(&mut bp, "leg-digitigrade", 0, [1., -0.3, 0.], SymmetryMode::BilateralX);
+    let web_id = add_part(&mut bp, "leg-stout", 0, [1., -0.3, 0.], SymmetryMode::BilateralX);
+    bp.attachments.iter_mut().find(|a| a.id == web_id).unwrap().limb_chain.as_mut().unwrap().end_effector =
+        ferracotta_core::EndEffectorKind::Webbed;
+    let pad_id = add_part(&mut bp, "leg-stout", 1, [1., -0.3, 0.], SymmetryMode::BilateralX);
+    bp.attachments.iter_mut().find(|a| a.id == pad_id).unwrap().limb_chain.as_mut().unwrap().end_effector =
+        ferracotta_core::EndEffectorKind::Pad;
+    let flipper_leg_id = add_part(&mut bp, "leg-stout", 1, [1., -0.3, 0.], SymmetryMode::BilateralX);
+    bp.attachments.iter_mut().find(|a| a.id == flipper_leg_id).unwrap().limb_chain.as_mut().unwrap().end_effector =
+        ferracotta_core::EndEffectorKind::Flipper;
+    let tail_fin_id = add_part(&mut bp, "tail-fin", 0, [0., 0.1, 1.], SymmetryMode::Centerline);
+
+    let actor = app.world_mut().spawn(CreatureBlueprintComponent::new(bp)).id();
+    app.update();
+    let rig = app.world().get::<CreatureVisualRig>(actor).unwrap();
+    for (name, id) in [
+        ("leg-digitigrade", talon_id),
+        ("leg-frog", web_id),
+        ("leg-gecko", pad_id),
+        ("leg-stout flipper", flipper_leg_id),
+    ] {
+        let skin = rig.parts[&PartKey::Part(id, false)].skin.as_ref().expect("leg skin");
+        assert!(skin.flat_foot, "{name} should enable flat_foot");
+    }
+    let tail_skin = rig.parts[&PartKey::Part(tail_fin_id, false)].skin.as_ref().expect("tail skin");
+    assert!(!tail_skin.flat_foot, "tail-fin must follow its tail bone (flat_foot == false)");
+}

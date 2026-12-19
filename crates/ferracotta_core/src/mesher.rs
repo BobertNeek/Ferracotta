@@ -1239,15 +1239,22 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
             m
         }
         "slime-mantle" => {
-            // Draped gelatinous cape with 5 varied curved viscous tendrils and bulbous droplet tips.
-            let mut m = bake_ellipsoid([0.0, 0.010, 0.030], [0.138, 0.148, 0.052], primary, 14, 8);
-            m.append(&bake_ellipsoid([0.0, 0.026, 0.052], [0.104, 0.108, 0.036], lerp3(primary, accent, 0.35), 12, 6));
+            // Smooth single-shell domed gelatinous cape (vertex-color highlight gradient, zero
+            // coplanar intersection seams) with 5 varied curved tendrils draping softly.
+            let mut m = bake_ellipsoid([0.0, 0.010, 0.024], [0.138, 0.148, 0.058], primary, 16, 10);
+            let highlight = lerp3(primary, accent, 0.40);
+            for (p, col) in m.positions.iter().zip(&mut m.colors) {
+                let z_t = ((p[2] - 0.036) / 0.046).clamp(0.0, 1.0);
+                let crest = z_t * z_t * (3.0 - 2.0 * z_t);
+                let c = lerp3(primary, highlight, crest);
+                *col = [c[0], c[1], c[2], 1.0];
+            }
             for (i, &(x, drop_len, z_out)) in [
-                (-0.092f32, 0.118f32, 0.054f32),
-                (-0.046, 0.148, 0.066),
-                (0.0, 0.162, 0.072),
-                (0.046, 0.144, 0.064),
-                (0.092, 0.114, 0.052),
+                (-0.092f32, 0.118f32, 0.044f32),
+                (-0.046, 0.148, 0.054),
+                (0.0, 0.162, 0.058),
+                (0.046, 0.144, 0.052),
+                (0.092, 0.114, 0.042),
             ]
             .iter()
             .enumerate()
@@ -1255,15 +1262,15 @@ pub fn bake_fixed_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> 
                 let sway = if i % 2 == 0 { 0.008 } else { -0.008 };
                 m.append(&bake_curved_tube(
                     &[
-                        ([x, -0.022, 0.038], [0.024, 0.022], primary),
+                        ([x, -0.022, 0.034], [0.024, 0.022], primary),
                         (
-                            [x * 1.03 + sway * 0.5, -0.022 - drop_len * 0.42, z_out * 0.85],
+                            [x * 1.03 + sway * 0.5, -0.022 - drop_len * 0.42, z_out],
                             [0.014, 0.014],
                             lerp3(primary, accent, 0.45),
                         ),
-                        ([x * 1.06 + sway, -0.022 - drop_len * 0.78, z_out], [0.010, 0.010], accent),
-                        ([x * 1.06 + sway, -0.022 - drop_len, z_out + 0.004], [0.019, 0.019], accent),
-                        ([x * 1.06 + sway, -0.022 - drop_len - 0.014, z_out + 0.004], [0.007, 0.007], accent),
+                        ([x * 1.06 + sway, -0.022 - drop_len * 0.78, z_out * 0.88], [0.010, 0.010], accent),
+                        ([x * 1.06 + sway, -0.022 - drop_len, z_out * 0.78], [0.019, 0.019], accent),
+                        ([x * 1.06 + sway, -0.022 - drop_len - 0.014, z_out * 0.74], [0.007, 0.007], accent),
                     ],
                     10,
                 ));
@@ -1461,10 +1468,14 @@ pub fn bake_limb_with_tip(
                         hoof_col,
                         10,
                     );
-                    // Shear forward along -Z as height drops while keeping every ring & sole strictly horizontal.
-                    for p in &mut toe.positions {
+                    // Shear forward along -Z as height drops while keeping every ring & sole strictly horizontal,
+                    // and apply the matching inverse-transpose shear to vertex normals.
+                    let shear = 0.24 * r / height;
+                    for (p, n) in toe.positions.iter_mut().zip(&mut toe.normals) {
                         let t = ((top_y - p[1]) / height).clamp(0.0, 1.0);
                         p[2] -= t * r * 0.24;
+                        n[1] -= n[2] * shear;
+                        *n = normalize_or(*n, [0.0, -1.0, 0.0]);
                     }
                     toe.recompute_bounds();
                     m.append(&toe);
@@ -1966,8 +1977,10 @@ pub fn bake_curved_tube(rings: &[([f32; 3], [f32; 2], [f32; 3])], slices: usize)
             let q = [k[0] * s, k[1] * s, k[2] * s, c];
             right = normalize_or(crate::math::quat_rotate(q, right), right);
         }
-        // Re-orthonormalize strictly against `f_curr`.
-        right = normalize_or(sub(right, scale(f_curr, crate::math::dot(right, f_curr))), right);
+        // Re-orthonormalize strictly against `f_curr`, falling back cleanly on 180° hairpins.
+        let proj = sub(right, scale(f_curr, crate::math::dot(right, f_curr)));
+        let fallback_r = basis_from_forward(f_curr).0;
+        right = normalize_or(proj, fallback_r);
         up = normalize_or(cross(f_curr, right), up);
         frames.push((right, up, f_curr));
     }
@@ -1979,15 +1992,15 @@ pub fn bake_curved_tube(rings: &[([f32; 3], [f32; 2], [f32; 3])], slices: usize)
         let (fr, fu, ff) = frames[r];
         let v = r as f32 / (n - 1) as f32;
         let color = [rgb[0], rgb[1], rgb[2], 1.0];
-        let slope_r = if r == 0 {
+        let (slope_rx, slope_ry) = if r == 0 {
             let d = len(sub(rings[1].0, rings[0].0)).max(1.0e-4);
-            (rings[0].1[0] - rings[1].1[0]) / d
+            ((rings[0].1[0] - rings[1].1[0]) / d, (rings[0].1[1] - rings[1].1[1]) / d)
         } else if r == n - 1 {
             let d = len(sub(rings[n - 1].0, rings[n - 2].0)).max(1.0e-4);
-            (rings[n - 2].1[0] - rings[n - 1].1[0]) / d
+            ((rings[n - 2].1[0] - rings[n - 1].1[0]) / d, (rings[n - 2].1[1] - rings[n - 1].1[1]) / d)
         } else {
             let d = len(sub(rings[r + 1].0, rings[r - 1].0)).max(1.0e-4);
-            (rings[r - 1].1[0] - rings[r + 1].1[0]) / d
+            ((rings[r - 1].1[0] - rings[r + 1].1[0]) / d, (rings[r - 1].1[1] - rings[r + 1].1[1]) / d)
         };
         for s in 0..=slices {
             let u = s as f32 / slices as f32;
@@ -1995,10 +2008,8 @@ pub fn bake_curved_tube(rings: &[([f32; 3], [f32; 2], [f32; 3])], slices: usize)
             let (sin_t, cos_t) = theta.sin_cos();
             let radial = add(scale(fr, cos_t * rx), scale(fu, sin_t * ry));
             let pos = add(center, radial);
-            let normal = normalize_or(
-                add(add(scale(fr, cos_t / rx), scale(fu, sin_t / ry)), scale(ff, slope_r / rx.max(ry))),
-                ff,
-            );
+            let slope_fwd = slope_rx * cos_t * cos_t / rx + slope_ry * sin_t * sin_t / ry;
+            let normal = normalize_or(add(add(scale(fr, cos_t / rx), scale(fu, sin_t / ry)), scale(ff, slope_fwd)), ff);
             mesh.positions.push(pos);
             mesh.normals.push(normal);
             mesh.uvs.push([u, v]);

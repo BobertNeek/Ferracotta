@@ -174,7 +174,8 @@ impl SpineSdf {
             for (a, b, k) in &collars {
                 let pad = *k * 0.55;
                 for n in [a, b] {
-                    let ext = [n.radius + pad; 3];
+                    let ext =
+                        [n.radius * n.stretch[0] + pad, n.radius * n.stretch[1] + pad, n.radius * n.stretch[2] + pad];
                     sdf.bounds_min = min3(sdf.bounds_min, sub(n.position, ext));
                     sdf.bounds_max = max3(sdf.bounds_max, add(n.position, ext));
                 }
@@ -415,6 +416,9 @@ impl SpineSdf {
 
     /// Sphere-trace a ray against the SDF surface. Used for editor part-snapping.
     pub fn raycast(&self, origin: [f32; 3], direction: [f32; 3], max_dist: f32) -> Option<SdfHit> {
+        if max_dist.is_nan() || max_dist <= 0.0 || !origin.iter().all(|v| v.is_finite()) {
+            return None;
+        }
         let dir = normalize_or(direction, [0.0, 0.0, -1.0]);
         let (t_enter, t_exit) =
             ray_aabb_intersect(origin, dir, sub(self.bounds_min, [0.15; 3]), add(self.bounds_max, [0.15; 3]))?;
@@ -684,6 +688,9 @@ fn sd_tapered_capsule(p: [f32; 3], a: &SpineNode, b: &SpineNode) -> (f32, f32) {
 }
 
 fn ray_aabb_intersect(origin: [f32; 3], dir: [f32; 3], bmin: [f32; 3], bmax: [f32; 3]) -> Option<(f32, f32)> {
+    if !origin.iter().all(|v| v.is_finite()) || !dir.iter().all(|v| v.is_finite()) {
+        return None;
+    }
     let mut tmin = f32::NEG_INFINITY;
     let mut tmax = f32::INFINITY;
     for axis in 0..3 {

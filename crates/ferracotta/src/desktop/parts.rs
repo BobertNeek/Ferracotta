@@ -369,6 +369,7 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         if source.is_some()
             && !deferred
             && (!model || scripted)
+            && (!part_out || scripted)
             && (scripted || options.export.is_some() || options.bundle.is_some() || options.mode.is_some())
         {
             lib.collect(&bp)?;
@@ -435,4 +436,47 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
             dir.join("creature_blueprint.json")
         };
     Ok(Launch::Start { family: Box::new(bp), save, queued: options.input.clone().filter(|_| deferred), form, receipt })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn standalone_fpart_export_and_inspect_report_frame_and_embed() {
+        let dir = std::env::temp_dir().join(format!(
+            "fc-parts-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lib_root = dir.join("lib");
+        let fpart_path = dir.join("horn.fpart");
+        let export_opts = Options {
+            starter: Some("kilnivore".into()),
+            part_id: Some(7),
+            export: Some(fpart_path.clone()),
+            library: Some(lib_root.clone()),
+            ..Default::default()
+        };
+        assert!(matches!(prepare(&export_opts, false, &StudioTheme::default()).unwrap(), Launch::Done));
+        assert!(fpart_path.is_file());
+        assert!(!lib_root.join("Parts").exists(), "standalone --export .fpart must not create Parts/");
+
+        let loaded = bevy_ferracotta::open_part(&fpart_path).unwrap();
+        let raw = serde_json::to_string(&loaded).unwrap();
+        assert!(raw.contains("embed_depth"));
+        let inspect_opts = Options {
+            input: Some(fpart_path.clone()),
+            inspect: true,
+            library: Some(lib_root.clone()),
+            ..Default::default()
+        };
+        assert!(matches!(prepare(&inspect_opts, false, &StudioTheme::default()).unwrap(), Launch::Done));
+        // Creature inspect JSON also includes `frame` on every attachment.
+        let bp = ferracotta_core::CreatureBlueprint::preset_kilnivore();
+        let report = inspect(&bp, ferracotta_core::CreatureFormId::AdultFemale);
+        assert!(report["attachments"].as_array().unwrap().iter().all(|a| a.get("frame").is_some()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

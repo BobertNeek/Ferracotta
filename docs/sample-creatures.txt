@@ -22,7 +22,7 @@ With Rust and the Bevy build dependencies installed, run
 
     cargo install --locked --git https://github.com/BobertNeek/Ferracotta ferracotta
 
-https://github.com/BobertNeek/Ferracotta#try-a-creature
+https://github.com/BobertNeek/Ferracotta#try-studio-right-now
 
 The cards and parts are available under MIT or Apache-2.0, at your
 option. Both licenses are included.
