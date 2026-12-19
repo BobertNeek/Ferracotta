@@ -1,9 +1,13 @@
-//! Sculpted procedural full heads in local attachment space.
+//! Sculpted procedural full heads in local attachment space, built via 3D SDF
+//! CSG and meshed with Surface Nets.
 //!
-//! `+Z` points forward out of the neck/front socket, `+Y` is up, and `[0, 0, 0]`
+//! `+Z` points forward out of the neck socket, `+Y` is up, and `[0, 0, 0]`
 //! sits inside the rear base of the skull so heads seat cleanly on any spine tip.
+//! Every head shapes gentle, flush flat landing pads for eyes, mouths/beaks,
+//! and ears so attached parts sit cleanly without hollow craters.
 
 use super::*;
+use crate::math::dot;
 
 type V3 = [f32; 3];
 
@@ -12,285 +16,561 @@ fn smooth(a: f32, b: f32, value: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Build a closed, smoothly deformed ovoid shell using analytic finite-difference normals
-/// so every triangle is guaranteed outward-wound and non-degenerate.
-fn sculpted_shell(rings: usize, sectors: usize, shape: impl Fn(f32, f32, f32) -> (V3, V3)) -> BakedMesh {
-    let mut m = BakedMesh::empty();
-    let sample = |u: f32, v: f32| -> (V3, V3) {
-        let phi = v * PI; // 0 (north +Y) .. PI (south -Y)
-        let theta = u * TAU;
-        let sp = phi.sin();
-        let cp = phi.cos();
-        let sx = sp * theta.sin();
-        let sy = cp;
-        let sz = sp * theta.cos();
-        shape(sx, sy, sz)
+fn smin(a: f32, b: f32, k: f32) -> f32 {
+    let h = (k - (a - b).abs()).max(0.0) / k.max(1e-6);
+    a.min(b) - h * h * k * 0.25
+}
+
+fn smax(a: f32, b: f32, k: f32) -> f32 {
+    -smin(-a, -b, k)
+}
+
+fn sd_ellipsoid(p: V3, center: V3, radii: V3) -> f32 {
+    let q = sub(p, center);
+    let k0 = len([q[0] / radii[0], q[1] / radii[1], q[2] / radii[2]]);
+    if k0 < 1e-6 {
+        return -radii[0].min(radii[1]).min(radii[2]);
+    }
+    let k1 = len([q[0] / (radii[0] * radii[0]), q[1] / (radii[1] * radii[1]), q[2] / (radii[2] * radii[2])]);
+    k0 * (k0 - 1.0) / k1.max(1e-6)
+}
+
+fn sd_tapered_capsule(p: V3, a: V3, b: V3, ra: f32, rb: f32) -> f32 {
+    let pa = sub(p, a);
+    let ba = sub(b, a);
+    let h = (dot(pa, ba) / dot(ba, ba).max(1e-9)).clamp(0.0, 1.0);
+    len(sub(pa, scale(ba, h))) - lerp(ra, rb, h)
+}
+
+/// Flatten a flush elliptical landing plane on the head surface with a soft
+/// clay bevel so attached parts snap cleanly without carving deep skull holes.
+/// `center` lies on the finished flat plane; `normal` points outward from it.
+fn cut_flat_pad(d: f32, p: V3, center: V3, normal: V3, rx: f32, ry: f32, bevel: f32) -> (f32, f32) {
+    let n = normalize_or(normal, [0.0, 0.0, 1.0]);
+    let rel = sub(p, center);
+    let plane_d = dot(rel, n);
+    let tangent = sub(rel, scale(n, plane_d));
+    let up_ref = if n[1].abs() > 0.92 { [0.0, 0.0, -1.0] } else { [0.0, 1.0, 0.0] };
+    let right = normalize_or(cross(up_ref, n), [1.0, 0.0, 0.0]);
+    let up = cross(n, right);
+    let u = dot(tangent, right) / rx.max(1e-4);
+    let v = dot(tangent, up) / ry.max(1e-4);
+    let norm_r = u.hypot(v);
+    let qx = (norm_r - 1.0) * rx.min(ry);
+    let qy = -plane_d;
+    let sd_cut = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0);
+    let out_d = smax(d, -sd_cut, bevel);
+    let on_pad = (1.0 - smooth(0.65, 1.05, norm_r)) * (1.0 - smooth(0.008, 0.032, plane_d.abs()));
+    (out_d, on_pad)
+}
+
+/// Extract a watertight, outward-wound `BakedMesh` from a local head SDF via Surface Nets.
+fn bake_sdf_head(
+    bmin: V3,
+    bmax: V3,
+    resolution: usize,
+    eval: impl Fn(V3) -> f32,
+    color_at: impl Fn(V3, V3) -> V3,
+) -> BakedMesh {
+    let n = resolution.clamp(16, 48);
+    let stride = n + 1;
+    let extent = sub(bmax, bmin);
+    let step = [extent[0] / n as f32, extent[1] / n as f32, extent[2] / n as f32];
+
+    let mut field = vec![0.0f32; stride * stride * stride];
+    let grid_idx = |x: usize, y: usize, z: usize| -> usize { (z * stride + y) * stride + x };
+    for z in 0..=n {
+        let pz = bmin[2] + z as f32 * step[2];
+        for y in 0..=n {
+            let py = bmin[1] + y as f32 * step[1];
+            let row = (z * stride + y) * stride;
+            for x in 0..=n {
+                let px = bmin[0] + x as f32 * step[0];
+                field[row + x] = eval([px, py, pz]);
+            }
+        }
+    }
+
+    let grad = |p: V3| -> V3 {
+        let e = 0.0018;
+        let dx = eval([p[0] + e, p[1], p[2]]) - eval([p[0] - e, p[1], p[2]]);
+        let dy = eval([p[0], p[1] + e, p[2]]) - eval([p[0], p[1] - e, p[2]]);
+        let dz = eval([p[0], p[1], p[2] + e]) - eval([p[0], p[1], p[2] - e]);
+        normalize_or([dx, dy, dz], [0.0, 0.0, 1.0])
     };
 
-    // Keep polar caps slightly inset so tangents never collapse to zero.
-    let v_at = |r: usize| -> f32 {
-        let t = r as f32 / rings as f32;
-        0.025 + t * 0.95
+    const CORNERS: [[usize; 3]; 8] =
+        [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
+    const EDGES: [[usize; 2]; 12] =
+        [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+
+    let mut cell_to_vert = vec![u32::MAX; n * n * n];
+    let cell_idx = |x: usize, y: usize, z: usize| -> usize { (z * n + y) * n + x };
+    let mut mesh = BakedMesh::empty();
+
+    for cz in 0..n {
+        for cy in 0..n {
+            for cx in 0..n {
+                let mut vals = [0.0f32; 8];
+                let mut mask = 0u8;
+                for (ci, off) in CORNERS.iter().enumerate() {
+                    let v = field[grid_idx(cx + off[0], cy + off[1], cz + off[2])];
+                    vals[ci] = v;
+                    if v < 0.0 {
+                        mask |= 1 << ci;
+                    }
+                }
+                if mask == 0 || mask == 0xFF {
+                    continue;
+                }
+
+                let mut sum = [0.0f32; 3];
+                let mut crossings = 0u32;
+                for [a, b] in EDGES {
+                    let va = vals[a];
+                    let vb = vals[b];
+                    if (va < 0.0) != (vb < 0.0) {
+                        let denom = va - vb;
+                        let t = if denom.abs() > 1e-8 { (va / denom).clamp(0.0, 1.0) } else { 0.5 };
+                        let ca = CORNERS[a];
+                        let cb = CORNERS[b];
+                        sum[0] += lerp(ca[0] as f32, cb[0] as f32, t);
+                        sum[1] += lerp(ca[1] as f32, cb[1] as f32, t);
+                        sum[2] += lerp(ca[2] as f32, cb[2] as f32, t);
+                        crossings += 1;
+                    }
+                }
+                let inv = 1.0 / crossings.max(1) as f32;
+                let mut pos = [
+                    bmin[0] + (cx as f32 + sum[0] * inv) * step[0],
+                    bmin[1] + (cy as f32 + sum[1] * inv) * step[1],
+                    bmin[2] + (cz as f32 + sum[2] * inv) * step[2],
+                ];
+                for _ in 0..3 {
+                    let d = eval(pos);
+                    if d.abs() < 1e-4 {
+                        break;
+                    }
+                    let normal = grad(pos);
+                    pos = sub(pos, scale(normal, d * 0.78));
+                }
+
+                let normal = grad(pos);
+                let col = color_at(pos, normal);
+                let u = ((pos[0] - bmin[0]) / extent[0].max(1e-4)).clamp(0.0, 1.0);
+                let v = ((pos[2] - bmin[2]) / extent[2].max(1e-4)).clamp(0.0, 1.0);
+                let vert_id = mesh.positions.len() as u32;
+                cell_to_vert[cell_idx(cx, cy, cz)] = vert_id;
+                mesh.positions.push(pos);
+                mesh.normals.push(normal);
+                mesh.uvs.push([u, v]);
+                mesh.colors.push([col[0], col[1], col[2], 1.0]);
+                mesh.joint_indices.push([0; 4]);
+                mesh.joint_weights.push([1.0, 0.0, 0.0, 0.0]);
+            }
+        }
+    }
+
+    let emit_quad = |indices: &mut Vec<u32>, q: [u32; 4], flip: bool| {
+        if q.contains(&u32::MAX) {
+            return;
+        }
+        if !flip {
+            indices.extend_from_slice(&[q[0], q[1], q[2], q[0], q[2], q[3]]);
+        } else {
+            indices.extend_from_slice(&[q[0], q[3], q[2], q[0], q[2], q[1]]);
+        }
     };
 
-    let cols = sectors + 1;
-    for r in 0..=rings {
-        let v = v_at(r);
-        let dv = 0.002;
-        let v_lo = (v - dv).max(0.002);
-        let v_hi = (v + dv).min(0.998);
-        for c in 0..=sectors {
-            let u = c as f32 / sectors as f32;
-            let du = 0.002;
-            let (p, col) = sample(u, v);
-            let (pu1, _) = sample(u + du, v);
-            let (pu0, _) = sample(u - du, v);
-            let (pv1, _) = sample(u, v_hi);
-            let (pv0, _) = sample(u, v_lo);
-            let tu = sub(pu1, pu0);
-            let tv = sub(pv1, pv0);
-            // phi goes from +Y to -Y and theta goes +Z -> +X, so tv x tu points outward.
-            let n = normalize_or(cross(tv, tu), normalize_or(p, [0.0, 0.0, 1.0]));
-            m.positions.push(p);
-            m.normals.push(n);
-            m.colors.push([col[0], col[1], col[2], 1.0]);
-            m.uvs.push([u, v]);
-            m.joint_indices.push([0; 4]);
-            m.joint_weights.push([1.0, 0.0, 0.0, 0.0]);
+    for z in 1..n {
+        for y in 1..n {
+            for x in 0..n {
+                let d0 = field[grid_idx(x, y, z)];
+                let d1 = field[grid_idx(x + 1, y, z)];
+                if (d0 < 0.0) != (d1 < 0.0) {
+                    let q = [
+                        cell_to_vert[cell_idx(x, y - 1, z - 1)],
+                        cell_to_vert[cell_idx(x, y, z - 1)],
+                        cell_to_vert[cell_idx(x, y, z)],
+                        cell_to_vert[cell_idx(x, y - 1, z)],
+                    ];
+                    emit_quad(&mut mesh.indices, q, d0 >= 0.0);
+                }
+            }
+        }
+    }
+    for z in 1..n {
+        for y in 0..n {
+            for x in 1..n {
+                let d0 = field[grid_idx(x, y, z)];
+                let d1 = field[grid_idx(x, y + 1, z)];
+                if (d0 < 0.0) != (d1 < 0.0) {
+                    let q = [
+                        cell_to_vert[cell_idx(x - 1, y, z - 1)],
+                        cell_to_vert[cell_idx(x - 1, y, z)],
+                        cell_to_vert[cell_idx(x, y, z)],
+                        cell_to_vert[cell_idx(x, y, z - 1)],
+                    ];
+                    emit_quad(&mut mesh.indices, q, d0 >= 0.0);
+                }
+            }
+        }
+    }
+    for z in 0..n {
+        for y in 1..n {
+            for x in 1..n {
+                let d0 = field[grid_idx(x, y, z)];
+                let d1 = field[grid_idx(x, y, z + 1)];
+                if (d0 < 0.0) != (d1 < 0.0) {
+                    let q = [
+                        cell_to_vert[cell_idx(x - 1, y - 1, z)],
+                        cell_to_vert[cell_idx(x, y - 1, z)],
+                        cell_to_vert[cell_idx(x, y, z)],
+                        cell_to_vert[cell_idx(x - 1, y, z)],
+                    ];
+                    emit_quad(&mut mesh.indices, q, d0 >= 0.0);
+                }
+            }
         }
     }
 
-    for r in 0..rings {
-        for c in 0..sectors {
-            let a = (r * cols + c) as u32;
-            let b = a + 1;
-            let d = ((r + 1) * cols + c) as u32;
-            let e = d + 1;
-            m.indices.extend([a, d, b, b, d, e]);
-        }
-    }
+    mesh.recompute_bounds();
+    mesh
+}
 
-    // Close top (+Y) and bottom (-Y) pole fans cleanly with consistent outward winding.
-    let (top_p, top_c) = shape(0.0, 1.0, 0.0);
-    let top_idx = m.positions.len() as u32;
-    m.positions.push(top_p);
-    m.normals.push([0.0, 1.0, 0.0]);
-    m.colors.push([top_c[0], top_c[1], top_c[2], 1.0]);
-    m.uvs.push([0.5, 0.0]);
-    m.joint_indices.push([0; 4]);
-    m.joint_weights.push([1.0, 0.0, 0.0, 0.0]);
-    for c in 0..sectors {
-        let a = c as u32;
-        let b = a + 1;
-        m.indices.extend([top_idx, a, b]);
-    }
+fn fox_eval(p: V3) -> (f32, f32, f32, f32) {
+    let sp = [p[0].abs(), p[1], p[2]];
+    // Full vulpine cranium + smooth neck base.
+    let cranium = sd_ellipsoid(p, [0.0, 0.068, 0.172], [0.202, 0.186, 0.190]);
+    let neck = sd_ellipsoid(p, [0.0, -0.004, 0.042], [0.145, 0.135, 0.118]);
+    let mut d = smin(cranium, neck, 0.075);
 
-    let (bot_p, bot_c) = shape(0.0, -1.0, 0.0);
-    let bot_idx = m.positions.len() as u32;
-    m.positions.push(bot_p);
-    m.normals.push([0.0, -1.0, 0.0]);
-    m.colors.push([bot_c[0], bot_c[1], bot_c[2], 1.0]);
-    m.uvs.push([0.5, 1.0]);
-    m.joint_indices.push([0; 4]);
-    m.joint_weights.push([1.0, 0.0, 0.0, 0.0]);
-    let last_row = (rings * cols) as u32;
-    for c in 0..sectors {
-        let a = last_row + c as u32;
-        let b = a + 1;
-        m.indices.extend([bot_idx, b, a]);
-    }
+    // Gentle brow arches framing the eye planes.
+    let brow = sd_tapered_capsule(sp, [0.040, 0.148, 0.305], [0.145, 0.125, 0.258], 0.034, 0.028);
+    d = smin(d, brow, 0.042);
 
-    // Recompute smooth vertex normals directly from face normals so every triangle
-    // agrees strictly with its vertex normals (including after mirroring).
-    let mut accum = vec![[0.0f32; 3]; m.positions.len()];
-    for tri in m.indices.as_chunks::<3>().0 {
-        let [ia, ib, ic] = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
-        let fnrm = cross(sub(m.positions[ib], m.positions[ia]), sub(m.positions[ic], m.positions[ia]));
-        for &idx in &[ia, ib, ic] {
-            accum[idx] = add(accum[idx], fnrm);
-        }
-    }
-    for (n, acc) in m.normals.iter_mut().zip(accum) {
-        *n = normalize_or(acc, *n);
-    }
-    m.recompute_bounds();
-    m
+    // Swept vulpine cheek fur ruffs flaring cleanly past the jaw.
+    let cheek_upper = sd_tapered_capsule(sp, [0.128, -0.008, 0.255], [0.262, -0.026, 0.132], 0.058, 0.022);
+    let cheek_lower = sd_tapered_capsule(sp, [0.112, -0.052, 0.235], [0.222, -0.078, 0.128], 0.046, 0.018);
+    d = smin(d, cheek_upper, 0.048);
+    d = smin(d, cheek_lower, 0.042);
+
+    // Sleek tapered fox snout with clean forehead stop and chin.
+    let snout = sd_tapered_capsule(p, [0.0, 0.005, 0.260], [0.0, -0.018, 0.432], 0.104, 0.066);
+    let bridge = sd_tapered_capsule(p, [0.0, 0.048, 0.275], [0.0, 0.014, 0.422], 0.060, 0.040);
+    let jaw = sd_tapered_capsule(p, [0.0, -0.072, 0.215], [0.0, -0.066, 0.402], 0.084, 0.048);
+    d = smin(d, snout, 0.048);
+    d = smin(d, bridge, 0.036);
+    d = smin(d, jaw, 0.044);
+
+    // Flush, gently beveled attachment planes for eyes, front mouth/nose, and ears.
+    let (d, eye_pad) = cut_flat_pad(d, sp, [0.098, 0.072, 0.326], [0.36, 0.06, 0.93], 0.058, 0.052, 0.024);
+    let (d, mouth_pad) = cut_flat_pad(d, p, [0.0, -0.036, 0.482], [0.0, -0.10, 0.995], 0.064, 0.050, 0.024);
+    let (d, ear_pad) = cut_flat_pad(d, sp, [0.126, 0.218, 0.172], [0.54, 0.83, 0.12], 0.052, 0.046, 0.024);
+    (d, eye_pad, mouth_pad, ear_pad)
+}
+
+fn feline_eval(p: V3) -> (f32, f32, f32, f32) {
+    let sp = [p[0].abs(), p[1], p[2]];
+    // Plush broad feline cranium + neck base.
+    let cranium = sd_ellipsoid(p, [0.0, 0.064, 0.176], [0.224, 0.200, 0.196]);
+    let neck = sd_ellipsoid(p, [0.0, -0.010, 0.046], [0.150, 0.136, 0.120]);
+    let mut d = smin(cranium, neck, 0.072);
+
+    // Soft brow arches and plush rounded cheeks.
+    let brow = sd_tapered_capsule(sp, [0.044, 0.146, 0.316], [0.155, 0.122, 0.275], 0.036, 0.030);
+    let cheek = sd_ellipsoid(sp, [0.180, -0.026, 0.208], [0.086, 0.074, 0.100]);
+    d = smin(d, brow, 0.046);
+    d = smin(d, cheek, 0.054);
+
+    // Short, cute cat muzzle with rounded whisker pillows and soft chin.
+    let muzzle = sd_ellipsoid(p, [0.0, -0.028, 0.332], [0.140, 0.098, 0.112]);
+    let whisker_pad = sd_ellipsoid(sp, [0.066, -0.038, 0.365], [0.068, 0.056, 0.074]);
+    let chin = sd_ellipsoid(p, [0.0, -0.102, 0.308], [0.088, 0.052, 0.080]);
+    d = smin(d, muzzle, 0.048);
+    d = smin(d, whisker_pad, 0.034);
+    d = smin(d, chin, 0.038);
+
+    // Flush forward-facing flat eye planes, mouth pad, and upper ear mounts.
+    let (d, eye_pad) = cut_flat_pad(d, sp, [0.102, 0.064, 0.348], [0.26, 0.04, 0.965], 0.064, 0.058, 0.024);
+    let (d, mouth_pad) = cut_flat_pad(d, p, [0.0, -0.044, 0.432], [0.0, -0.10, 0.995], 0.076, 0.054, 0.024);
+    let (d, ear_pad) = cut_flat_pad(d, sp, [0.148, 0.224, 0.178], [0.58, 0.80, 0.10], 0.054, 0.048, 0.024);
+    (d, eye_pad, mouth_pad, ear_pad)
+}
+
+fn dragon_eval(p: V3) -> (f32, f32, f32, f32) {
+    let sp = [p[0].abs(), p[1], p[2]];
+    // Sculpted reptilian cranium + neck base.
+    let cranium = sd_ellipsoid(p, [0.0, 0.068, 0.172], [0.186, 0.168, 0.194]);
+    let neck = sd_ellipsoid(p, [0.0, 0.0, 0.038], [0.142, 0.132, 0.116]);
+    let mut d = smin(cranium, neck, 0.066);
+
+    // Continuous swept-back dragon brow crests and angular cheek/jaw spurs.
+    let brow_crest = sd_tapered_capsule(sp, [0.052, 0.142, 0.305], [0.155, 0.196, 0.048], 0.042, 0.024);
+    let cheek_spur = sd_tapered_capsule(sp, [0.128, -0.048, 0.242], [0.228, -0.022, 0.055], 0.054, 0.022);
+    d = smin(d, brow_crest, 0.038);
+    d = smin(d, cheek_spur, 0.040);
+
+    // Sleek organic tapered dragon snout (upper ridge + side maxillae + strong jaw).
+    let snout_bridge = sd_tapered_capsule(p, [0.0, 0.052, 0.250], [0.0, 0.024, 0.478], 0.074, 0.056);
+    let maxilla = sd_tapered_capsule(sp, [0.062, 0.004, 0.268], [0.044, -0.008, 0.472], 0.068, 0.050);
+    let jaw = sd_tapered_capsule(p, [0.0, -0.072, 0.218], [0.0, -0.068, 0.450], 0.088, 0.056);
+    let chin = sd_ellipsoid(p, [0.0, -0.082, 0.422], [0.076, 0.042, 0.068]);
+    d = smin(d, snout_bridge, 0.040);
+    d = smin(d, maxilla, 0.036);
+    d = smin(d, jaw, 0.040);
+    d = smin(d, chin, 0.034);
+
+    // Flush side-forward eye planes under brow ridge, front snout mouth pad, and temple ear/horn pads
+    // positioned cleanly below the brow crest so the crest stays intact.
+    let (d, eye_pad) = cut_flat_pad(d, sp, [0.124, 0.068, 0.312], [0.54, 0.04, 0.84], 0.056, 0.048, 0.022);
+    let (d, mouth_pad) = cut_flat_pad(d, p, [0.0, -0.026, 0.514], [0.0, -0.08, 0.996], 0.068, 0.054, 0.024);
+    let (d, ear_pad) = cut_flat_pad(d, sp, [0.168, 0.118, 0.122], [0.84, 0.44, -0.32], 0.048, 0.042, 0.024);
+    (d, eye_pad, mouth_pad, ear_pad)
+}
+
+fn owl_eval(p: V3) -> (f32, f32, f32, f32) {
+    let sp = [p[0].abs(), p[1], p[2]];
+    // Wide, friendly domed avian/owl head + feathered heart-disc silhouette.
+    let cranium = sd_ellipsoid(p, [0.0, 0.064, 0.184], [0.236, 0.212, 0.200]);
+    let neck = sd_ellipsoid(p, [0.0, -0.016, 0.052], [0.158, 0.140, 0.120]);
+    let mut d = smin(cranium, neck, 0.068);
+
+    // Sweeping V-brow into tufted crown corners + soft facial-disc cheeks.
+    let brow_v = sd_tapered_capsule(sp, [0.020, 0.098, 0.362], [0.165, 0.212, 0.210], 0.038, 0.034);
+    let ruff_cheek = sd_tapered_capsule(sp, [0.198, 0.088, 0.248], [0.182, -0.076, 0.255], 0.056, 0.048);
+    let lower_chin = sd_ellipsoid(p, [0.0, -0.094, 0.280], [0.148, 0.074, 0.112]);
+    d = smin(d, brow_v, 0.038);
+    d = smin(d, ruff_cheek, 0.048);
+    d = smin(d, lower_chin, 0.050);
+
+    // Big flush forward-facing facial-disc eye planes, central flat beak/mouth pad, and crown ear pads.
+    let (d, eye_pad) = cut_flat_pad(d, sp, [0.104, 0.064, 0.364], [0.20, 0.02, 0.98], 0.070, 0.064, 0.024);
+    let (d, mouth_pad) = cut_flat_pad(d, p, [0.0, -0.042, 0.382], [0.0, -0.10, 0.995], 0.062, 0.052, 0.024);
+    let (d, ear_pad) = cut_flat_pad(d, sp, [0.166, 0.220, 0.185], [0.62, 0.78, 0.08], 0.050, 0.046, 0.024);
+    (d, eye_pad, mouth_pad, ear_pad)
+}
+
+fn axolotl_eval(p: V3) -> (f32, f32, f32, f32) {
+    let sp = [p[0].abs(), p[1], p[2]];
+    // Broad, smooth, cheerful amphibian dome with wide cheeks and smiling snout.
+    let cranium = sd_ellipsoid(p, [0.0, 0.050, 0.182], [0.268, 0.172, 0.198]);
+    let neck = sd_ellipsoid(p, [0.0, -0.008, 0.044], [0.176, 0.126, 0.118]);
+    let mut d = smin(cranium, neck, 0.074);
+
+    // Wide rounded snout + soft cheek gill-collar swellings + smooth lower jaw.
+    let snout = sd_ellipsoid(p, [0.0, -0.014, 0.305], [0.214, 0.116, 0.144]);
+    let cheek = sd_ellipsoid(sp, [0.224, 0.004, 0.158], [0.080, 0.084, 0.104]);
+    let jaw = sd_ellipsoid(p, [0.0, -0.080, 0.266], [0.178, 0.056, 0.128]);
+    d = smin(d, snout, 0.058);
+    d = smin(d, cheek, 0.056);
+    d = smin(d, jaw, 0.050);
+
+    // Wide-set flush eye planes, broad front smile pad, and flush side gill/ear pads.
+    let (d, eye_pad) = cut_flat_pad(d, sp, [0.144, 0.068, 0.354], [0.42, 0.16, 0.89], 0.058, 0.052, 0.026);
+    let (d, mouth_pad) = cut_flat_pad(d, p, [0.0, -0.036, 0.436], [0.0, -0.10, 0.995], 0.098, 0.052, 0.026);
+    let (d, ear_pad) = cut_flat_pad(d, sp, [0.284, 0.028, 0.135], [0.94, 0.16, -0.30], 0.058, 0.064, 0.026);
+    (d, eye_pad, mouth_pad, ear_pad)
+}
+
+fn beast_eval(p: V3) -> (f32, f32, f32, f32) {
+    let sp = [p[0].abs(), p[1], p[2]];
+    // Strong, sculptural hound/bear/beast skull with heavy brow and sturdy muzzle.
+    let cranium = sd_ellipsoid(p, [0.0, 0.076, 0.172], [0.218, 0.208, 0.196]);
+    let neck = sd_ellipsoid(p, [0.0, 0.0, 0.038], [0.168, 0.156, 0.122]);
+    let mut d = smin(cranium, neck, 0.072);
+
+    // Heavy overhanging brow bar and broad rounded cheekbones.
+    let brow = sd_tapered_capsule(sp, [0.030, 0.152, 0.320], [0.168, 0.138, 0.275], 0.048, 0.040);
+    let cheek = sd_ellipsoid(sp, [0.188, -0.026, 0.212], [0.084, 0.080, 0.104]);
+    d = smin(d, brow, 0.038);
+    d = smin(d, cheek, 0.050);
+
+    // Organic broad bear/hound muzzle (smooth bridge + side jowls + strong chin, no boxy corners).
+    let muzzle_top = sd_tapered_capsule(p, [0.0, 0.012, 0.258], [0.0, -0.008, 0.432], 0.118, 0.092);
+    let jowl = sd_ellipsoid(sp, [0.082, -0.034, 0.365], [0.076, 0.068, 0.098]);
+    let jaw = sd_tapered_capsule(p, [0.0, -0.088, 0.228], [0.0, -0.086, 0.408], 0.102, 0.072);
+    d = smin(d, muzzle_top, 0.044);
+    d = smin(d, jowl, 0.042);
+    d = smin(d, jaw, 0.044);
+
+    // Flush under-brow eye planes, broad front muzzle/mouth pad, and sturdy upper ear/horn pads.
+    let (d, eye_pad) = cut_flat_pad(d, sp, [0.112, 0.072, 0.344], [0.34, 0.04, 0.94], 0.060, 0.054, 0.024);
+    let (d, mouth_pad) = cut_flat_pad(d, p, [0.0, -0.036, 0.498], [0.0, -0.08, 0.996], 0.084, 0.062, 0.024);
+    let (d, ear_pad) = cut_flat_pad(d, sp, [0.162, 0.232, 0.170], [0.62, 0.78, 0.08], 0.054, 0.048, 0.024);
+    (d, eye_pad, mouth_pad, ear_pad)
 }
 
 pub(super) fn bake_head(id: &str, coat: &CoatAppearance) -> Option<BakedMesh> {
     let primary = rgb_u8_to_srgb_f32(coat.primary_rgb);
     let secondary = rgb_u8_to_srgb_f32(coat.secondary_rgb);
     let accent = rgb_u8_to_srgb_f32(coat.accent_rgb);
-    let dark = lerp3(secondary, [0.08, 0.06, 0.06], 0.65);
+    let pad_tint = lerp3(primary, secondary, 0.22);
 
     let mesh = match id {
-        "head-fox" => {
-            // Tapered vulpine head: full cranium, flared cheek ruffs, sleek forward snout.
-            let mut m = sculpted_shell(24, 32, |nx, ny, nz| {
-                let front = smooth(0.05, 0.92, nz);
-                let cheek = smooth(-0.25, 0.30, nz)
-                    * (1.0 - smooth(0.32, 0.78, nz))
-                    * smooth(-0.55, 0.05, ny)
-                    * (1.0 - smooth(0.15, 0.65, ny))
-                    * smooth(0.25, 0.85, nx.abs());
-                let brow = smooth(0.25, 0.72, ny) * smooth(0.15, 0.65, nz);
-
-                let sx = lerp(0.185, 0.082, front) + 0.048 * cheek;
-                let sy = lerp(0.168, 0.072, front) + 0.014 * brow;
-                let sz = if nz >= 0.0 { 0.255 + 0.055 * front } else { 0.145 };
-
-                let x = nx * sx;
-                let y = ny * sy - 0.032 * front + 0.018;
-                let z = nz * sz + 0.135;
-
-                let cream_mask = smooth(-0.08, -0.58, ny) * smooth(-0.15, 0.55, nz) + 0.65 * cheek;
-                let nose_mask = smooth(0.84, 0.97, nz) * smooth(-0.25, 0.35, ny);
-                let col = lerp3(primary, accent, cream_mask.clamp(0.0, 0.9));
-                let col = lerp3(col, dark, nose_mask * 0.85);
-                ([x, y, z], col)
-            });
-            // Subtle nose button at snout tip.
-            m.append(&bake_ellipsoid([0.0, -0.008, 0.438], [0.036, 0.024, 0.022], dark, 14, 10));
-            m
-        }
-        "head-feline" => {
-            // Rounded feline cranium with plush cheek/whisker pads and short sloped muzzle.
-            let mut m = sculpted_shell(24, 32, |nx, ny, nz| {
-                let front = smooth(0.20, 0.95, nz);
-                let pad = smooth(0.42, 0.88, nz)
-                    * smooth(-0.58, -0.04, ny)
-                    * (1.0 - smooth(0.05, 0.45, ny))
-                    * smooth(0.08, 0.55, nx.abs());
-                let cheek = (1.0 - front) * smooth(-0.45, 0.10, ny) * smooth(0.35, 0.90, nx.abs());
-
-                let sx = lerp(0.205, 0.118, front) + 0.026 * cheek + 0.020 * pad;
-                let sy = lerp(0.185, 0.115, front) + 0.012 * pad;
-                let sz = if nz >= 0.0 { 0.210 + 0.028 * pad } else { 0.155 };
-
-                let x = nx * sx;
-                let y = ny * sy - 0.018 * front + 0.016;
-                let z = nz * sz + 0.145;
-
-                let muzzle_col = smooth(0.30, 0.82, nz) * smooth(0.15, -0.55, ny);
-                let col = lerp3(primary, accent, (muzzle_col * 0.85 + cheek * 0.35).clamp(0.0, 0.9));
-                ([x, y, z], col)
-            });
-            m.append(&bake_ellipsoid(
-                [0.0, 0.006, 0.365],
-                [0.028, 0.019, 0.017],
-                lerp3(dark, [0.72, 0.34, 0.36], 0.45),
-                14,
-                10,
-            ));
-            m
-        }
-        "head-dragon" => {
-            // Angular dragon head with swept brow crests, elongated snout, and jaw plates.
-            let mut m = sculpted_shell(24, 32, |nx, ny, nz| {
-                let front = smooth(0.0, 0.92, nz);
-                let brow_ridge = smooth(0.28, 0.65, ny)
-                    * (1.0 - smooth(0.68, 0.92, ny))
-                    * smooth(-0.20, 0.55, nz)
-                    * smooth(0.22, 0.72, nx.abs());
-                let jaw_flare =
-                    smooth(-0.65, -0.15, ny) * (1.0 - smooth(0.15, 0.65, nz)) * smooth(0.45, 0.92, nx.abs());
-                let nostril = smooth(0.70, 0.90, nz) * smooth(0.05, 0.42, ny) * smooth(0.15, 0.55, nx.abs());
-
-                let sx = lerp(0.175, 0.095, front) + 0.042 * jaw_flare + 0.018 * brow_ridge;
-                let sy = lerp(0.155, 0.088, front) + 0.032 * brow_ridge + 0.016 * nostril;
-                let sz = if nz >= 0.0 { 0.310 + 0.050 * front } else { 0.155 };
-
-                let x = nx * sx;
-                let y = ny * sy - 0.020 * front + 0.015;
-                let z = nz * sz + 0.135;
-
-                let underjaw = smooth(-0.12, -0.65, ny);
-                let ridge_tint = (brow_ridge + 0.7 * jaw_flare).clamp(0.0, 1.0);
-                let col = lerp3(primary, secondary, ridge_tint * 0.55);
-                let col = lerp3(col, accent, underjaw * 0.65);
-                ([x, y, z], col)
-            });
-            // Swept cheek horns / jaw spurs.
-            for side in [-1.0f32, 1.0] {
-                m.append(&bake_tapered_tube(
-                    [side * 0.145, -0.015, 0.175],
-                    [side * 0.235, 0.025, 0.045],
-                    [0.038, 0.030],
-                    [0.008, 0.008],
-                    secondary,
-                    dark,
-                    10,
-                ));
-            }
-            m
-        }
-        "head-owl" => {
-            // Domed avian head with subtle facial ruff disc and integrated beak ridge.
-            sculpted_shell(24, 32, |nx, ny, nz| {
-                let disc = smooth(0.35, 0.82, nz) * (1.0 - smooth(0.75, 0.98, nx.abs().hypot(ny)));
-                let ruff = smooth(0.15, 0.55, nz) * (1.0 - smooth(0.55, 0.85, nz)) * smooth(0.40, 0.95, nx.abs());
-                let beak_zone = smooth(0.80, 0.98, nz) * smooth(-0.35, 0.20, ny) * (1.0 - smooth(0.15, 0.50, nx.abs()));
-
-                let sx = 0.205 + 0.030 * ruff - 0.045 * beak_zone;
-                let sy = 0.195 - 0.015 * disc;
-                let sz = if nz >= 0.0 { 0.185 + 0.075 * beak_zone } else { 0.165 };
-
-                let x = nx * sx;
-                let y = ny * sy - 0.028 * beak_zone + 0.020;
-                let z = nz * sz + 0.155;
-
-                let col = lerp3(primary, accent, (disc * 0.72 + ruff * 0.25).clamp(0.0, 0.85));
-                let col = lerp3(col, [0.90, 0.70, 0.24], smooth(0.35, 0.80, beak_zone));
-                ([x, y, z], col)
-            })
-        }
-        "head-axolotl" => {
-            // Broad, friendly amphibian head: wide flat-domed skull and soft rounded cheeks.
-            sculpted_shell(24, 32, |nx, ny, nz| {
-                let front = smooth(0.15, 0.95, nz);
-                let cheek = smooth(-0.15, 0.45, nz) * smooth(-0.45, 0.20, ny) * smooth(0.30, 0.92, nx.abs());
-                let sx = lerp(0.245, 0.175, front) + 0.025 * cheek;
-                let sy = lerp(0.148, 0.118, front);
-                let sz = if nz >= 0.0 { 0.220 } else { 0.150 };
-
-                let x = nx * sx;
-                let y = ny * sy - 0.008 * front + 0.010;
-                let z = nz * sz + 0.140;
-
-                let under = smooth(-0.05, -0.58, ny);
-                let col = lerp3(primary, accent, under * 0.85);
-                ([x, y, z], col)
-            })
-        }
-        "head-beast" => {
-            // Heavy horned-beast head: broad squared muzzle, prominent brow shelf, sturdy jaw.
-            let mut m = sculpted_shell(24, 32, |nx, ny, nz| {
-                let front = smooth(0.05, 0.90, nz);
-                let brow = smooth(0.25, 0.75, ny) * smooth(0.0, 0.65, nz);
-                let jowl = smooth(-0.65, -0.10, ny) * smooth(0.15, 0.80, nz);
-                // Square off the muzzle cross-section subtly.
-                let sq = 1.0 + 0.14 * front * (nx * nx * ny * ny * 16.0).min(1.0);
-
-                let sx = (lerp(0.205, 0.148, front) + 0.020 * jowl) * sq;
-                let sy = (lerp(0.185, 0.132, front) + 0.028 * brow) * sq;
-                let sz = if nz >= 0.0 { 0.265 + 0.030 * front } else { 0.160 };
-
-                let x = nx * sx;
-                let y = ny * sy - 0.028 * front + 0.016;
-                let z = nz * sz + 0.140;
-
-                let muzzle_tint = smooth(0.45, 0.90, nz);
-                let col = lerp3(primary, secondary, brow * 0.45);
-                let col = lerp3(col, accent, muzzle_tint * 0.35 + smooth(-0.20, -0.75, ny) * 0.35);
-                ([x, y, z], col)
-            });
-            // Nostril pads on the squared snout.
-            for side in [-1.0f32, 1.0] {
-                m.append(&bake_ellipsoid([side * 0.052, -0.004, 0.422], [0.022, 0.018, 0.014], dark, 10, 8));
-            }
-            m
-        }
+        "head-fox" => bake_sdf_head(
+            [-0.31, -0.18, -0.11],
+            [0.31, 0.30, 0.54],
+            32,
+            |p| fox_eval(p).0,
+            |p, n| {
+                let (_, eye_pad, mouth_pad, _) = fox_eval(p);
+                let lower_face = smooth(0.02, -0.10, p[1]) * smooth(0.08, 0.30, p[2]);
+                let cheek_fluff = smooth(0.13, 0.25, p[0].abs()) * smooth(0.08, -0.06, p[1]);
+                let col = lerp3(primary, accent, (lower_face * 0.85 + cheek_fluff * 0.72).clamp(0.0, 0.9));
+                let col = lerp3(col, accent, mouth_pad * 0.22);
+                let col = lerp3(col, pad_tint, eye_pad * 0.22);
+                lerp3(col, secondary, smooth(0.15, 0.28, n[1]) * 0.08)
+            },
+        ),
+        "head-feline" => bake_sdf_head(
+            [-0.30, -0.20, -0.11],
+            [0.30, 0.31, 0.49],
+            32,
+            |p| feline_eval(p).0,
+            |p, _| {
+                let (_, eye_pad, mouth_pad, _) = feline_eval(p);
+                let muzzle_cream = smooth(0.22, 0.38, p[2]) * smooth(0.04, -0.10, p[1]);
+                let col = lerp3(primary, accent, (muzzle_cream * 0.82 + mouth_pad * 0.22).clamp(0.0, 0.88));
+                lerp3(col, pad_tint, eye_pad * 0.20)
+            },
+        ),
+        "head-dragon" => bake_sdf_head(
+            [-0.30, -0.19, -0.11],
+            [0.30, 0.30, 0.58],
+            32,
+            |p| dragon_eval(p).0,
+            |p, _| {
+                let (_, eye_pad, mouth_pad, _) = dragon_eval(p);
+                let underjaw = smooth(-0.02, -0.12, p[1]);
+                let crest = smooth(0.10, 0.22, p[1]) * smooth(0.06, 0.18, p[0].abs());
+                let col = lerp3(primary, secondary, crest * 0.52);
+                let col = lerp3(col, accent, (underjaw * 0.65 + mouth_pad * 0.16).clamp(0.0, 0.78));
+                lerp3(col, pad_tint, eye_pad * 0.26)
+            },
+        ),
+        "head-owl" => bake_sdf_head(
+            [-0.31, -0.21, -0.11],
+            [0.31, 0.32, 0.45],
+            32,
+            |p| owl_eval(p).0,
+            |p, _| {
+                let (_, eye_pad, mouth_pad, _) = owl_eval(p);
+                let disc = smooth(0.22, 0.35, p[2]) * (1.0 - smooth(0.15, 0.25, p[0].abs().hypot(p[1] - 0.03)));
+                let col = lerp3(primary, accent, (disc * 0.72 + mouth_pad * 0.20).clamp(0.0, 0.84));
+                lerp3(col, pad_tint, eye_pad * 0.16)
+            },
+        ),
+        "head-axolotl" => bake_sdf_head(
+            [-0.35, -0.19, -0.11],
+            [0.35, 0.27, 0.50],
+            32,
+            |p| axolotl_eval(p).0,
+            |p, _| {
+                let (_, eye_pad, mouth_pad, ear_pad) = axolotl_eval(p);
+                let belly = smooth(0.0, -0.12, p[1]);
+                let col = lerp3(primary, accent, (belly * 0.72 + mouth_pad * 0.18).clamp(0.0, 0.82));
+                let col = lerp3(col, secondary, ear_pad * 0.18);
+                lerp3(col, pad_tint, eye_pad * 0.18)
+            },
+        ),
+        "head-beast" => bake_sdf_head(
+            [-0.32, -0.21, -0.11],
+            [0.32, 0.33, 0.56],
+            32,
+            |p| beast_eval(p).0,
+            |p, _| {
+                let (_, eye_pad, mouth_pad, _) = beast_eval(p);
+                let muzzle_front = smooth(0.26, 0.46, p[2]) * smooth(0.06, -0.10, p[1]);
+                let brow_band = smooth(0.10, 0.20, p[1]) * smooth(0.16, 0.32, p[2]);
+                let col = lerp3(primary, secondary, brow_band * 0.42);
+                let col = lerp3(col, accent, (muzzle_front * 0.62 + mouth_pad * 0.20).clamp(0.0, 0.80));
+                lerp3(col, pad_tint, eye_pad * 0.24)
+            },
+        ),
         _ => return None,
     };
     Some(mesh)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sculpted_heads_have_flat_eye_and_mouth_attachment_pads() {
+        type HeadEval = fn(V3) -> (f32, f32, f32, f32);
+        struct PadCase(&'static str, HeadEval, V3, V3, V3, V3);
+        let coat = CoatAppearance::default();
+        let cases = [
+            PadCase(
+                "head-fox",
+                fox_eval,
+                [0.098, 0.072, 0.326],
+                [0.36, 0.06, 0.93],
+                [0.0, -0.036, 0.482],
+                [0.0, -0.10, 0.995],
+            ),
+            PadCase(
+                "head-feline",
+                feline_eval,
+                [0.102, 0.064, 0.348],
+                [0.26, 0.04, 0.965],
+                [0.0, -0.044, 0.432],
+                [0.0, -0.10, 0.995],
+            ),
+            PadCase(
+                "head-dragon",
+                dragon_eval,
+                [0.124, 0.068, 0.312],
+                [0.54, 0.04, 0.84],
+                [0.0, -0.026, 0.514],
+                [0.0, -0.08, 0.996],
+            ),
+            PadCase(
+                "head-owl",
+                owl_eval,
+                [0.104, 0.064, 0.364],
+                [0.20, 0.02, 0.98],
+                [0.0, -0.042, 0.382],
+                [0.0, -0.10, 0.995],
+            ),
+            PadCase(
+                "head-axolotl",
+                axolotl_eval,
+                [0.144, 0.068, 0.354],
+                [0.42, 0.16, 0.89],
+                [0.0, -0.036, 0.436],
+                [0.0, -0.10, 0.995],
+            ),
+            PadCase(
+                "head-beast",
+                beast_eval,
+                [0.112, 0.072, 0.344],
+                [0.34, 0.04, 0.94],
+                [0.0, -0.036, 0.498],
+                [0.0, -0.08, 0.996],
+            ),
+        ];
+
+        for PadCase(id, eval_fn, eye_c, eye_n, mouth_c, mouth_n) in cases {
+            let mesh = bake_head(id, &coat).expect(id);
+            assert!(mesh.triangle_count() > 500, "{id} should have rich sculpted geometry");
+            for (label, c, n_raw) in [("eye", eye_c, eye_n), ("mouth", mouth_c, mouth_n)] {
+                let n = normalize_or(n_raw, [0.0, 0.0, 1.0]);
+                let d0 = eval_fn(c).0;
+                assert!(d0.abs() < 0.022, "{id} {label} pad center is not on surface: d={d0}");
+                let e = 0.002;
+                let g = normalize_or(
+                    [
+                        eval_fn([c[0] + e, c[1], c[2]]).0 - eval_fn([c[0] - e, c[1], c[2]]).0,
+                        eval_fn([c[0], c[1] + e, c[2]]).0 - eval_fn([c[0], c[1] - e, c[2]]).0,
+                        eval_fn([c[0], c[1], c[2] + e]).0 - eval_fn([c[0], c[1], c[2] - e]).0,
+                    ],
+                    [0.0, 0.0, 1.0],
+                );
+                assert!(dot(g, n) > 0.92, "{id} {label} pad normal {g:?} does not match flat plane {n:?}");
+            }
+        }
+    }
 }

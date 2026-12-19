@@ -1571,7 +1571,19 @@ fn handle_viewport_sculpt_and_snap(
     // picking when Frame pulls back for very large or elongated creatures.
     let body_hit =
         if imported { converted } else { sdf.raycast(local_origin.to_array(), ray_dir.to_array(), f32::INFINITY) };
-    let pick_surface = |allow_limb: bool, omit: Option<u32>| {
+    let head_surface_ids: Vec<u32> = bp_comp
+        .blueprint
+        .attachments
+        .iter()
+        .filter(|a| {
+            a.limb_chain.is_none()
+                && (a.part_id.starts_with("head-")
+                    || registry.catalog.get(&a.part_id).is_some_and(|d| d.category == "Head")
+                    || state.tools.shelf.descriptor(&registry, &a.part_id).is_some_and(|d| d.category == "Head"))
+        })
+        .map(|a| a.id)
+        .collect();
+    let mut pick_surface = |allow_limb: bool, allow_head: bool, omit: Option<u32>| {
         let torso = if imported || (allow_limb && omit.is_none()) {
             body_hit
         } else {
@@ -1581,17 +1593,48 @@ fn handle_viewport_sculpt_and_snap(
                 f32::INFINITY,
             )
         };
+        let head = if allow_head && !head_surface_ids.is_empty() {
+            let head_filter = |e| {
+                subject.contains(e)
+                    && parts.get(e).is_ok_and(|piece| {
+                        Some(piece.attachment_id) != omit && head_surface_ids.contains(&piece.attachment_id)
+                    })
+            };
+            mesh_cast.cast_ray(ray, &MeshRayCastSettings::default().with_filter(&head_filter)).first().map(
+                |(_, hit)| {
+                    let p = (inverse_rot * (hit.point - visual.translation)) / visual.scale;
+                    let sample = sdf.sample(p.to_array());
+                    ferracotta_core::SdfHit {
+                        position: p.to_array(),
+                        normal: (inverse_rot * hit.normal).normalize_or(Vec3::Y).to_array(),
+                        distance: p.distance(local_origin),
+                        spine_segment: sample.primary_segment,
+                        segment_t: sample.primary_t,
+                    }
+                },
+            )
+        } else {
+            None
+        };
+        let surface = match (torso, head) {
+            (Some(t), Some(h)) if h.distance < t.distance => Some((h.distance, HoverSnapTarget::Converted(h))),
+            (Some(t), _) => {
+                Some((t.distance, if imported { HoverSnapTarget::Converted(t) } else { HoverSnapTarget::Torso(t) }))
+            }
+            (None, Some(h)) => Some((h.distance, HoverSnapTarget::Converted(h))),
+            (None, None) => None,
+        };
         if allow_limb {
             if let Some((distance, hit)) = raycast_limbs(&bp_comp.blueprint, &pose, local_origin, ray_dir, omit) {
-                if torso.is_none_or(|t| distance < t.distance) {
+                if surface.as_ref().is_none_or(|(d, _)| distance < *d) {
                     return Some(hit);
                 }
             }
         }
-        torso.map(|t| if imported { HoverSnapTarget::Converted(t) } else { HoverSnapTarget::Torso(t) })
+        surface.map(|(_, target)| target)
     };
     if let Some(section) = state.tools.section {
-        let chosen = pick_surface(true, Some(section.id));
+        let chosen = pick_surface(true, false, Some(section.id));
         state.hover_snap = chosen.clone();
         state.tools.help = Some("Release on another limb to join, or on the body to attach");
         if released && cursor.distance(section.start) > 5. {
@@ -1618,10 +1661,11 @@ fn handle_viewport_sculpt_and_snap(
             state.placing_part_id = None;
             return;
         };
+        let allow_head = desc.default_limb_chain.is_none() && desc.category != "Head";
         let handles = joints::Handles { camera, view: cam_gtf, visual: &visual, pose: &pose };
-        let mut chosen = handles
-            .snap(&desc, cursor)
-            .or_else(|| pick_surface(desc.default_limb_chain.is_none() || topology::tip_for(&desc).is_some(), None));
+        let mut chosen = handles.snap(&desc, cursor).or_else(|| {
+            pick_surface(desc.default_limb_chain.is_none() || topology::tip_for(&desc).is_some(), allow_head, None)
+        });
         if desc.default_limb_chain.is_some() {
             if let Some(HoverSnapTarget::Limb { parent_attachment_id, segment_index, t, .. }) = &chosen {
                 let last = bp_comp
@@ -1632,7 +1676,7 @@ fn handle_viewport_sculpt_and_snap(
                     .and_then(|p| p.limb_chain.as_ref())
                     .is_some_and(|chain| chain.segments.len() == *segment_index as usize + 1);
                 if !last || *t < 0.52 {
-                    chosen = pick_surface(false, None);
+                    chosen = pick_surface(false, false, None);
                 }
             }
         }
@@ -1687,7 +1731,8 @@ fn handle_viewport_sculpt_and_snap(
 
     if let Some(id) = state.dragging_attachment.filter(|_| !state.tools.copy_on_move) {
         let is_limb = bp_comp.blueprint.attachments.iter().any(|a| a.id == id && a.limb_chain.is_some());
-        if pick_surface(!is_limb, None).is_some() {
+        let allow_head = !is_limb && !head_surface_ids.contains(&id);
+        if pick_surface(!is_limb, allow_head, Some(id)).is_some() {
             *last_contact = Some(cursor);
         } else if last_contact.or(*drag_start).is_some_and(|p| p.distance(cursor) > 112. * ui_scale.max(0.68)) {
             let slope = 64. * ui_scale * 2. * std::f32::consts::FRAC_PI_8.tan() / window.height().max(1.);
@@ -1727,7 +1772,9 @@ fn handle_viewport_sculpt_and_snap(
                     .any(|a| Some(a.id) == moving_part && a.symmetry == SymmetryMode::BilateralX);
             if let Some(id) = moving_part.filter(|_| copying || unpair) {
                 let original = bp_comp.blueprint.attachments.iter().find(|a| a.id == id);
-                let grip = pick_surface(original.is_some_and(|a| a.limb_chain.is_none()), None);
+                let is_limb = original.is_some_and(|a| a.limb_chain.is_some());
+                let allow_head = !is_limb && !head_surface_ids.contains(&id);
+                let grip = pick_surface(!is_limb, allow_head, Some(id));
                 if grip.is_none() && (unpair || released) {
                     return;
                 }
@@ -1780,7 +1827,8 @@ fn handle_viewport_sculpt_and_snap(
             .attachments
             .iter()
             .any(|a| a.id == att_id && bp_comp.blueprint.design.region(a).is_some());
-        if let Some(snap) = pick_surface(!is_limb_itself && !welded, None) {
+        let allow_head = !is_limb_itself && !welded && !head_surface_ids.contains(&att_id);
+        if let Some(snap) = pick_surface(!is_limb_itself && !welded, allow_head, Some(att_id)) {
             if let Some(index) = bp_comp.blueprint.attachments.iter().position(|a| a.id == att_id) {
                 let att = &bp_comp.blueprint.attachments[index];
                 let embed = match att.anchor {

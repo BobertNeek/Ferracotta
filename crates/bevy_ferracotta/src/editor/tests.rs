@@ -538,3 +538,90 @@ fn zooming_out_to_frame_a_large_model_still_allows_placement_on_its_body() {
     assert_eq!(edited.attachments.len(), count + 2);
     edited.validate().unwrap();
 }
+
+#[test]
+fn parts_attach_onto_premade_head_flat_surfaces() {
+    use bevy::{
+        camera::{
+            primitives::MeshAabb,
+            visibility::{SetViewVisibility, ViewVisibility},
+        },
+        mesh::skinning::SkinnedMeshInverseBindposes,
+    };
+    let (mut app, win, actor, _) = pointer_fixture();
+    app.add_plugins(TransformPlugin)
+        .init_asset::<SkinnedMeshInverseBindposes>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<Image>()
+        .init_resource::<Time>();
+    let w = app.world_mut();
+    {
+        let registry = w.resource::<CreaturePartRegistry>().clone();
+        let desc = registry.catalog.get("head-fox").unwrap();
+        let mut comp = w.get_mut::<CreatureBlueprintComponent>(actor).unwrap();
+        comp.blueprint.attachments.clear();
+        let sdf = SpineSdf::from_blueprint(&comp.blueprint);
+        let anchor = AttachmentAnchor::SdfSurface {
+            spine_segment: (sdf.nodes().len() - 2) as u8,
+            t: 1.0,
+            radial_dir: [0., 0., 1.],
+            embed_depth: desc.default_embed_depth,
+        };
+        topology::place(&mut comp.blueprint, desc, None, anchor, SymmetryMode::Centerline).unwrap();
+        comp.mark_dirty();
+    }
+    w.run_schedule(PreStartup);
+    w.run_schedule(PostUpdate);
+    w.run_schedule(PostUpdate);
+    let head_handles: Vec<(Entity, Handle<Mesh>)> = w
+        .query_filtered::<(Entity, &Mesh3d), With<CreatureAttachmentMesh>>()
+        .iter(w)
+        .map(|(e, m)| (e, m.0.clone()))
+        .collect();
+    for (e, h) in head_handles {
+        let aabb = w.resource::<Assets<Mesh>>().get(&h).and_then(|mesh| mesh.compute_aabb());
+        w.get_mut::<ViewVisibility>(e).unwrap().set_visible();
+        if let Some(aabb) = aabb {
+            w.entity_mut(e).insert(aabb);
+        }
+    }
+
+    let bp = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    let sdf = SpineSdf::from_blueprint(&bp);
+    let head_gtf = *w.query_filtered::<&GlobalTransform, With<CreatureAttachmentMesh>>().single(w).unwrap();
+    let head_world = head_gtf.transform_point(Vec3::new(0., 0.04, 0.28));
+    let front_view = GlobalTransform::from(
+        Transform::from_translation(head_world + Vec3::new(0.45, 0.08, 1.8)).looking_at(head_world, Vec3::Y),
+    );
+    *w.query_filtered::<&mut Transform, With<StudioCamera>>().single_mut(w).unwrap() = front_view.compute_transform();
+    *w.query_filtered::<&mut GlobalTransform, With<StudioCamera>>().single_mut(w).unwrap() = front_view;
+    let (camera, view) = w.query_filtered::<(&Camera, &GlobalTransform), With<StudioCamera>>().single(w).unwrap();
+    let project = |local: Vec3| camera.world_to_viewport(view, head_gtf.transform_point(local)).unwrap();
+    let eye_px = project(Vec3::new(0.098, 0.072, 0.326));
+    let mouth_px = project(Vec3::new(0.0, -0.036, 0.482));
+
+    let viewport = w.register_system(handle_viewport_sculpt_and_snap);
+    w.resource_mut::<StudioState>().placing_part_id = Some("eye-dewdrop".into());
+    for held in [false, true, false] {
+        pointer(w, win, eye_px, held);
+        w.run_system(viewport).unwrap();
+    }
+    w.resource_mut::<StudioState>().placing_part_id = Some("mouth-snout".into());
+    for held in [false, true, false] {
+        pointer(w, win, mouth_px, held);
+        w.run_system(viewport).unwrap();
+    }
+
+    let edited = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
+    edited.validate().unwrap();
+    assert_eq!(edited.attachments.len(), 3, "expected head + eye + mouth");
+    let eye = &edited.attachments[1];
+    let mouth = &edited.attachments[2];
+    assert!(matches!(eye.anchor, AttachmentAnchor::Cage { .. }), "eye got {:?}", eye.anchor);
+    assert!(matches!(mouth.anchor, AttachmentAnchor::Cage { .. }), "mouth got {:?}", mouth.anchor);
+    let eye_pos = sdf.resolve_anchor_scaled(&eye.anchor, eye.symmetry, eye.scale)[0].position;
+    let mouth_pos = sdf.resolve_anchor_scaled(&mouth.anchor, mouth.symmetry, mouth.scale)[0].position;
+    let spine_front_z = sdf.nodes().last().unwrap().position[2];
+    assert!(eye_pos[2] > spine_front_z + 0.12, "eye landed behind head at z={}", eye_pos[2]);
+    assert!(mouth_pos[2] > eye_pos[2] + 0.06, "mouth should sit forward of eyes on the muzzle");
+}
