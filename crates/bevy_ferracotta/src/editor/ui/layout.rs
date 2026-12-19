@@ -77,6 +77,23 @@ impl Rail {
 fn tool(c: Cmd) -> Act {
     Act::Tool(c)
 }
+fn form_glyph(form: CreatureFormId) -> &'static str {
+    match form {
+        CreatureFormId::Baby => "baby",
+        CreatureFormId::AdultFemale => "adult",
+        CreatureFormId::AdultMale => "male",
+        CreatureFormId::Pregnant => "expecting",
+        CreatureFormId::Elder => "elder",
+    }
+}
+
+fn other_forms_list(source: CreatureFormId) -> String {
+    let mut others: Vec<&str> =
+        CreatureFormId::ALL.into_iter().filter(|&f| f != source).map(CreatureFormId::label).collect();
+    let last = others.pop().unwrap_or_default();
+    format!("{} & {last}", others.join(", "))
+}
+
 fn file(f: FileAction) -> Act {
     tool(Cmd::File(f))
 }
@@ -166,7 +183,7 @@ pub(super) fn layout(
                 81.,
                 59.,
                 Shape::Flat,
-                Art::Glyph(["baby", "adult", "male", "expecting", "elder"][i]),
+                Art::Glyph(form_glyph(form)),
                 Act::SwitchForm(form),
                 format!("Edit {} • Each form keeps its own edits", form.label()),
                 bank.active_form == form,
@@ -204,7 +221,7 @@ pub(super) fn layout(
         l.panel(16., y, 276., 528.);
     }
     match state.active_tab {
-        StudioTab::Sculpt => build(&mut l, y, state, bp, registry),
+        StudioTab::Sculpt => build(&mut l, y, state, bp, registry, bank.active_form),
         StudioTab::Paint => match palette {
             Some(colors) => swatches(&mut l, state, &bp.coat, colors),
             None => paint(&mut l, y, state, bp),
@@ -216,6 +233,9 @@ pub(super) fn layout(
     }
     if let Some(path) = &t.import {
         import_options(&mut l, path);
+    }
+    if t.confirm_autogen {
+        confirm_autogen(&mut l, bank.active_form);
     }
     if let Some(menu) = game {
         l.items.retain(|c| c.action.as_ref().is_none_or(|a| menu.allows(a)));
@@ -278,7 +298,74 @@ fn game_part(l: &mut Rail, state: &StudioState, id: &str, slot: &game::Slot, x: 
 mod tray;
 use tray::tray;
 
-fn build(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint, registry: &CreaturePartRegistry) {
+fn confirm_autogen(l: &mut Rail, form: CreatureFormId) {
+    let x = (l.w - 580.) * 0.5;
+    let y = (l.h - 230.) * 0.5;
+    l.items.push(Cell {
+        rect: l.rect(0., 0., l.w, l.h),
+        shape: Shape::Scrim,
+        art: None,
+        action: None,
+        tip: String::new(),
+        active: false,
+    });
+    l.panel(x, y, 580., 230.);
+    l.items.push(Cell {
+        rect: l.rect(x + 26., y + 32., 76., 76.),
+        shape: Shape::Tile,
+        art: Some(Art::Glyph(form_glyph(form))),
+        action: None,
+        tip: String::new(),
+        active: true,
+    });
+    l.items.push(Cell {
+        rect: l.rect(x + 120., y + 24., 434., 106.),
+        shape: Shape::Flat,
+        art: Some(Art::Prompt {
+            title: "Are you sure?".into(),
+            body: format!(
+                "Rebuild the other 4 forms from {}?\n{} will be overwritten. Undo restores them.",
+                form.label(),
+                other_forms_list(form)
+            ),
+        }),
+        action: None,
+        tip: String::new(),
+        active: false,
+    });
+    l.line(x + 26., y + 144., 528.);
+    l.add(
+        x + 104.,
+        y + 160.,
+        164.,
+        50.,
+        Shape::Tile,
+        Art::Choice { icon: "close", label: "Cancel".into() },
+        tool(Cmd::CancelAutoGen),
+        "Keep all five forms as they are • Esc",
+        false,
+    );
+    l.add(
+        x + 292.,
+        y + 160.,
+        184.,
+        50.,
+        Shape::Tile,
+        Art::Choice { icon: "check", label: format!("Use {}", form.label()) },
+        Act::AutoGenAllForms,
+        format!("Overwrite the other four forms from {} • Enter", form.label()),
+        true,
+    );
+}
+
+fn build(
+    l: &mut Rail,
+    y: f32,
+    state: &StudioState,
+    bp: &CreatureBlueprint,
+    registry: &CreaturePartRegistry,
+    active_form: CreatureFormId,
+) {
     let t = &state.tools;
     let current = bp.attachments.iter().find(|a| Some(a.id) == state.selected_attachment);
     use ferracotta_core::PartCategory as C;
@@ -368,10 +455,11 @@ fn build(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint, regi
         ("spark", tool(Cmd::ToggleExtras), "Drag options • Separate a pair, copy, move freely or join limbs", t.extras),
     ]);
     let bottom = l.h - 80.;
+    let dna_tip = format!("Regenerate other forms from {} • Confirms first", active_form.label());
     for (i, (icon, act, tip)) in [
         ("cube", tool(Cmd::Gallery), "Sculptiary • Starter bodies and saved creatures • G"),
         ("random", Act::MutateSlight, "Randomize proportions and colors"),
-        ("dna", Act::AutoGenAllForms, "Regenerate the four alternate forms from the adult female • Undo restores them"),
+        ("dna", tool(Cmd::PromptAutoGen), dna_tip.as_str()),
         ("export", file(FileAction::Card), "Export a shareable PNG creature card"),
     ]
     .into_iter()

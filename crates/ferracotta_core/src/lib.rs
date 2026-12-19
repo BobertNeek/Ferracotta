@@ -1382,4 +1382,203 @@ mod tests {
         )
         .is_err());
     }
+
+    #[test]
+    fn base_adult_from_form_roundtrips_all_forms_and_core_types() {
+        use crate::blueprint::{
+            MAX_COORD_EXTENT, MAX_NODE_RADIUS, MAX_SCALE, MAX_SMOOTH_K, MIN_NODE_RADIUS, MIN_SCALE, MIN_SMOOTH_K,
+        };
+        let hit_clamp = |v: f32, lo: f32, hi: f32| (v - lo).abs() < 1e-5 || (v - hi).abs() < 1e-5;
+        let close_rgb = |a: [u8; 3], b: [u8; 3], d: [u8; 3], tol: i32| {
+            a.into_iter()
+                .zip(b)
+                .zip(d)
+                .all(|((x, y), dv)| (i32::from(x) - i32::from(y)).abs() <= tol || dv == 0 || dv == 255)
+        };
+        let close_f3 = |a: [f32; 3], b: [f32; 3], d: [f32; 3], lo: f32, hi: f32, tol: f32| {
+            a.into_iter().zip(b).zip(d).all(|((x, y), dv)| (x - y).abs() <= tol || hit_clamp(dv, lo, hi))
+        };
+
+        let mut rigged = CreatureBlueprint::preset_biped();
+        rigged.core =
+            BodyCore::RiggedBase { base_id: "hero".into(), slots: Default::default(), bone_scales: Default::default() };
+        rigged
+            .attachments
+            .retain(|a| !matches!(a.anchor, AttachmentAnchor::SdfSurface { spine_segment, .. } if spine_segment > 2));
+        rigged.validate().unwrap();
+
+        let mut imported = CreatureBlueprint::preset_biped();
+        imported.design.source = Some(std::sync::Arc::new(design::SourceMesh {
+            vertices: vec![[-0.2, 0.2, -0.2], [0.2, 0.2, -0.2], [0.0, 0.6, 0.2]],
+            triangles: vec![[0, 1, 2]],
+            colors: vec![[200, 120, 80]; 3],
+            rest: match &imported.core {
+                BodyCore::SdfSpine { nodes, .. } => nodes.clone(),
+                _ => unreachable!(),
+            },
+            contacts: Vec::new(),
+        }));
+        imported.validate().unwrap();
+
+        for base in [
+            CreatureBlueprint::preset_biped(),
+            CreatureBlueprint::preset_kilnivore(),
+            CreatureBlueprint::preset_quadruped(),
+            CreatureBlueprint::preset_ripple(),
+            rigged,
+            imported,
+        ] {
+            for form in CreatureFormId::ALL {
+                let derived = base.generate_form(form);
+                derived.validate().unwrap();
+                let recovered = derived.base_adult_from_form(form);
+                recovered.validate().unwrap();
+
+                assert!(
+                    close_rgb(recovered.coat.primary_rgb, base.coat.primary_rgb, derived.coat.primary_rgb, 2),
+                    "{} {form:?} primary {:?} vs {:?}",
+                    base.name,
+                    recovered.coat.primary_rgb,
+                    base.coat.primary_rgb
+                );
+                assert!(
+                    close_rgb(recovered.coat.secondary_rgb, base.coat.secondary_rgb, derived.coat.secondary_rgb, 2),
+                    "{} {form:?} secondary {:?} vs {:?}",
+                    base.name,
+                    recovered.coat.secondary_rgb,
+                    base.coat.secondary_rgb
+                );
+                assert!(
+                    close_rgb(recovered.coat.accent_rgb, base.coat.accent_rgb, derived.coat.accent_rgb, 2),
+                    "{} {form:?} accent {:?} vs {:?}",
+                    base.name,
+                    recovered.coat.accent_rgb,
+                    base.coat.accent_rgb
+                );
+                assert!(
+                    (recovered.coat.fur_fluff - base.coat.fur_fluff).abs() < 1e-4
+                        || hit_clamp(derived.coat.fur_fluff, 0.0, 1.0),
+                    "{} {form:?} fur_fluff {} vs {} (derived {})",
+                    base.name,
+                    recovered.coat.fur_fluff,
+                    base.coat.fur_fluff,
+                    derived.coat.fur_fluff
+                );
+                assert!(
+                    (recovered.coat.marking_density - base.coat.marking_density).abs() < 1e-4
+                        || hit_clamp(derived.coat.marking_density, 0.0, 1.0),
+                    "{} {form:?} marking_density {} vs {} (derived {})",
+                    base.name,
+                    recovered.coat.marking_density,
+                    base.coat.marking_density,
+                    derived.coat.marking_density
+                );
+
+                match (&base.core, &derived.core, &recovered.core) {
+                    (
+                        BodyCore::SdfSpine { nodes: a, smooth_k: ka },
+                        BodyCore::SdfSpine { nodes: d, smooth_k: kd },
+                        BodyCore::SdfSpine { nodes: b, smooth_k: kb },
+                    ) => {
+                        assert!(
+                            (ka - kb).abs() < 1e-3 || hit_clamp(*kd, MIN_SMOOTH_K, MAX_SMOOTH_K),
+                            "{} {form:?} smooth_k {ka} vs {kb} (derived {kd})",
+                            base.name
+                        );
+                        for ((na, nd), nb) in a.iter().zip(d).zip(b) {
+                            let pos_ok = na.position.into_iter().zip(nb.position).zip(nd.position).enumerate().all(
+                                |(axis, ((pa, pb), pd))| {
+                                    let lo = if axis == 1 {
+                                        match form {
+                                            CreatureFormId::Baby => 0.08,
+                                            CreatureFormId::Pregnant | CreatureFormId::Elder => 0.06,
+                                            _ => -MAX_COORD_EXTENT,
+                                        }
+                                    } else {
+                                        -MAX_COORD_EXTENT
+                                    };
+                                    (pa - pb).abs() <= 1e-3 || hit_clamp(pd, lo, MAX_COORD_EXTENT)
+                                },
+                            );
+                            assert!(
+                                pos_ok,
+                                "{} {form:?} pos {:?} vs {:?} (derived {:?})",
+                                base.name, na.position, nb.position, nd.position
+                            );
+                            assert!(
+                                (na.radius - nb.radius).abs() < 1e-3
+                                    || hit_clamp(nd.radius, MIN_NODE_RADIUS, MAX_NODE_RADIUS),
+                                "{} {form:?} radius {} vs {} (derived {})",
+                                base.name,
+                                na.radius,
+                                nb.radius,
+                                nd.radius
+                            );
+                            assert!(
+                                close_f3(na.stretch, nb.stretch, nd.stretch, 0.35, 2.75, 1e-3),
+                                "{} {form:?} stretch {:?} vs {:?} (derived {:?})",
+                                base.name,
+                                na.stretch,
+                                nb.stretch,
+                                nd.stretch
+                            );
+                        }
+                    }
+                    (BodyCore::RiggedBase { bone_scales: a, .. }, _, BodyCore::RiggedBase { bone_scales: b, .. }) => {
+                        assert_eq!(a, b, "{} {form:?} bone_scales", base.name);
+                    }
+                    _ => panic!("core variant changed"),
+                }
+
+                for ((att_a, att_d), att_b) in
+                    base.attachments.iter().zip(&derived.attachments).zip(&recovered.attachments)
+                {
+                    assert!(
+                        close_f3(att_a.scale, att_b.scale, att_d.scale, MIN_SCALE, MAX_SCALE, 1e-3),
+                        "{} {form:?} scale {}",
+                        base.name,
+                        att_a.part_id
+                    );
+                    if let (Some(ca), Some(cd), Some(cb)) = (&att_a.limb_chain, &att_d.limb_chain, &att_b.limb_chain) {
+                        for ((sa, sd), sb) in ca.segments.iter().zip(&cd.segments).zip(&cb.segments) {
+                            let hit_clamp = |v: f32, lo: f32, hi: f32| (v - lo).abs() < 1e-5 || (v - hi).abs() < 1e-5;
+                            assert!(
+                                (sa.length - sb.length).abs() < 1e-3 || hit_clamp(sd.length, 0.06, 1.45),
+                                "{} {form:?} {} len {} vs {} (derived {})",
+                                base.name,
+                                att_a.part_id,
+                                sa.length,
+                                sb.length,
+                                sd.length
+                            );
+                            assert!(
+                                (sa.start_radius - sb.start_radius).abs() < 1e-3
+                                    || hit_clamp(sd.start_radius, 0.018, 0.38),
+                                "{} {form:?} {} start_r {} vs {} (derived {})",
+                                base.name,
+                                att_a.part_id,
+                                sa.start_radius,
+                                sb.start_radius,
+                                sd.start_radius
+                            );
+                            assert!(
+                                (sa.end_radius - sb.end_radius).abs() < 1e-3 || hit_clamp(sd.end_radius, 0.014, 0.38),
+                                "{} {form:?} {} end_r {} vs {} (derived {})",
+                                base.name,
+                                att_a.part_id,
+                                sa.end_radius,
+                                sb.end_radius,
+                                sd.end_radius
+                            );
+                        }
+                    }
+                }
+
+                // Every form derived from the recovered base also validates cleanly.
+                for target in CreatureFormId::ALL {
+                    recovered.generate_form(target).validate().unwrap();
+                }
+            }
+        }
+    }
 }

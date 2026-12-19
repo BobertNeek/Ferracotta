@@ -1026,32 +1026,7 @@ impl CreatureBlueprint {
                             seg.end_radius = (seg.end_radius * 0.86).clamp(0.014, 0.38);
                         }
                     } else {
-                        let scale_mult = match att.role {
-                            PartRole::VisionOrgan if att.part_id == "eye-dewdrop" => 1.025,
-                            PartRole::VisionOrgan if att.part_id == "eye-ember" => 1.04,
-                            PartRole::VisionOrgan => 1.12,
-                            PartRole::HearingOrgan if att.part_id == "ear-fan" => 0.785,
-                            PartRole::HearingOrgan => 1.04,
-                            PartRole::ArmorOrOrnament
-                                if matches!(att.part_id.as_str(), "tuft-forelock" | "mark-pearls") =>
-                            {
-                                0.855
-                            }
-                            PartRole::ArmorOrOrnament if att.part_id.starts_with("head-") => 0.90,
-                            PartRole::ArmorOrOrnament if att.design.source.is_some() => 0.79,
-                            PartRole::ArmorOrOrnament if matches!(att.part_id.as_str(), "shell-kiln" | "tuft-bib") => {
-                                0.74
-                            }
-                            PartRole::ArmorOrOrnament => 0.42,
-                            PartRole::Tail => 0.68,
-                            PartRole::Mouth
-                                if matches!(att.part_id.as_str(), "mouth-kit" | "mouth-whisker" | "mouth-skipper") =>
-                            {
-                                0.90
-                            }
-                            PartRole::Mouth => 0.78,
-                            _ => 0.72,
-                        };
+                        let scale_mult = baby_part_scale_mult(att);
                         for s in &mut att.scale {
                             *s = (*s * scale_mult).clamp(MIN_SCALE, MAX_SCALE);
                         }
@@ -1092,16 +1067,7 @@ impl CreatureBlueprint {
                     if out.design.region(att).is_some() {
                         continue;
                     }
-                    let scale_mult = match att.role {
-                        PartRole::ArmorOrOrnament if att.part_id.starts_with("head-") => 1.0,
-                        PartRole::ArmorOrOrnament if att.part_id == "mark-pearls" || att.design.source.is_some() => {
-                            1.04
-                        }
-                        PartRole::ArmorOrOrnament => 1.26,
-                        PartRole::WingOrFin | PartRole::Tail => 1.12,
-                        PartRole::ManipulatorLimb | PartRole::LocomotionLimb => 1.06,
-                        _ => 1.0,
-                    };
+                    let scale_mult = male_part_scale_mult(att);
                     for s in &mut att.scale {
                         *s = (*s * scale_mult).clamp(MIN_SCALE, MAX_SCALE);
                     }
@@ -1126,13 +1092,7 @@ impl CreatureBlueprint {
                     let count = nodes.len().max(1);
                     for (i, n) in nodes.iter_mut().enumerate() {
                         let u = i as f32 / (count.saturating_sub(1).max(1)) as f32;
-                        let belly = if u <= 0.22 {
-                            let t = (u / 0.22).clamp(0.0, 1.0);
-                            0.55 + 0.45 * (t * t * (3.0 - 2.0 * t))
-                        } else {
-                            let t = ((0.48 - u) / 0.26).clamp(0.0, 1.0);
-                            t * t * (3.0 - 2.0 * t)
-                        };
+                        let belly = pregnant_belly_weight(u);
                         n.radius = (n.radius * (1.0 + belly * 0.24)).clamp(MIN_NODE_RADIUS, MAX_NODE_RADIUS);
                         n.stretch[0] = (n.stretch[0] * (1.0 + belly * 0.14)).clamp(0.35, 2.75);
                         n.stretch[2] = (n.stretch[2] * (1.0 + belly * 0.20)).clamp(0.35, 2.75);
@@ -1176,20 +1136,7 @@ impl CreatureBlueprint {
                     if out.design.region(att).is_some() {
                         continue;
                     }
-                    let scale_mult = match att.role {
-                        PartRole::ArmorOrOrnament
-                            if att.part_id == "shell-kiln" || att.part_id.starts_with("head-") =>
-                        {
-                            1.
-                        }
-                        PartRole::ArmorOrOrnament if att.part_id == "mark-pearls" || att.design.source.is_some() => {
-                            0.95
-                        }
-                        PartRole::ArmorOrOrnament => 1.28,
-                        PartRole::HearingOrgan => 1.12,
-                        PartRole::VisionOrgan => 0.92,
-                        _ => 1.0,
-                    };
+                    let scale_mult = elder_part_scale_mult(att);
                     for s in &mut att.scale {
                         *s = (*s * scale_mult).clamp(MIN_SCALE, MAX_SCALE);
                     }
@@ -1205,6 +1152,222 @@ impl CreatureBlueprint {
                 out.coat.primary_rgb = silver(out.coat.primary_rgb, 0.28);
                 out.coat.secondary_rgb = silver(out.coat.secondary_rgb, 0.18);
                 out.coat.accent_rgb = silver(out.coat.accent_rgb, 0.42);
+            }
+            CreatureFormId::AdultFemale => {}
+        }
+
+        if let (BodyCore::SdfSpine { nodes: rest, .. }, BodyCore::SdfSpine { nodes, .. }) = (&self.core, &out.core) {
+            out.design.refit_paint(rest, nodes);
+        }
+        out
+    }
+
+    /// Derive a canonical base (`AdultFemale`) blueprint by inverting the
+    /// allometry and coat transform for `source`, so regenerating the other
+    /// four forms works starting from whichever form the user edited.
+    pub fn base_adult_from_form(&self, source: CreatureFormId) -> Self {
+        let mut out = self.clone();
+        out.variants = None;
+        if source == CreatureFormId::AdultFemale {
+            return out;
+        }
+
+        if self.design.source.is_some() {
+            if let (BodyCore::SdfSpine { nodes: rest, .. }, BodyCore::SdfSpine { nodes, smooth_k }) =
+                (&self.core, &mut out.core)
+            {
+                let size = match source {
+                    CreatureFormId::Baby => 0.68,
+                    CreatureFormId::AdultMale => 1.045,
+                    CreatureFormId::Elder => 0.96,
+                    _ => 1.,
+                };
+                let inv = 1. / size;
+                let last = nodes.len().saturating_sub(1).max(1) as f32;
+                for (i, node) in nodes.iter_mut().enumerate() {
+                    node.position = node.position.map(|x| (x * inv).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT));
+                    node.radius = (node.radius * inv).clamp(MIN_NODE_RADIUS, MAX_NODE_RADIUS);
+                    if source == CreatureFormId::Pregnant {
+                        let belly = (1. - (i as f32 / last - 0.33).abs() * 4.).max(0.);
+                        node.stretch[2] = (node.stretch[2] / (1. + 0.14 * belly)).clamp(0.35, 2.75);
+                    }
+                }
+                *smooth_k = (*smooth_k * inv).clamp(MIN_SMOOTH_K, MAX_SMOOTH_K);
+                for part in &mut out.attachments {
+                    if out.design.region(part).is_none() {
+                        part.scale = part.scale.map(|s| (s * inv).clamp(MIN_SCALE, MAX_SCALE));
+                    }
+                }
+                out.design.refit_paint(rest, nodes);
+                return out;
+            }
+        }
+
+        match source {
+            CreatureFormId::Baby => {
+                if let BodyCore::SdfSpine { nodes, smooth_k } = &mut out.core {
+                    if !nodes.is_empty() {
+                        let count = nodes.len();
+                        let baby_anchor = nodes[0].position;
+                        let base_anchor = [
+                            (baby_anchor[0] / 0.65).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT),
+                            (baby_anchor[1] / 0.66).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT),
+                            (baby_anchor[2] / 0.65).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT),
+                        ];
+                        for (i, n) in nodes.iter_mut().enumerate() {
+                            let u = i as f32 / (count.saturating_sub(1).max(1)) as f32;
+                            let rel = [
+                                n.position[0] - baby_anchor[0],
+                                n.position[1] - baby_anchor[1],
+                                n.position[2] - baby_anchor[2],
+                            ];
+                            n.position = [
+                                (base_anchor[0] + rel[0] / 0.62).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT),
+                                (base_anchor[1] + rel[1] / 0.60).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT),
+                                (base_anchor[2] + rel[2] / 0.60).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT),
+                            ];
+                            let radius_mult = 0.66 + u * 0.24;
+                            n.radius = (n.radius / radius_mult).clamp(MIN_NODE_RADIUS, MAX_NODE_RADIUS);
+                            n.stretch = [
+                                (n.stretch[0] / 1.06).clamp(0.35, 2.75),
+                                (n.stretch[1] / 1.04).clamp(0.35, 2.75),
+                                (n.stretch[2] / 1.02).clamp(0.35, 2.75),
+                            ];
+                        }
+                    }
+                    *smooth_k = (*smooth_k / 1.18).clamp(MIN_SMOOTH_K, MAX_SMOOTH_K);
+                } else if let BodyCore::RiggedBase { bone_scales, .. } = &mut out.core {
+                    invert_bone_scale(bone_scales, "Head", [1.32, 1.32, 1.30]);
+                    invert_bone_scale(bone_scales, "Ear.L", [1.18, 1.15, 1.0]);
+                    invert_bone_scale(bone_scales, "Ear.R", [1.18, 1.15, 1.0]);
+                    invert_bone_scale(bone_scales, "Spine", [0.76, 0.72, 0.80]);
+                }
+
+                for att in &mut out.attachments {
+                    if out.design.region(att).is_some() {
+                        continue;
+                    }
+                    if let Some(chain) = &mut att.limb_chain {
+                        let len_mult = if att.role == PartRole::Tail { 0.62 } else { 0.70 };
+                        for seg in &mut chain.segments {
+                            seg.length = (seg.length / len_mult).clamp(0.06, 1.45);
+                            seg.start_radius = (seg.start_radius / 0.84).clamp(0.018, 0.38);
+                            seg.end_radius = (seg.end_radius / 0.86).clamp(0.014, 0.38);
+                        }
+                    } else {
+                        let scale_mult = baby_part_scale_mult(att);
+                        for s in &mut att.scale {
+                            *s = (*s / scale_mult).clamp(MIN_SCALE, MAX_SCALE);
+                        }
+                    }
+                }
+
+                let unlighten = |rgb: [u8; 3], amount: f32| -> [u8; 3] {
+                    [
+                        invert_channel(rgb[0], 1.0 - amount, 248.0 * amount),
+                        invert_channel(rgb[1], 1.0 - amount, 242.0 * amount),
+                        invert_channel(rgb[2], 1.0 - amount, 230.0 * amount),
+                    ]
+                };
+                out.coat.primary_rgb = unlighten(out.coat.primary_rgb, 0.14);
+                out.coat.accent_rgb = unlighten(out.coat.accent_rgb, 0.12);
+                out.coat.fur_fluff = (out.coat.fur_fluff - 0.14).clamp(0.0, 1.0);
+                out.coat.marking_density = (out.coat.marking_density / 0.82).clamp(0.0, 1.0);
+            }
+            CreatureFormId::AdultMale => {
+                if let BodyCore::SdfSpine { nodes, .. } = &mut out.core {
+                    let count = nodes.len().max(1);
+                    for (i, n) in nodes.iter_mut().enumerate() {
+                        let u = i as f32 / (count.saturating_sub(1).max(1)) as f32;
+                        let chest = (1.0 - ((u - 0.55).abs() * 2.8)).clamp(0.0, 1.0);
+                        n.radius = (n.radius / (1.04 + chest * 0.08)).clamp(MIN_NODE_RADIUS, MAX_NODE_RADIUS);
+                        n.stretch[0] = (n.stretch[0] / (1.04 + chest * 0.10)).clamp(0.35, 2.75);
+                    }
+                } else if let BodyCore::RiggedBase { bone_scales, .. } = &mut out.core {
+                    invert_bone_scale(bone_scales, "Spine", [1.10, 1.04, 1.08]);
+                    invert_bone_scale(bone_scales, "Head", [1.04, 1.04, 1.06]);
+                }
+
+                for att in &mut out.attachments {
+                    if out.design.region(att).is_some() {
+                        continue;
+                    }
+                    let scale_mult = male_part_scale_mult(att);
+                    for s in &mut att.scale {
+                        *s = (*s / scale_mult).clamp(MIN_SCALE, MAX_SCALE);
+                    }
+                    if let Some(chain) = &mut att.limb_chain {
+                        for seg in &mut chain.segments {
+                            seg.start_radius = (seg.start_radius / 1.08).clamp(0.018, 0.38);
+                            seg.end_radius = (seg.end_radius / 1.06).clamp(0.014, 0.38);
+                        }
+                    }
+                }
+
+                out.coat.secondary_rgb = out.coat.secondary_rgb.map(|c| invert_channel(c, 0.86, 0.0));
+                out.coat.marking_density = (out.coat.marking_density - 0.12).clamp(0.0, 1.0);
+                out.coat.fur_fluff = (out.coat.fur_fluff - 0.06).clamp(0.0, 1.0);
+            }
+            CreatureFormId::Pregnant => {
+                if let BodyCore::SdfSpine { nodes, smooth_k } = &mut out.core {
+                    let count = nodes.len().max(1);
+                    for (i, n) in nodes.iter_mut().enumerate() {
+                        let u = i as f32 / (count.saturating_sub(1).max(1)) as f32;
+                        let belly = pregnant_belly_weight(u);
+                        n.radius = (n.radius / (1.0 + belly * 0.24)).clamp(MIN_NODE_RADIUS, MAX_NODE_RADIUS);
+                        n.stretch[0] = (n.stretch[0] / (1.0 + belly * 0.14)).clamp(0.35, 2.75);
+                        n.stretch[2] = (n.stretch[2] / (1.0 + belly * 0.20)).clamp(0.35, 2.75);
+                        n.position[2] = (n.position[2] + belly * 0.048).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT);
+                        n.position[1] = (n.position[1] + belly * 0.020).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT);
+                    }
+                    *smooth_k = (*smooth_k / 1.25).clamp(MIN_SMOOTH_K, MAX_SMOOTH_K);
+                } else if let BodyCore::RiggedBase { bone_scales, .. } = &mut out.core {
+                    invert_bone_scale(bone_scales, "Spine", [1.24, 1.02, 1.34]);
+                    invert_bone_scale(bone_scales, "Pelvis", [1.18, 1.06, 1.24]);
+                }
+
+                out.coat.accent_rgb = [
+                    invert_channel(out.coat.accent_rgb[0], 0.9, 25.0),
+                    invert_channel(out.coat.accent_rgb[1], 0.92, 16.0),
+                    invert_channel(out.coat.accent_rgb[2], 0.92, 12.0),
+                ];
+            }
+            CreatureFormId::Elder => {
+                if let BodyCore::SdfSpine { nodes, .. } = &mut out.core {
+                    let count = nodes.len().max(1);
+                    for (i, n) in nodes.iter_mut().enumerate() {
+                        let u = i as f32 / (count.saturating_sub(1).max(1)) as f32;
+                        n.position[1] = (n.position[1] + 0.045 * u * u).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT);
+                        n.position[2] = (n.position[2] + 0.055 * u).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT);
+                        n.radius = (n.radius / (0.95 - 0.03 * (1.0 - u))).clamp(MIN_NODE_RADIUS, MAX_NODE_RADIUS);
+                    }
+                } else if let BodyCore::RiggedBase { bone_scales, .. } = &mut out.core {
+                    invert_bone_scale(bone_scales, "Head", [0.98, 0.96, 1.0]);
+                    invert_bone_scale(bone_scales, "Ear.L", [1.14, 1.12, 1.0]);
+                    invert_bone_scale(bone_scales, "Ear.R", [1.14, 1.12, 1.0]);
+                    invert_bone_scale(bone_scales, "Spine", [0.94, 0.92, 1.04]);
+                }
+
+                for att in &mut out.attachments {
+                    if out.design.region(att).is_some() {
+                        continue;
+                    }
+                    let scale_mult = elder_part_scale_mult(att);
+                    for s in &mut att.scale {
+                        *s = (*s / scale_mult).clamp(MIN_SCALE, MAX_SCALE);
+                    }
+                }
+
+                let unsilver = |rgb: [u8; 3], amount: f32| -> [u8; 3] {
+                    [
+                        invert_channel(rgb[0], 1.0 - amount, 214.0 * amount),
+                        invert_channel(rgb[1], 1.0 - amount, 216.0 * amount),
+                        invert_channel(rgb[2], 1.0 - amount, 222.0 * amount),
+                    ]
+                };
+                out.coat.primary_rgb = unsilver(out.coat.primary_rgb, 0.28);
+                out.coat.secondary_rgb = unsilver(out.coat.secondary_rgb, 0.18);
+                out.coat.accent_rgb = unsilver(out.coat.accent_rgb, 0.42);
             }
             CreatureFormId::AdultFemale => {}
         }
@@ -1618,4 +1781,70 @@ pub(crate) fn is_valid_identifier(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
         && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_' || b == b'.')
+}
+
+fn baby_part_scale_mult(att: &ModularAttachment) -> f32 {
+    match att.role {
+        PartRole::VisionOrgan if att.part_id == "eye-dewdrop" => 1.025,
+        PartRole::VisionOrgan if att.part_id == "eye-ember" => 1.04,
+        PartRole::VisionOrgan => 1.12,
+        PartRole::HearingOrgan if att.part_id == "ear-fan" => 0.785,
+        PartRole::HearingOrgan => 1.04,
+        PartRole::ArmorOrOrnament if matches!(att.part_id.as_str(), "tuft-forelock" | "mark-pearls") => 0.855,
+        PartRole::ArmorOrOrnament if att.part_id.starts_with("head-") => 0.90,
+        PartRole::ArmorOrOrnament if att.design.source.is_some() => 0.79,
+        PartRole::ArmorOrOrnament if matches!(att.part_id.as_str(), "shell-kiln" | "tuft-bib") => 0.74,
+        PartRole::ArmorOrOrnament => 0.42,
+        PartRole::Tail => 0.68,
+        PartRole::Mouth if matches!(att.part_id.as_str(), "mouth-kit" | "mouth-whisker" | "mouth-skipper") => 0.90,
+        PartRole::Mouth => 0.78,
+        _ => 0.72,
+    }
+}
+
+fn male_part_scale_mult(att: &ModularAttachment) -> f32 {
+    match att.role {
+        PartRole::ArmorOrOrnament if att.part_id.starts_with("head-") => 1.0,
+        PartRole::ArmorOrOrnament if att.part_id == "mark-pearls" || att.design.source.is_some() => 1.04,
+        PartRole::ArmorOrOrnament => 1.26,
+        PartRole::WingOrFin | PartRole::Tail => 1.12,
+        PartRole::ManipulatorLimb | PartRole::LocomotionLimb => 1.06,
+        _ => 1.0,
+    }
+}
+
+fn elder_part_scale_mult(att: &ModularAttachment) -> f32 {
+    match att.role {
+        PartRole::ArmorOrOrnament if att.part_id == "shell-kiln" || att.part_id.starts_with("head-") => 1.,
+        PartRole::ArmorOrOrnament if att.part_id == "mark-pearls" || att.design.source.is_some() => 0.95,
+        PartRole::ArmorOrOrnament => 1.28,
+        PartRole::HearingOrgan => 1.12,
+        PartRole::VisionOrgan => 0.92,
+        _ => 1.0,
+    }
+}
+
+fn pregnant_belly_weight(u: f32) -> f32 {
+    if u <= 0.22 {
+        let t = (u / 0.22).clamp(0.0, 1.0);
+        0.55 + 0.45 * (t * t * (3.0 - 2.0 * t))
+    } else {
+        let t = ((0.48 - u) / 0.26).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+}
+
+fn invert_channel(out: u8, mul: f32, add: f32) -> u8 {
+    ((f32::from(out) - add) / mul).round().clamp(0.0, 255.0) as u8
+}
+
+fn invert_bone_scale(scales: &mut BTreeMap<String, [f32; 3]>, bone: &str, factor: [f32; 3]) {
+    if let Some(scale) = scales.get_mut(bone) {
+        for (axis, f) in scale.iter_mut().zip(factor) {
+            *axis = (*axis / f).clamp(0.35, 2.5);
+        }
+        if scale.iter().all(|s| (*s - 1.0).abs() <= 1e-3) {
+            scales.remove(bone);
+        }
+    }
 }

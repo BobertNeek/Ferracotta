@@ -756,3 +756,85 @@ fn noop_mutating_actions_do_not_pollute_undo_stack() {
     );
     assert!(history.undo_stack.is_empty(), "no-op AdjustLimbLength should not push an undo snapshot");
 }
+
+#[test]
+fn confirm_autogen_keyboard_and_active_form_regeneration() {
+    let (mut app, _, actor, _) = pointer_fixture();
+    app.add_message::<bevy::input::keyboard::KeyboardInput>();
+    let w = app.world_mut();
+    let sys = w.register_system(handle_keyboard_shortcuts);
+    let actor_bp = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    w.resource_mut::<StudioFormBank>().load_from_blueprint(actor_bp);
+    let initial_bank = w.resource::<StudioFormBank>().clone();
+
+    let run = |w: &mut World, action: StudioAction| {
+        let mut state = w.remove_resource::<StudioState>().unwrap();
+        let mut bank = w.remove_resource::<StudioFormBank>().unwrap();
+        let mut history = w.remove_resource::<StudioHistory>().unwrap();
+        let mut bp = w.get::<CreatureBlueprintComponent>(actor).unwrap().clone();
+        let mut driver = w.get::<CreatureAnimationDriver>(actor).unwrap().clone();
+        apply_studio_action(&action, &mut state, &mut bank, &mut history, &mut bp, &mut driver);
+        *w.get_mut::<CreatureBlueprintComponent>(actor).unwrap() = bp;
+        *w.get_mut::<CreatureAnimationDriver>(actor).unwrap() = driver;
+        w.insert_resource(state);
+        w.insert_resource(bank);
+        w.insert_resource(history);
+    };
+
+    // Switch to AdultMale and edit both color and a part scale.
+    run(w, StudioAction::SwitchForm(CreatureFormId::AdultMale));
+    run(w, StudioAction::SelectPaintChannel(PaintChannel::Primary));
+    run(w, StudioAction::PickSwatch([18, 92, 140]));
+    {
+        let mut bp = w.get_mut::<CreatureBlueprintComponent>(actor).unwrap();
+        bp.blueprint.attachments[0].scale = bp.blueprint.attachments[0].scale.map(|s| s * 1.2);
+    }
+    let edited_male = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    let before_prompt = {
+        let mut snap = w.resource::<StudioFormBank>().clone();
+        snap.store_current(&edited_male);
+        snap
+    };
+
+    // Open prompt, then cancel with Escape: nothing overwritten.
+    run(w, StudioAction::Tool(ToolCommand::PromptAutoGen));
+    assert!(w.resource::<StudioState>().tools.confirm_autogen);
+    w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Escape);
+    w.run_system(sys).unwrap();
+    w.resource_mut::<ButtonInput<KeyCode>>().reset(KeyCode::Escape);
+    assert!(!w.resource::<StudioState>().tools.confirm_autogen);
+    assert_eq!(w.resource::<StudioFormBank>().female, initial_bank.female);
+
+    // Reopen prompt, stray hotkey is blocked, then confirm with Enter.
+    run(w, StudioAction::Tool(ToolCommand::PromptAutoGen));
+    w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyG);
+    w.run_system(sys).unwrap();
+    w.resource_mut::<ButtonInput<KeyCode>>().reset(KeyCode::KeyG);
+    assert!(w.resource::<StudioState>().tools.confirm_autogen);
+    assert!(!w.resource::<StudioState>().tools.gallery);
+
+    w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Enter);
+    w.run_system(sys).unwrap();
+    w.resource_mut::<ButtonInput<KeyCode>>().reset(KeyCode::Enter);
+    assert!(!w.resource::<StudioState>().tools.confirm_autogen);
+
+    let after = w.resource::<StudioFormBank>();
+    assert_eq!(after.active_form, CreatureFormId::AdultMale);
+    assert_eq!(after.male, edited_male);
+    assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, edited_male);
+    let expected_female = edited_male.base_adult_from_form(CreatureFormId::AdultMale);
+    assert_eq!(after.female, expected_female);
+    assert_eq!(after.baby, expected_female.generate_form(CreatureFormId::Baby));
+    assert_eq!(after.pregnant, expected_female.generate_form(CreatureFormId::Pregnant));
+    assert_eq!(after.elder, expected_female.generate_form(CreatureFormId::Elder));
+
+    // One undo restores every other form and keeps the edited active form open.
+    run(w, StudioAction::UndoEdit);
+    let undone = w.resource::<StudioFormBank>();
+    assert_eq!(undone.active_form, CreatureFormId::AdultMale);
+    assert_eq!(undone.baby, before_prompt.baby);
+    assert_eq!(undone.female, before_prompt.female);
+    assert_eq!(undone.pregnant, before_prompt.pregnant);
+    assert_eq!(undone.elder, before_prompt.elder);
+    assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, edited_male);
+}

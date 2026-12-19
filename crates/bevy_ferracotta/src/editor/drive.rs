@@ -243,8 +243,12 @@ pub(super) fn update(
 ) {
     let Ok((id, bp, mut tf, mut driver, grounded)) = subject.single_mut() else { return };
     let test = state.active_tab == StudioTab::TestDrive;
-    let enabled =
-        test && !state.tools.quick_help && !state.tools.gallery && state.tools.import.is_none() && !state.tools.hidden;
+    let enabled = test
+        && !state.tools.quick_help
+        && !state.tools.gallery
+        && !state.tools.confirm_autogen
+        && state.tools.import.is_none()
+        && !state.tools.hidden;
     let axis = |a, b| keys.pressed(a) as u8 as f32 - keys.pressed(b) as u8 as f32;
     let mut axis2 = Vec2::ZERO;
     if enabled && !super::shortcut(&keys) {

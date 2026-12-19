@@ -49,6 +49,8 @@ pub(super) enum Command {
     TogglePair,
     ToggleExtras,
     Gallery,
+    PromptAutoGen,
+    CancelAutoGen,
     Name,
     EndName(bool),
     Plans,
@@ -113,6 +115,7 @@ pub(super) struct Tools {
     pub shelf: library::Shelf,
     pub cards: Vec<files::Entry>,
     pub gallery: bool,
+    pub confirm_autogen: bool,
     pub rename: Option<entry::TextEntry>,
     pub plans: bool,
     pub refresh_gallery: bool,
@@ -174,6 +177,7 @@ impl Default for Tools {
             refresh_gallery: true,
             loading_gallery: false,
             gallery: false,
+            confirm_autogen: false,
             rename: None,
             plans: false,
             page: 0,
@@ -274,7 +278,18 @@ pub(super) fn apply(
                 t.notice = Some(format!("Renamed to {name} • Save to keep a new card"));
             }
         }
+        PromptAutoGen => {
+            t.confirm_autogen = true;
+            t.category_open = false;
+            t.quick_help = false;
+            t.extras = false;
+            t.modifier = None;
+            state.placing_part_id = None;
+            state.cancel_gesture();
+        }
+        CancelAutoGen => t.confirm_autogen = false,
         Gallery => {
+            t.confirm_autogen = false;
             t.rename = None;
             t.plans = false;
             t.gallery = !t.gallery;
@@ -290,14 +305,19 @@ pub(super) fn apply(
             t.import = None;
             t.pending = None;
         }
-        File(action) => t.pending = Some(action),
+        File(action) => {
+            t.confirm_autogen = false;
+            t.pending = Some(action);
+        }
         Parent(which) => {
+            t.confirm_autogen = false;
             t.parent = Some(which);
             t.refresh_gallery = true;
             t.gallery = true;
             t.page = 0;
         }
         Breed => {
+            t.confirm_autogen = false;
             let [Some(a), Some(b)] = &t.parents else {
                 t.notice = Some("Pick both parents from the Sculptiary".into());
                 return;
@@ -316,7 +336,10 @@ pub(super) fn apply(
             *driver = CreatureAnimationDriver::default();
             state.select_tool(Tool::Move);
         }
-        Shape(i) => t.pending = Some(FileAction::Choose(i)),
+        Shape(i) => {
+            t.confirm_autogen = false;
+            t.pending = Some(FileAction::Choose(i));
+        }
         Flip | MirrorAcross => {
             let Some(id) = state.selected_attachment else { return };
             let Some(idx) = bp.blueprint.attachments.iter().position(|a| a.id == id) else { return };

@@ -693,11 +693,25 @@ fn sculptiary_can_breed_a_saved_five_form_creature_with_a_starter_then_undo() {
         assert_eq!(bank.get_form(form).coat.accent_rgb, COLOR_SWATCHES[i + 5]);
     }
     click(w, tool(Cmd::Gallery));
+    let before_autogen = w.resource::<StudioFormBank>().clone();
+    click(w, tool(Cmd::PromptAutoGen));
+    assert!(w.resource::<StudioState>().tools.confirm_autogen);
+    click(w, tool(Cmd::CancelAutoGen));
+    assert!(!w.resource::<StudioState>().tools.confirm_autogen);
+    assert_eq!(w.resource::<StudioFormBank>().clone(), before_autogen);
+    click(w, tool(Cmd::PromptAutoGen));
     click(w, Act::AutoGenAllForms);
-    assert_ne!(w.resource::<StudioFormBank>().elder.coat.accent_rgb, COLOR_SWATCHES[9]);
+    assert!(!w.resource::<StudioState>().tools.confirm_autogen);
+    // Active form (Elder) stays untouched; the other four forms rebuild from it.
+    let after_autogen = w.resource::<StudioFormBank>();
+    assert_eq!(after_autogen.active_form, CreatureFormId::Elder);
+    assert_eq!(after_autogen.elder.coat.accent_rgb, COLOR_SWATCHES[9]);
+    assert_ne!(after_autogen.female.coat.accent_rgb, COLOR_SWATCHES[6]);
+    assert_ne!(after_autogen.baby.coat.accent_rgb, COLOR_SWATCHES[5]);
     click(w, Act::UndoEdit);
     let current = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
     assert_eq!(current.coat.accent_rgb, COLOR_SWATCHES[9]);
+    assert_eq!(w.resource::<StudioFormBank>().female.coat.accent_rgb, COLOR_SWATCHES[6]);
     click(w, Act::SwitchTab(StudioTab::TestDrive));
     click(w, tool(Cmd::Parent(0)));
     click(w, file(FileAction::Choose(files::STARTERS.len())));
@@ -729,4 +743,33 @@ fn quick_help_and_tooltips_stay_current() {
     let drive_help = super::super::shortcuts(StudioTab::TestDrive, None);
     assert!(drive_help.contains("Space  Jump"));
     assert!(drive_help.contains("Shift  Run"));
+}
+
+#[test]
+fn confirm_autogen_modal_reaches_both_buttons_across_window_sizes() {
+    let mut bank = StudioFormBank::new(CreatureBlueprint::preset_kilnivore());
+    let registry = CreaturePartRegistry::starter();
+    let mut state = StudioState::initial(PathBuf::new());
+    state.tools.confirm_autogen = true;
+    for form in CreatureFormId::ALL {
+        bank.active_form = form;
+        for (width, height) in [(480, 320), (960, 600), (1280, 760), (1920, 1080), (600, 900), (2160, 900)] {
+            let size = Vec2::new(width as f32, height as f32);
+            let items = layout(size, &state, &bank, &registry, &bank.get_form(form), &default());
+            let cancel = items.iter().find(|c| c.action == Some(tool(Cmd::CancelAutoGen))).unwrap();
+            let confirm = items.iter().find(|c| c.action == Some(Act::AutoGenAllForms)).unwrap();
+            let prompt = items.iter().find(|c| matches!(c.art, Some(Art::Prompt { .. }))).unwrap();
+            if let Some(Art::Prompt { title, body }) = &prompt.art {
+                assert_eq!(title, "Are you sure?");
+                assert!(body.contains(form.label()), "{body} missing {}", form.label());
+            }
+            assert!(cancel.rect.intersect(confirm.rect).is_empty(), "buttons overlap at {size:?}");
+            for cell in [cancel, confirm] {
+                let pos = cell.rect.center();
+                assert!(cell.rect.min.min_element() >= 0. && cell.rect.max.cmple(size + Vec2::splat(0.01)).all());
+                assert_eq!(items.iter().rfind(|c| c.rect.contains(pos)).unwrap().action, cell.action);
+                assert!(!cell.tip.is_empty());
+            }
+        }
+    }
 }

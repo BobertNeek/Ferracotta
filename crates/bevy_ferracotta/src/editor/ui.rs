@@ -56,6 +56,7 @@ pub(super) fn scroll(
     if state.active_tab == StudioTab::Sculpt
         && !state.tools.gallery
         && !state.tools.quick_help
+        && !state.tools.confirm_autogen
         && !state.tools.hidden
         && state.tools.import.is_none()
         && !state.left(&mouse_buttons).held
@@ -114,6 +115,8 @@ enum Art {
     Value,
     Portrait(Handle<Image>),
     Name(String),
+    Prompt { title: String, body: String },
+    Choice { icon: &'static str, label: String },
 }
 #[derive(Default, Resource)]
 pub(super) struct Artwork(HashMap<Art, Handle<Image>>);
@@ -253,7 +256,9 @@ impl Artwork {
             .entry(key.clone())
             .or_insert_with(|| {
                 let rgba = match key {
-                    Art::Glyph(_) => unreachable!("glyphs use the skin cache"),
+                    Art::Glyph(_) | Art::Name(_) | Art::Prompt { .. } | Art::Choice { .. } => {
+                        unreachable!("text and glyph cells do not use the artwork image cache")
+                    }
                     Art::Part(id) if shelf.item(id).is_some() => thumbnail::recipe(shelf.item(id).unwrap(), 128),
                     Art::Part(id) => registry
                         .catalog
@@ -448,7 +453,8 @@ pub(super) fn input(
         hud.suppress_hover = true;
     }
     let hover = hud.items.iter().rposition(|item| item.rect.contains(cursor));
-    let modal = state.tools.gallery || state.tools.import.is_some() || state.tools.quick_help;
+    let modal =
+        state.tools.gallery || state.tools.import.is_some() || state.tools.quick_help || state.tools.confirm_autogen;
     if !held && !released || modal || !window.focused {
         hud.color_drag = None;
     }
@@ -631,14 +637,24 @@ pub(super) fn render(
                 Shape::Divider => s,
                 Shape::Scrim => 0.,
             };
-            let border = if cell.shape == Shape::Divider { 0. } else { rim };
+            let border =
+                if cell.shape == Shape::Divider || matches!(cell.art, Some(Art::Prompt { .. })) { 0. } else { rim };
+            let mut node = Node {
+                border: UiRect::all(px(border)),
+                border_radius: BorderRadius::all(px(radius)),
+                overflow: if cell.art.is_some() { Overflow::clip() } else { Overflow::visible() },
+                ..position(r)
+            };
+            if matches!(cell.art, Some(Art::Prompt { .. })) {
+                node.flex_direction = FlexDirection::Column;
+                node.align_items = AlignItems::FlexStart;
+                node.justify_content = JustifyContent::Center;
+                node.row_gap = px(6. * s);
+            } else if matches!(cell.art, Some(Art::Choice { .. })) {
+                node.column_gap = px(10. * s);
+            }
             let mut e = commands.spawn((
-                Node {
-                    border: UiRect::all(px(border)),
-                    border_radius: BorderRadius::all(px(radius)),
-                    overflow: if cell.art.is_some() { Overflow::clip() } else { Overflow::visible() },
-                    ..position(r)
-                },
+                node,
                 BackgroundGradient::from(LinearGradient::new(
                     LinearGradient::TO_BOTTOM,
                     vec![ColorStop::new(a, percent(0)), ColorStop::new(b, percent(100))],
@@ -664,6 +680,37 @@ pub(super) fn render(
                 commands.spawn((
                     Text::new(value.clone()),
                     TextFont { font: fonts.regular.clone(), font_size: 21. * s, ..default() },
+                    TextColor(rgb(theme.text)),
+                    Pickable::IGNORE,
+                    ChildOf(parent),
+                ));
+            } else if let Some(Art::Prompt { title, body }) = &cell.art {
+                commands.spawn((
+                    Text::new(title.clone()),
+                    TextFont { font: fonts.bold.clone(), font_size: 22. * s, ..default() },
+                    TextColor(rgb(theme.text)),
+                    Pickable::IGNORE,
+                    ChildOf(parent),
+                ));
+                commands.spawn((
+                    Text::new(body.clone()),
+                    TextFont { font: fonts.regular.clone(), font_size: 16. * s, ..default() },
+                    TextColor(rgb(theme.text)),
+                    Node { max_width: px(r.width()), ..default() },
+                    Pickable::IGNORE,
+                    ChildOf(parent),
+                ));
+            } else if let Some(Art::Choice { icon, label }) = &cell.art {
+                let side = 24. * s;
+                commands.spawn((
+                    skin.node(icon, rgb(theme.text), &mut images),
+                    Node { width: px(side), height: px(side), ..default() },
+                    Pickable::IGNORE,
+                    ChildOf(parent),
+                ));
+                commands.spawn((
+                    Text::new(label.clone()),
+                    TextFont { font: fonts.bold.clone(), font_size: 17. * s, ..default() },
                     TextColor(rgb(theme.text)),
                     Pickable::IGNORE,
                     ChildOf(parent),

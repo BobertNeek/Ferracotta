@@ -221,6 +221,17 @@ impl StudioFormBank {
         }
     }
 
+    pub fn set_form(&mut self, form: CreatureFormId, mut bp: CreatureBlueprint) {
+        bp.variants = None;
+        match form {
+            CreatureFormId::Baby => self.baby = bp,
+            CreatureFormId::AdultFemale => self.female = bp,
+            CreatureFormId::AdultMale => self.male = bp,
+            CreatureFormId::Pregnant => self.pregnant = bp,
+            CreatureFormId::Elder => self.elder = bp,
+        }
+    }
+
     /// Re-synthesize Baby, Male, Pregnant, and Elder from the current base Female adult.
     pub fn regenerate_all_from_female(&mut self) {
         let mut base = self.female.clone();
@@ -229,6 +240,23 @@ impl StudioFormBank {
         self.male = base.generate_form(CreatureFormId::AdultMale);
         self.pregnant = base.generate_form(CreatureFormId::Pregnant);
         self.elder = base.generate_form(CreatureFormId::Elder);
+    }
+
+    /// Re-synthesize the other four forms from whichever form is currently open.
+    pub fn regenerate_all_from_active(&mut self) {
+        let source = self.active_form;
+        let current = self.get_form(source);
+        let base_female = current.base_adult_from_form(source);
+        for form in CreatureFormId::ALL {
+            let next = if form == source {
+                current.clone()
+            } else if form == CreatureFormId::AdultFemale {
+                base_female.clone()
+            } else {
+                base_female.generate_form(form)
+            };
+            self.set_form(form, next);
+        }
     }
 
     /// Pack all 5 forms into a single savable `CreatureBlueprint` with `variants: Some(...)`.
@@ -353,6 +381,7 @@ impl StudioState {
         self.active_tab = StudioTab::Sculpt;
         self.placing_part_id = None;
         self.tools.gallery = false;
+        self.tools.confirm_autogen = false;
         self.tools.rename = None;
         self.tools.extras = false;
         self.tools.modifier = None;
@@ -369,6 +398,7 @@ impl StudioState {
         self.cancel_gesture();
         self.placing_part_id = None;
         self.tools.rename = None;
+        self.tools.confirm_autogen = false;
         self.tools.plans = false;
         self.tools.refresh_gallery = open;
         self.tools.gallery = open;
@@ -385,6 +415,7 @@ impl StudioState {
         self.placing_part_id = None;
         self.active_tab = StudioTab::TestDrive;
         self.tools.gallery = false;
+        self.tools.confirm_autogen = false;
         self.tools.arena = arena;
         self.tools.companion = youngster;
     }
@@ -802,6 +833,7 @@ fn apply_studio_action(
         state.cancel_gesture();
         state.tools.category_open = false;
         state.tools.modifier = None;
+        state.tools.confirm_autogen = false;
         state.placing_part_id = None;
     }
     // Snapshot state onto undo stack before mutating edits.
@@ -826,9 +858,6 @@ fn apply_studio_action(
             | StudioAction::RedoEdit
     );
     let before = is_mutating.then(|| bp_comp.blueprint.clone());
-    if matches!(action, StudioAction::AutoGenAllForms) {
-        history.push(bp_comp.blueprint.clone());
-    }
 
     match action {
         StudioAction::Tool(tool) => tools::apply(*tool, state, bank, history, bp_comp, driver),
@@ -939,15 +968,22 @@ fn apply_studio_action(
             state.status_message = format!("Editing {} form (all edits to this form are preserved!)", form.label());
         }
         StudioAction::AutoGenAllForms => {
-            // Save edits to current form; if currently on Female use it as base, otherwise regenerate from stored Female.
-            bank.store_current(&bp_comp.blueprint);
-            bank.regenerate_all_from_female();
+            state.tools.confirm_autogen = false;
+            let source = bank.active_form;
+            let mut next_bank = bank.clone();
+            next_bank.store_current(&bp_comp.blueprint);
+            next_bank.regenerate_all_from_active();
+            if next_bank != *bank {
+                history.push(bp_comp.blueprint.clone());
+                *bank = next_bank;
+            }
             state.selected_node = None;
             state.selected_attachment = None;
-            bp_comp.blueprint = bank.get_form(bank.active_form);
+            bp_comp.blueprint = bank.get_form(source);
             bp_comp.mark_dirty();
-            state.status_message =
-                "Auto-generated Baby, Male, Pregnant & Elder from base Female! Click any form above to edit it.".into();
+            let msg = format!("Regenerated the other four forms from {} • Ctrl+Z to undo", source.label());
+            state.tools.notice = Some(msg.clone());
+            state.status_message = msg;
         }
         StudioAction::SculptMode => {
             state.placing_part_id = None;
@@ -957,6 +993,7 @@ fn apply_studio_action(
             state.status_message = "Move parts • B for body and limbs".into();
         }
         StudioAction::SelectPart(part_id) => {
+            state.tools.confirm_autogen = false;
             state.active_tab = StudioTab::Sculpt;
             state.tools.edit = Tool::Move;
             state.tools.modifier = None;
@@ -1299,6 +1336,7 @@ fn update_orbit_camera_and_wheel_sculpt(
     let over_ui = state.tools.over_ui
         || state.tools.gallery
         || state.tools.quick_help
+        || state.tools.confirm_autogen
         || state.tools.import.is_some()
         || state.cursor(window).is_none();
 
@@ -1452,6 +1490,7 @@ fn handle_viewport_sculpt_and_snap(
     if state.active_tab != StudioTab::Sculpt
         || state.tools.gallery
         || state.tools.quick_help
+        || state.tools.confirm_autogen
         || state.tools.import.is_some()
         || state.tools.hidden
     {
@@ -2179,7 +2218,7 @@ fn handle_keyboard_shortcuts(
         return;
     }
     typing.clear();
-    if state.tools.import.is_some() || state.tools.gallery {
+    if state.tools.import.is_some() || state.tools.gallery || state.tools.confirm_autogen {
         state.tools.quick_help = false;
     } else if hit(Escape) && state.tools.category_open {
         state.tools.category_open = false;
@@ -2193,7 +2232,15 @@ fn handle_keyboard_shortcuts(
         state.tools.dropper = false;
         return;
     }
-    let action = if state.tools.import.is_some() {
+    let action = if state.tools.confirm_autogen {
+        if hit(Escape) {
+            Action::Tool(ToolCommand::CancelAutoGen)
+        } else if hit(Enter) || hit(NumpadEnter) {
+            Action::AutoGenAllForms
+        } else {
+            return;
+        }
+    } else if state.tools.import.is_some() {
         if hit(Escape) {
             Action::Tool(ToolCommand::CancelImport)
         } else if hit(KeyP) {

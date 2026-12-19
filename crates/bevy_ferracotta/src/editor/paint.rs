@@ -88,6 +88,7 @@ pub(super) fn paint(
         && !state.tools.hidden
         && !state.tools.gallery
         && !state.tools.quick_help
+        && !state.tools.confirm_autogen
         && state.tools.import.is_none();
     if state.tools.dropper && (mouse_buttons.just_pressed(MouseButton::Right) || keys.just_pressed(KeyCode::Escape)) {
         state.tools.dropper = false;
