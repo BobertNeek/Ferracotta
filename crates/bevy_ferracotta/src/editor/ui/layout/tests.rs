@@ -191,7 +191,7 @@ fn mouse_only_drag_options_and_shortcuts_have_reachable_controls() {
     choose(w, tool(Cmd::Edit(Tool::Move)));
     let state = w.resource::<StudioState>();
     assert_eq!(state.tools.modifier, None);
-    assert_eq!(state.selected_attachment, None);
+    assert!(state.selected_attachment.is_some());
     choose(w, tool(Cmd::ToggleExtras));
     for option in [Copy, Free, Separate] {
         choose(w, tool(Cmd::Drag(option)));

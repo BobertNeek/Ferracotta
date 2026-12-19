@@ -163,6 +163,15 @@ impl Overlay {
             if state.selected_attachment.is_none() {
                 if let Some(index) = state.selected_node {
                     if let Some(center) = nodes.get(index).and_then(|n| project(n.position)) {
+                        if state.tools.edit == Tool::Move {
+                            paths.push(Path {
+                                kind: Handle::Move(index),
+                                points: vec![center],
+                                color: gold,
+                                label: "Drag to pull the spine • Use free drag or Shift to move sideways",
+                                ring: false,
+                            });
+                        }
                         if state.tools.edit == Tool::Rotate {
                             ring(
                                 &mut paths,
@@ -427,6 +436,16 @@ impl Drag {
         view: &GlobalTransform,
     ) -> Self {
         Self::new(Handle::Lift, cursor, Vec2::Y, bp, visual, camera, view)
+    }
+    pub(super) fn move_node(
+        index: usize,
+        cursor: Vec2,
+        bp: &CreatureBlueprint,
+        visual: &Transform,
+        camera: &Camera,
+        view: &GlobalTransform,
+    ) -> Self {
+        Self::new(Handle::Move(index), cursor, Vec2::Y, bp, visual, camera, view)
     }
     pub(super) fn free(
         id: u32,

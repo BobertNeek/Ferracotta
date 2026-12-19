@@ -1860,7 +1860,8 @@ fn handle_viewport_sculpt_and_snap(
     state.hovered_attachment = None;
     let handles = joints::Handles { camera, view: cam_gtf, visual: &visual, pose: &pose };
     let body = state.tools.edit == Tool::Body;
-    let move_joint = body && !alt && !shift && !single && (!held || press);
+    let move_joint =
+        matches!(state.tools.edit, Tool::Move | Tool::Body) && !alt && !shift && !single && (!held || press);
     // Selected joint handles come first, even if the wrist overlaps a spine node.
     if move_joint {
         if let Some(target) = handles.selected(&state, cursor) {
@@ -1904,7 +1905,7 @@ fn handle_viewport_sculpt_and_snap(
                     .attachments
                     .iter()
                     .find(|a| a.id == p.attachment_id)
-                    .is_some_and(|a| a.limb_chain.is_none())
+                    .is_some_and(|a| a.limb_chain.is_none() && (!body || tools::body_part(a)))
             })
     };
     let rigid = mesh_cast
@@ -1950,10 +1951,10 @@ fn handle_viewport_sculpt_and_snap(
         }
     }
     if let Some(hit) = body_hit {
-        if !imported && state.tools.edit != Tool::Move && selection.is_none() {
+        if !imported && selection.is_none() {
             selection = shoulder_at(&bp_comp.blueprint, &pose, hit.position);
         }
-        if body && selection.is_none() {
+        if selection.is_none() {
             if let BodyCore::SdfSpine { nodes, .. } = &bp_comp.blueprint.core {
                 let index = usize::from(hit.spine_segment) + usize::from(hit.segment_t >= 0.5);
                 state.hovered_node = nodes.get(index).map(|_| index);
@@ -1981,15 +1982,31 @@ fn handle_viewport_sculpt_and_snap(
                 "Drag to move • Rotate with the curved arrows • More tools under the spark"
             });
     } else if state.hovered_node.is_some() {
-        state.tools.help = Some("Drag the torso to lift • Wheel to size this section");
-    } else if body_hit.is_some() && state.tools.edit == Tool::Move {
-        state.tools.help = Some("Choose Body to edit the torso or limbs • Scroll to zoom");
+        state.tools.help = Some(if body {
+            "Drag the torso to lift • Wheel to size this section"
+        } else if state.tools.edit == Tool::Move {
+            "Click to shape • Drag to pull spine • Wheel to resize"
+        } else {
+            "Click this body section to edit its shape • Wheel to resize"
+        });
     }
     if press {
-        if body && state.hovered_attachment.is_none() && body_hit.is_some() {
+        if state.hovered_attachment.is_none() && body_hit.is_some() {
             state.selected_node = state.hovered_node;
             state.selected_attachment = None;
-            state.tools.drag = Some(gizmo::Drag::lift(cursor, &bp_comp.blueprint, &visual, camera, cam_gtf));
+            if body {
+                state.tools.drag = Some(gizmo::Drag::lift(cursor, &bp_comp.blueprint, &visual, camera, cam_gtf));
+            } else if state.tools.edit == Tool::Move {
+                if let Some(index) = state.selected_node {
+                    if let BodyCore::SdfSpine { nodes, .. } = &bp_comp.blueprint.core {
+                        let point = Vec3::from_array(nodes[index].position);
+                        let normal = visual.rotation.inverse() * cam_gtf.forward().as_vec3();
+                        state.dragging_node = Some((index, point, normal));
+                    }
+                    state.tools.drag =
+                        Some(gizmo::Drag::move_node(index, cursor, &bp_comp.blueprint, &visual, camera, cam_gtf));
+                }
+            }
             return;
         }
         if let Some(att_id) = state.hovered_attachment {

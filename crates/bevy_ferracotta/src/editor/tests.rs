@@ -322,30 +322,81 @@ fn zoom_modifier_and_help_leave_the_creature_and_history_alone() {
 }
 
 #[test]
-fn move_never_grabs_or_resizes_torso_and_limbs() {
+fn move_edits_arms_legs_and_head_shape_directly_while_background_scroll_zooms() {
     let (mut app, win, actor, joint) = pointer_fixture();
     let w = app.world_mut();
     w.init_resource::<Time<Real>>();
     w.init_resource::<Messages<MouseMotion>>();
     w.init_resource::<Messages<MouseWheel>>();
     let input = w.register_system(handle_viewport_sculpt_and_snap.pipe(update_orbit_camera_and_wheel_sculpt));
+    assert_eq!(w.resource::<StudioState>().tools.edit, Tool::Move);
+
+    // Scrolling over empty background zooms the camera without altering the creature.
     let baseline = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
-    for p in [joint, Vec2::new(673., 379.), Vec2::new(655., 361.)] {
-        pointer(w, win, p, false);
-        let dist = w.resource::<StudioOrbitCamera>().distance;
-        w.write_message(MouseWheel { unit: bevy::input::mouse::MouseScrollUnit::Line, y: 1., x: 0., window: win });
-        w.run_system(input).unwrap();
-        assert!(w.resource::<StudioOrbitCamera>().distance < dist);
-        for (delta, held) in [(0., true), (16., true), (30., false)] {
-            pointer(w, win, p + Vec2::Y * delta, held);
-            w.run_system(input).unwrap();
-            let s = w.resource::<StudioState>();
-            assert!(s.hovered_node.is_none() && s.dragging_node.is_none() && s.dragging_limb_joint.is_none());
-            assert!(s.selected_attachment.is_none() && s.selected_node.is_none());
-        }
-    }
+    pointer(w, win, Vec2::new(980., 360.), false);
+    let dist = w.resource::<StudioOrbitCamera>().distance;
+    w.write_message(MouseWheel { unit: bevy::input::mouse::MouseScrollUnit::Line, y: 1., x: 0., window: win });
+    w.run_system(input).unwrap();
+    assert!(w.resource::<StudioOrbitCamera>().distance < dist);
     assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, baseline);
-    assert!(w.resource::<StudioHistory>().undo_stack.is_empty());
+
+    // Dragging an arm joint directly in default Move poses the limb.
+    for (delta, held) in [(0., true), (16., true), (30., false)] {
+        pointer(w, win, joint + Vec2::Y * delta, held);
+        w.run_system(input).unwrap();
+    }
+    let after_arm = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    assert_ne!(after_arm, baseline, "dragging a limb joint in Move should pose the limb");
+    assert_eq!(w.resource_mut::<StudioHistory>().undo(after_arm), Some(baseline.clone()));
+    w.get_mut::<CreatureBlueprintComponent>(actor).unwrap().blueprint = baseline.clone();
+
+    // Dragging a leg joint directly in default Move poses the leg too.
+    let leg_px = {
+        let bp = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
+        let driver = w.get::<CreatureAnimationDriver>(actor).unwrap();
+        let pose = solve_creature_pose(bp, driver.activity, driver.time_sec, driver.speed, 0.);
+        let visual = crate::runtime::visual_transform(driver, &pose);
+        let leg = pose.limbs.iter().find(|l| l.role == ferracotta_core::PartRole::LocomotionLimb).unwrap();
+        let (camera, view) = w.query_filtered::<(&Camera, &GlobalTransform), With<StudioCamera>>().single(w).unwrap();
+        camera.world_to_viewport(view, visual.transform_point(Vec3::from_array(leg.joints[1]))).unwrap()
+    };
+    for (delta, held) in [(0., true), (14., true), (26., false)] {
+        pointer(w, win, leg_px + Vec2::X * delta, held);
+        w.run_system(input).unwrap();
+    }
+    let after_leg = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    assert_ne!(after_leg, baseline, "dragging a leg joint in Move should pose the leg");
+    w.resource_mut::<StudioHistory>().undo_stack.clear();
+    w.get_mut::<CreatureBlueprintComponent>(actor).unwrap().blueprint = baseline.clone();
+
+    // Clicking the head spine node in default Move selects it and exposes width/height/depth sizing grips.
+    let head_px = {
+        let bp = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
+        let driver = w.get::<CreatureAnimationDriver>(actor).unwrap();
+        let pose = solve_creature_pose(bp, driver.activity, driver.time_sec, driver.speed, 0.);
+        let visual = crate::runtime::visual_transform(driver, &pose);
+        let BodyCore::SdfSpine { nodes, .. } = &bp.core else { panic!("expected spine") };
+        let head = nodes.last().unwrap().position;
+        let (camera, view) = w.query_filtered::<(&Camera, &GlobalTransform), With<StudioCamera>>().single(w).unwrap();
+        camera.world_to_viewport(view, visual.transform_point(Vec3::from_array(head))).unwrap()
+    };
+    for held in [false, true, false] {
+        pointer(w, win, head_px, held);
+        w.run_system(input).unwrap();
+    }
+    assert_eq!(w.resource::<StudioState>().selected_node, Some(4), "clicking the head should select its spine node");
+    let before_radius = match &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.core {
+        BodyCore::SdfSpine { nodes, .. } => nodes[4].radius,
+        _ => panic!(),
+    };
+    pointer(w, win, head_px, false);
+    w.write_message(MouseWheel { unit: bevy::input::mouse::MouseScrollUnit::Line, y: 1., x: 0., window: win });
+    w.run_system(input).unwrap();
+    let after_radius = match &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.core {
+        BodyCore::SdfSpine { nodes, .. } => nodes[4].radius,
+        _ => panic!(),
+    };
+    assert!(after_radius > before_radius, "scrolling on the head should resize its shape");
 }
 
 #[test]

@@ -325,7 +325,7 @@ fn build(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint, regi
         (
             "move",
             tool(Cmd::Edit(Tool::Move)),
-            "Move • Drag accessories. Choose Body for the torso and limbs.",
+            "Move • Drag parts, limb joints, or spine sections. Click a body section to shape it.",
             t.edit == Tool::Move,
         ),
         (
@@ -349,7 +349,7 @@ fn build(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint, regi
         (
             "spine",
             tool(Cmd::Edit(Tool::Body)),
-            "Body • Drag spine, shoulders, hips or joints. Pull an end arrow to extend • B",
+            "Body • Full spine skeleton, end grow arrows, torso lift, and click-through accessories • B",
             t.edit == Tool::Body,
         ),
         (

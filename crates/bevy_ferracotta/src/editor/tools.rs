@@ -208,7 +208,6 @@ pub(super) fn body_part(a: &ModularAttachment) -> bool {
 
 pub(super) fn pickable(mode: Tool, a: &ModularAttachment) -> bool {
     match mode {
-        Tool::Move => !body_part(a),
         Tool::Body => body_part(a),
         _ => true,
     }
@@ -229,7 +228,7 @@ pub(super) fn apply(
             let selected = state
                 .selected_attachment
                 .filter(|id| bp.blueprint.attachments.iter().any(|a| a.id == *id && pickable(mode, a)));
-            let node = state.selected_node.filter(|_| mode != Tool::Move);
+            let node = state.selected_node;
             state.select_tool(mode);
             state.selected_attachment = selected;
             state.selected_node = node;

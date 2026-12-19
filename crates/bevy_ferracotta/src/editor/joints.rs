@@ -200,7 +200,7 @@ impl Handles<'_> {
     }
 
     pub fn draw(&self, state: &StudioState, g: &mut Gizmos<game::Guides>) {
-        if state.tools.edit != Tool::Body || state.placing_part_id.is_some() {
+        if !matches!(state.tools.edit, Tool::Move | Tool::Body) || state.placing_part_id.is_some() {
             return;
         }
         let active = state
