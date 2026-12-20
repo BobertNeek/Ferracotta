@@ -18,11 +18,23 @@ pub(super) fn draft(
     snap: HoverSnapTarget,
     single: bool,
 ) -> topology::Change<Draft> {
-    let symmetry = if single { SymmetryMode::Single } else { desc.default_symmetry };
+    let eye = desc.default_role == ferracotta_core::PartRole::VisionOrgan;
+    let symmetry = if single {
+        SymmetryMode::Single
+    } else if eye {
+        SymmetryMode::BilateralX
+    } else {
+        desc.default_symmetry
+    };
     // Cage offsets are stored in the node's rolled frame; the hit itself
     // is creature-local, so its x decides the side.
     let local_x = match &snap {
         HoverSnapTarget::Converted(hit) => Some(hit.position[0]),
+        // A forward-facing head's +X axis points to the creature's -X side.
+        // Orient side-specific ears in creature space, like a torso drop.
+        HoverSnapTarget::Part { position, .. } if desc.default_role == ferracotta_core::PartRole::HearingOrgan => {
+            Some(position[0])
+        }
         _ => None,
     };
     let mut anchor = snap.anchor(sdf, desc.default_embed_depth);
@@ -42,7 +54,7 @@ pub(super) fn draft(
                     .attachments
                     .iter()
                     .any(|a| a.id == *parent_attachment_id && a.symmetry == SymmetryMode::BilateralX)
-                    && local_offset[0] < 0.
+                    && local_x.unwrap_or(local_offset[0]) < 0.
             }
             _ => false,
         };
@@ -51,8 +63,15 @@ pub(super) fn draft(
     }
     let mut blueprint = original.clone();
     let id = topology::place(&mut blueprint, desc, recipe.map(|r| &r.part), anchor, symmetry)?;
+    let mirrored = left || mirrored_tip;
+    // Placement normalizes both halves to the same anchor. Keep the eye's
+    // original handedness under the cursor and reflect its partner instead.
+    if eye && symmetry == SymmetryMode::BilateralX && mirrored {
+        let eye = blueprint.attachments.iter_mut().find(|a| a.id == id).ok_or("Missing placed eye")?;
+        eye.design.flipped = !eye.design.flipped;
+    }
     blueprint.validate().map_err(|_| "That edit exceeds the creature or imported mesh limits")?;
-    Ok(Draft { blueprint, id, mirrored: left || mirrored_tip })
+    Ok(Draft { blueprint, id, mirrored })
 }
 
 // Distance from the press is not clearance from the animal. A fast drag

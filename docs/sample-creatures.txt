@@ -12,9 +12,9 @@ Click the gallery icon (G) to pick a creature. This keeps your samples and edits
 Library folder. Drag a .fpart file from Parts onto a creature to try it.
 Opening a card leaves My Parts alone. Use Ctrl + P to keep a selection.
 
-Ochre and Forest keep the imported shapes and poses. Pip and Bramble
-use pieces of those sculpts on bodies that can walk and wave. Try 3 for
-Test Drive or F1 to see the controls.
+All four creatures have editable arms and legs. Move Ochre's or Forest's
+head to carry its face and ears along. Press 3 for Test Drive to see the
+creature walk, or F1 to see the controls.
 
 Use a build from the main branch for these examples. Studio 0.1.0
 predates several of the paws, eyes and other parts used here.

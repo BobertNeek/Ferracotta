@@ -49,9 +49,10 @@ Try the sample files in this folder
 Drop kilnivore.png into Studio, then drop cinders.fedit onto him for a
 blue-glazed makeover with bigger horns. Ctrl + Z brings the raw clay back.
 
-Try the creatures folder. Ochre and Forest show whole-model imports.
-Pip and Bramble reuse their parts on new bodies. Drop a PNG into Studio
-or drag a .fpart from creatures/Parts onto your own creature.
+Try the creatures folder. All four samples have jointed arms and legs.
+Drop a PNG into Studio or drag a .fpart from creatures/Parts onto your
+own creature. With symmetry on, drop an eye on the opposite side of the
+face to reverse the pair.
 
 Model import (.blend, .glb, .obj, .fbx) and .blend export require a local
 Blender install. Everything else works offline without it. Your library lives
