@@ -42,6 +42,23 @@ class CheckoutTests(unittest.TestCase):
                          {"version": "=0.2.0", "features": ["editor"]})
 
 
+class LockTests(unittest.TestCase):
+    def test_rejects_a_different_checksum_or_unreviewed_dependency(self):
+        root = ("ferracotta", "0.2.0", None, None)
+        good = ("ferracotta_core", "0.2.0", check.REGISTRY, "a" * 64)
+        with patch.object(check, "locked_packages", return_value={root, good}):
+            check.check_lock(None, "ferracotta", "0.2.0", {good})
+            for approved in [set(), {(*good[:3], "b" * 64)}]:
+                with self.assertRaisesRegex(SystemExit, "Unaudited"):
+                    check.check_lock(None, "ferracotta", "0.2.0", approved)
+
+    def test_index_lookup_error_is_fatal_even_with_zero_exit_code(self):
+        result = subprocess.CompletedProcess([], 0, stdout="error: index lookup failed\n")
+        with patch.object(subprocess, "run", return_value=result), patch("builtins.print"):
+            with self.assertRaisesRegex(SystemExit, "Incomplete"):
+                check.audit_workspace()
+
+
 class PackageTests(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()

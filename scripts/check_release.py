@@ -16,6 +16,7 @@ from starter import registry_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 CRATES = ("ferracotta_core", "bevy_ferracotta", "ferracotta")
+REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 GENERATED = {"Cargo.toml", "Cargo.toml.orig", "Cargo.lock", ".cargo_vcs_info.json"}
 
 
@@ -78,6 +79,31 @@ def unpack(archive, dest, name, version, head):
                 f"{name} must use the matching registry release of {sibling}")
 
 
+def locked_packages(lock):
+    """Include source and checksum so a version number alone is never sufficient."""
+    return {(pkg["name"], pkg["version"], pkg.get("source"), pkg.get("checksum"))
+            for pkg in tomllib.loads(lock.read_text(encoding="utf-8"))["package"]}
+
+
+def check_lock(lock, name, version, approved):
+    packages = locked_packages(lock)
+    require((name, version, None, None) in packages, f"Wrong lockfile for {name}")
+    unknown = packages - approved - {(name, version, None, None)}
+    require(not unknown, f"Unaudited dependencies in {name}: {sorted(p[:2] for p in unknown)}")
+
+
+def audit_workspace():
+    # cargo-audit 0.23 can report an index lookup error and still return success.
+    result = subprocess.run(
+        ["cargo", "audit", "--color", "never", "--deny", "unsound", "--deny", "yanked"],
+        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    print(result.stdout, end="")
+    result.check_returncode()
+    require(not re.search(r"^\s*error:", result.stdout, re.MULTILINE), "Incomplete dependency audit.")
+    return {p for p in locked_packages(ROOT / "Cargo.lock") if p[2] == REGISTRY and p[3]}
+
+
 def test_archives(work, version, target_dir):
     # The consumer sees exactly the distributed files, with registry siblings
     # supplied locally until the version is available on crates.io.
@@ -92,6 +118,12 @@ def test_archives(work, version, target_dir):
     env = {**os.environ, "CARGO_TARGET_DIR": str(target_dir)}
     subprocess.run(["cargo", "test", "--locked", "--workspace", "--all-features"],
                    cwd=work, env=env, check=True)
+    subprocess.run(["cargo", "build", "--locked", "--workspace", "--all-features", "--bins"],
+                   cwd=work, env=env, check=True)
+    for name in ("ferracotta", "ferracotta-studio"):
+        binary = target_dir / "debug" / (name + (".exe" if os.name == "nt" else ""))
+        output = subprocess.check_output([binary, "--version"], cwd=work, text=True)
+        require(output.strip() == version, f"Unexpected version from {name}")
     host = work / "host"
     for folder in ("src", "tidepool"):
         shutil.copytree(ROOT / "templates" / folder, host / folder)
@@ -113,8 +145,7 @@ def main():
     require(set(workspace["members"]) == {f"crates/{n}" for n in CRATES},
             "Review workspace membership before packaging.")
     head = check_checkout(version, args.tag)
-    audit = ["cargo", "audit", "--deny", "unsound", "--deny", "yanked"]
-    subprocess.run(audit, cwd=ROOT, check=True)
+    approved = audit_workspace()
     with tempfile.TemporaryDirectory(prefix="ferracotta-packages-") as scratch:
         work = Path(scratch)
         subprocess.run(["cargo", "package", "--workspace", "--locked", "--no-verify",
@@ -124,8 +155,15 @@ def main():
             archive = work / "build" / "package" / f"{name}-{version}.crate"
             dest = work / "crates" / name
             unpack(archive, dest, name, version, head)
-            subprocess.run([*audit, "--no-fetch", "--file", str(dest / "Cargo.lock")], cwd=ROOT, check=True)
-            records.append(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
+            # Only already audited registry entries or byte-identical sibling archives
+            # are allowed. Unpublished siblings cannot have a registry yank status.
+            lock = dest / "Cargo.lock"
+            check_lock(lock, name, version, approved)
+            subprocess.run(["cargo", "audit", "--no-fetch", "--no-yanked", "--deny", "unsound",
+                            "--file", str(lock)], cwd=ROOT, check=True)
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            approved.add((name, version, REGISTRY, digest))
+            records.append(f"{digest}  {archive.name}\n")
         if args.test:
             info = subprocess.check_output(["cargo", "metadata", "--no-deps", "--locked",
                                             "--format-version", "1"], cwd=ROOT)

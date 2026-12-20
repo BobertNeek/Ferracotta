@@ -27,8 +27,13 @@ cargo publish --workspace --locked --dry-run
 
 The check compares the unpacked sources with tracked files and verifies
 version requirements, license files and Cargo's source revision for every
-archive. It tests the archives as a separate workspace and compiles both
-Tidepool menus against the local release candidates. Missing repository-only
+archive. Each packaged lock entry must match a registry source, version and
+checksum in the audited workspace lock or the exact checksum of a sibling
+crate built in the same run. This allows yank checks before the sibling
+versions exist on crates.io. The advisory scan also runs on every archive.
+The check tests the archives as a separate workspace, verifies the version
+reported by both launchers and compiles both Tidepool menus against the
+local release candidates. Missing repository-only
 fixtures must fail the test. Check the actual list for unintended artwork,
 credentials, machine paths and private data. Review unmaintained dependencies
 separately. Vulnerabilities, unsound packages and yanked versions fail CI.
@@ -41,7 +46,9 @@ workflow filename `publish.yml` and environment `crates-io`. The workflow
 uses a temporary OIDC credential and does not need a repository API token.
 Keep required approval and the version-tag restriction on that environment.
 For a single maintainer, self-review must be available for the manual approval.
-Keep admin bypass disabled.
+Keep admin bypass disabled. Protect matching version tags against updates
+and deletion with a [tag ruleset](https://github.com/BobertNeek/Ferracotta/rules/30072147).
+Confirm the tag name and commit before pushing it.
 
 Review owners, MFA and recovery access before releasing. Retire unused
 publishing tokens. Consider trusted-only mode after confirming a successful
@@ -69,11 +76,12 @@ Keep working releases available while investigating.
 
 Wait for all three versions to appear in the registry. For version 0.2.0,
 use a clean install directory and an empty Cargo target directory. Check
-that both launchers were installed and the CLI reports the intended version.
+that both launchers were installed and report the intended version.
 
 ```sh
 cargo install --locked --version '=0.2.0' --root ./target/registry-check ferracotta
 ./target/registry-check/bin/ferracotta --version
+./target/registry-check/bin/ferracotta-studio --version
 python scripts/starter.py --registry
 ```
 
