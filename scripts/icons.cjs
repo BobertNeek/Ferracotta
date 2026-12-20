@@ -1,4 +1,6 @@
-// Optional source-art workflow. The Cargo build uses the checked-in ICOs.
+// Optional source-art workflow for the terminal icon. The Cargo build uses the
+// checked-in ICOs. For the Studio icon, edit art/studio.png and run
+// `python scripts/pack_studio_icon.py`.
 // npm install --no-save --no-package-lock @resvg/resvg-js@2.6.2
 // node scripts/icons.cjs
 const fs = require("node:fs");
@@ -10,7 +12,7 @@ function raster(svg, width) {
 }
 
 fs.mkdirSync("crates/ferracotta/icons", { recursive: true });
-for (const name of ["studio", "terminal"]) {
+for (const name of ["terminal"]) {
   const source = fs.readFileSync("art/" + name + ".svg");
   const small = fs.readFileSync("art/" + name + "-small.svg");
   const header = Buffer.alloc(6 + 16 * sizes.length);
@@ -29,5 +31,4 @@ for (const name of ["studio", "terminal"]) {
     return image;
   });
   fs.writeFileSync("crates/ferracotta/icons/" + name + ".ico", Buffer.concat([header, ...images]));
-  if (name === "studio") fs.writeFileSync("art/studio.png", raster(source, 512));
 }
