@@ -1333,12 +1333,16 @@ impl SubjectMeshes<'_, '_> {
     }
 }
 
+// PartSurface stores offsets in the parent attachment frame. A moving lower
+// jaw is selectable, but a hit in its hinged frame cannot be saved as one.
+type SnapSurface = (With<CreatureAttachmentMesh>, Without<StudioCamera>, Without<crate::runtime::CreatureJawMesh>);
+
 #[derive(SystemParam)]
 struct SculptPicking<'w, 's> {
     subject: SubjectMeshes<'w, 's>,
     mesh_cast: MeshRayCast<'w, 's>,
     parts: Query<'w, 's, &'static CreatureAttachmentMesh>,
-    piece_transforms: Query<'w, 's, &'static GlobalTransform, (With<CreatureAttachmentMesh>, Without<StudioCamera>)>,
+    piece_transforms: Query<'w, 's, &'static GlobalTransform, SnapSurface>,
     bodies: Query<'w, 's, (), With<CreatureBodyMesh>>,
 }
 
@@ -1708,6 +1712,7 @@ fn handle_viewport_sculpt_and_snap(
         let host_hit = if allow_part_host && !part_host_ids.is_empty() {
             let host_filter = |e| {
                 subject.contains(e)
+                    && piece_transforms.contains(e)
                     && parts.get(e).is_ok_and(|piece| {
                         !excluded.contains(&piece.attachment_id) && part_host_ids.contains(&piece.attachment_id)
                     })

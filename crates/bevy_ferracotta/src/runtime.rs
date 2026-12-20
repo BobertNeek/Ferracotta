@@ -10,6 +10,8 @@ mod shells;
 mod skin;
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, feature = "editor"))]
+pub(crate) use tests::app as runtime_test_app;
 
 use bevy::{gltf::GltfAssetLabel, light::NotShadowCaster, mesh::MeshTag, prelude::*};
 use ferracotta_core::{
@@ -332,6 +334,10 @@ pub(crate) struct StudioCamera;
 
 #[derive(Component)]
 pub struct CreatureBodyMesh;
+
+/// This mesh shares the mouth's selection ID but moves in its own hinge frame.
+#[derive(Component)]
+pub(crate) struct CreatureJawMesh;
 
 #[derive(Component)]
 pub struct CreatureAttachmentMesh {
