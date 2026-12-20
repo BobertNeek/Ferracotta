@@ -454,18 +454,26 @@ fn build(
         ),
         ("spark", tool(Cmd::ToggleExtras), "Drag options • Separate a pair, copy, move freely or join limbs", t.extras),
     ]);
-    let bottom = l.h - 80.;
+    // Leave a gap between single-creature actions and the two-parent group.
+    // The life-stage panel starts 225 units left of center.
+    let pitch = ((l.w * 0.5 - 225. - 35.) / 7.).min(70.);
+    let size = pitch * 0.86;
+    let bottom = l.h - 51. - size * 0.5;
     let dna_tip = format!("Regenerate other forms from {} • Confirms first", active_form.label());
     for (i, (icon, act, tip)) in [
         ("cube", tool(Cmd::Gallery), "Sculptiary • Starter bodies and saved creatures • G"),
-        ("random", Act::MutateSlight, "Randomize proportions and colors"),
+        ("random", Act::MutateSlight, "Randomize shape and colors from the same design"),
         ("dna", tool(Cmd::PromptAutoGen), dna_tip.as_str()),
         ("export", file(FileAction::Card), "Export a shareable PNG creature card"),
     ]
     .into_iter()
     .enumerate()
     {
-        l.circle(20. + 70. * i as f32, bottom, icon, act, tip);
+        l.add(20. + pitch * i as f32, bottom, size, size, Shape::Button, Art::Glyph(icon), act, tip, false);
+    }
+    for (i, (glyph, cmd, tip)) in FAMILY.into_iter().enumerate() {
+        let (art, active) = family_icon(t, cmd, glyph);
+        l.add(30. + pitch * (4 + i) as f32, bottom, size, size, Shape::Button, art, tool(cmd), tip, active);
     }
     use tools::DragMode as Drag;
     let limb = current.is_some_and(|a| a.limb_chain.is_some());
@@ -793,6 +801,12 @@ fn paint(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlueprint) {
     }
 }
 
+const FAMILY: [(&str, Cmd, &str); 3] = [
+    ("parent_left", Cmd::Parent(0), "Choose first parent"),
+    ("parent_right", Cmd::Parent(1), "Choose second parent"),
+    ("love", Cmd::Breed, "Create a child from both parents"),
+];
+
 fn family_icon(t: &tools::Tools, action: Cmd, glyph: &'static str) -> (Art, bool) {
     let Cmd::Parent(index) = action else { return (Art::Glyph(glyph), false) };
     let icon = t.parent_icons[index].clone().map(Art::Portrait).unwrap_or(Art::Glyph(glyph));
@@ -877,18 +891,7 @@ fn test(l: &mut Rail, y: f32, state: &StudioState, driver: &CreatureAnimationDri
         (if driver.paused { "play" } else { "pause" }, Act::TogglePause, "Pause or resume", driver.paused),
         ("target", tool(Cmd::Home), "Return to the center", false),
     ]);
-    for (i, (name, action, tip)) in [
-        ("parent_left", Cmd::Parent(0), "Choose first parent"),
-        ("parent_right", Cmd::Parent(1), "Choose second parent"),
-        ("love", Cmd::Breed, "Create a child from the two chosen creatures"),
-        ("export", Cmd::File(FileAction::Card), "Share as a PNG card"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let (art, active) = family_icon(t, action, name);
-        l.add(20. + 70. * i as f32, l.h - 80., 58., 58., Shape::Button, art, tool(action), tip, active);
-    }
+    l.circle(20., l.h - 80., "export", file(FileAction::Card), "Share as a PNG card");
 }
 
 fn gallery(l: &mut Rail, state: &StudioState) {
@@ -995,11 +998,9 @@ fn gallery(l: &mut Rail, state: &StudioState) {
         ("open", Cmd::File(FileAction::Open), "Open a blueprint or creature card"),
         ("rename", Cmd::Name, "Rename the current creature • F2"),
         ("save", Cmd::File(FileAction::Stash), "Add all five forms to the Sculptiary"),
-        ("parent_left", Cmd::Parent(0), "Choose first parent"),
-        ("parent_right", Cmd::Parent(1), "Choose second parent"),
-        ("love", Cmd::Breed, "Create a child from both parents"),
-        ("export", Cmd::File(FileAction::Card), "Export an editable creature card PNG"),
     ];
+    actions.extend(FAMILY);
+    actions.push(("export", Cmd::File(FileAction::Card), "Export an editable creature card PNG"));
     if t.cards.len() > 10 {
         actions.insert(0, ("back", Cmd::Page(-1), "Previous page"));
         actions.push(("next", Cmd::Page(1), "Next page"));

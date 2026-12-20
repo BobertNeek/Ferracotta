@@ -20,6 +20,7 @@ mod entry;
 mod paint;
 mod placement;
 mod pointer;
+mod randomize;
 mod review;
 pub use review::ImportReview;
 mod joints;
@@ -495,8 +496,10 @@ pub struct StudioHistory {
     undo_stack: Vec<Edit>,
     redo_stack: Vec<Edit>,
     wheel: Option<scaling::WheelStroke>,
+    variation: Option<randomize::Variation>,
 }
 struct Edit {
+    variation: Option<randomize::Variation>,
     forms: Option<Arc<StudioFormBank>>,
     current: CreatureBlueprint,
 }
@@ -504,6 +507,7 @@ impl StudioHistory {
     fn sync(&mut self, bank: &StudioFormBank) {
         if self.context.as_deref() != Some(bank) {
             self.wheel = None;
+            self.variation = None;
             self.context = Some(Arc::new(bank.clone()));
         }
     }
@@ -515,21 +519,23 @@ impl StudioHistory {
         if self.undo_stack.len() >= 64 {
             self.undo_stack.remove(0);
         }
-        self.undo_stack.push(Edit { forms: self.context.clone(), current: snapshot });
+        self.undo_stack.push(Edit { forms: self.context.clone(), current: snapshot, variation: self.variation.take() });
         self.redo_stack.clear();
     }
     pub fn undo(&mut self, current: CreatureBlueprint) -> Option<CreatureBlueprint> {
         self.wheel = None;
         let prev = self.undo_stack.pop()?;
-        self.redo_stack.push(Edit { forms: self.context.take(), current });
+        self.redo_stack.push(Edit { forms: self.context.take(), current, variation: self.variation.take() });
         self.context = prev.forms;
+        self.variation = prev.variation;
         Some(prev.current)
     }
     pub fn redo(&mut self, current: CreatureBlueprint) -> Option<CreatureBlueprint> {
         self.wheel = None;
         let next = self.redo_stack.pop()?;
-        self.undo_stack.push(Edit { forms: self.context.take(), current });
+        self.undo_stack.push(Edit { forms: self.context.take(), current, variation: self.variation.take() });
         self.context = next.forms;
+        self.variation = next.variation;
         Some(next.current)
     }
 }
@@ -875,6 +881,7 @@ fn apply_studio_action(
             | StudioAction::DeleteSelectedPart
             | StudioAction::UndoEdit
             | StudioAction::RedoEdit
+            | StudioAction::MutateSlight
     );
     let before = is_mutating.then(|| bp_comp.blueprint.clone());
 
@@ -913,17 +920,12 @@ fn apply_studio_action(
             }
         }
         StudioAction::MutateSlight => {
-            state.breed_counter += 1;
-            let mutated = crossover_and_mutate(
-                &bp_comp.blueprint,
-                &bp_comp.blueprint,
-                0xFE44_AC07 ^ state.breed_counter.wrapping_mul(0x9E37_79B9),
-                BreedingConfig { mutation_rate: 0.45, max_mutation_delta: 0.16, discrete_mutation_rate: 0.18 },
-            );
-            bp_comp.blueprint = mutated;
+            let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
+                as u64;
+            randomize::roll(history, &mut bp_comp.blueprint, seed);
             bp_comp.mark_dirty();
             state.selected_attachment = None;
-            state.status_message = "Applied random biological mutation (Ctrl+Z to undo)".into();
+            state.status_message = "New variation (Ctrl+Z to undo)".into();
         }
         StudioAction::SelectPartCategory(cat) => {
             state.tools.parts_page = 0;

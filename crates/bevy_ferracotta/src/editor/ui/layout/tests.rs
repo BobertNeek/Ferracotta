@@ -658,7 +658,7 @@ fn a_name_typed_in_sculptiary_round_trips_on_all_forms_and_undo_does_not_change_
 }
 
 #[test]
-fn sculptiary_can_breed_a_saved_five_form_creature_with_a_starter_then_undo() {
+fn build_can_breed_a_saved_five_form_creature_with_a_starter_then_undo() {
     let (mut app, win, actor, _) = crate::editor::tests::pointer_fixture();
     let w = app.world_mut();
     w.init_resource::<Time<Real>>();
@@ -713,12 +713,22 @@ fn sculptiary_can_breed_a_saved_five_form_creature_with_a_starter_then_undo() {
     assert_eq!(current.coat.accent_rgb, COLOR_SWATCHES[9]);
     assert_eq!(w.resource::<StudioFormBank>().female.coat.accent_rgb, COLOR_SWATCHES[6]);
     click(w, Act::SwitchTab(StudioTab::TestDrive));
+    assert!(!controls(w, actor).iter().any(|c| matches!(c.action, Some(Act::Tool(Cmd::Parent(_) | Cmd::Breed)))));
+    click(w, Act::SwitchTab(StudioTab::Sculpt));
     click(w, tool(Cmd::Parent(0)));
     click(w, file(FileAction::Choose(files::STARTERS.len())));
     wait_for(w, |s| s.tools.parents[0].is_some());
+    click(w, tool(Cmd::Gallery));
     click(w, tool(Cmd::Parent(1)));
     click(w, tool(Cmd::Shape(files::STARTERS.iter().position(|s| s.id == "kilnivore").unwrap())));
     wait_for(w, |s| s.tools.parents[1].is_some());
+    click(w, tool(Cmd::Gallery));
+    assert!(!w.resource::<StudioState>().tools.gallery);
+    for parent in 0..2 {
+        let cells = controls(w, actor);
+        let slot = cells.iter().find(|c| c.action == Some(tool(Cmd::Parent(parent)))).unwrap();
+        assert!(slot.active && matches!(slot.art, Some(Art::Portrait(_))));
+    }
     assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, current);
     let before = w.resource::<StudioHistory>().undo_stack.len();
     click(w, tool(Cmd::Breed));
