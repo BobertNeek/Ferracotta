@@ -11,10 +11,10 @@ keywords = ["creature-creator", "character-creator", "bevy", "blender", "gltf"]
 categories = ["game-development", "graphics", "command-line-utilities", "gui"]
 
 [dependencies]
-bevy = { version = "0.18", default-features = false }
+bevy.workspace = true
 bevy_ferracotta = { version = "0.1.0", path = "../bevy_ferracotta", features = ["editor"] }
 ferracotta_core = { version = "0.1.0", path = "../ferracotta_core" }
-rfd = "0.15.4"
+rfd.workspace = true
 serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]

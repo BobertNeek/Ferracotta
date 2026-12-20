@@ -21,7 +21,7 @@ pub(super) struct StudioFonts {
 }
 
 pub(super) fn install_fonts(mut library: ResMut<Assets<Font>>, mut fonts: ResMut<StudioFonts>) {
-    let mut load = |data: &[u8]| library.add(Font::try_from_bytes(data.to_vec()).expect("bundled Fira Sans"));
+    let mut load = |data: &[u8]| library.add(Font::from_bytes(data.to_vec()));
     fonts.regular = load(include_bytes!("fonts/FiraSans-Regular.ttf"));
     fonts.bold = load(include_bytes!("fonts/FiraSans-Bold.ttf"));
 }
@@ -679,7 +679,7 @@ pub(super) fn render(
             if let Some(Art::Name(value)) = &cell.art {
                 commands.spawn((
                     Text::new(value.clone()),
-                    TextFont { font: fonts.regular.clone(), font_size: 21. * s, ..default() },
+                    TextFont::from(fonts.regular.clone()).with_font_size(21. * s),
                     TextColor(rgb(theme.text)),
                     Pickable::IGNORE,
                     ChildOf(parent),
@@ -687,14 +687,14 @@ pub(super) fn render(
             } else if let Some(Art::Prompt { title, body }) = &cell.art {
                 commands.spawn((
                     Text::new(title.clone()),
-                    TextFont { font: fonts.bold.clone(), font_size: 22. * s, ..default() },
+                    TextFont::from(fonts.bold.clone()).with_font_size(22. * s),
                     TextColor(rgb(theme.text)),
                     Pickable::IGNORE,
                     ChildOf(parent),
                 ));
                 commands.spawn((
                     Text::new(body.clone()),
-                    TextFont { font: fonts.regular.clone(), font_size: 16. * s, ..default() },
+                    TextFont::from(fonts.regular.clone()).with_font_size(16. * s),
                     TextColor(rgb(theme.text)),
                     Node { max_width: px(r.width()), ..default() },
                     Pickable::IGNORE,
@@ -710,7 +710,7 @@ pub(super) fn render(
                 ));
                 commands.spawn((
                     Text::new(label.clone()),
-                    TextFont { font: fonts.bold.clone(), font_size: 17. * s, ..default() },
+                    TextFont::from(fonts.bold.clone()).with_font_size(17. * s),
                     TextColor(rgb(theme.text)),
                     Pickable::IGNORE,
                     ChildOf(parent),
@@ -916,7 +916,7 @@ pub(super) fn render(
                     ))
                     .with_child((
                         Text::new(text.clone()),
-                        TextFont { font: fonts.regular.clone(), font_size: f, ..default() },
+                        TextFont::from(fonts.regular.clone()).with_font_size(f),
                         TextColor(rgb(theme.text)),
                         Pickable::IGNORE,
                     ))

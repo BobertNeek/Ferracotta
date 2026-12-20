@@ -40,11 +40,10 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxi-dev libxrandr-dev libvulkan1 mesa-vulkan-drivers xvfb xauth desktop-file-utils dpkg-dev
+          sudo apt-get install -y libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxi-dev libxrandr-dev libvulkan1 mesa-vulkan-drivers xvfb xauth desktop-file-utils dpkg-dev
       - name: Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup show active-toolchain
           rustc -vV
       - name: Build both launchers
         run: cargo build --release --locked -p ferracotta --bins

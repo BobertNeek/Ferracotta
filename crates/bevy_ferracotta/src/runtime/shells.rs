@@ -59,7 +59,7 @@ fn route(
     }
     let id = functions.read().id::<DrawCoat>();
     for phase in phases.values_mut() {
-        for item in &mut phase.items {
+        for item in phase.items.values_mut() {
             if batches.0.contains_key(&item.entity.1.id()) {
                 item.draw_function = id;
             }
@@ -90,6 +90,7 @@ impl RenderCommand<Transparent3d> for DrawLayers {
         debug_assert!(item.batch_range.start < 1 << 27, "mesh instance offset overflows the layer shift");
         let start = item.batch_range.start << 5;
         let instanced = Transparent3d {
+            sorting_info: item.sorting_info,
             distance: item.distance,
             pipeline: item.pipeline,
             entity: item.entity,
