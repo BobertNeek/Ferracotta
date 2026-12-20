@@ -36,8 +36,9 @@ pub use blueprint::{
 pub use catalog::{PartCatalog, PartDescriptor, STARTER_PART_CATEGORIES};
 pub use genetics::{crossover_and_mutate, resample_spine, BreedingConfig};
 pub use ik::{
-    resolve_limb_joint_points, solve_creature_pose, solve_fabrik, solve_leg_chain, solve_two_bone_ik,
-    AnimationActivity, SolvedCreaturePose, SolvedLimbAttachmentPoint, SolvedLimbPose,
+    resolve_attachment_points, resolve_attachment_root_position, resolve_limb_joint_points, resolve_mounted_points,
+    solve_creature_pose, solve_fabrik, solve_leg_chain, solve_two_bone_ik, AnimationActivity, SolvedCreaturePose,
+    SolvedLimbAttachmentPoint, SolvedLimbPose,
 };
 pub use mesher::{
     bake_body_mesh, bake_limb_chain_mesh, bake_procedural_part_mesh, bake_sdf_surface_nets, evaluate_coat_color,
@@ -1579,6 +1580,204 @@ mod tests {
                     recovered.generate_form(target).validate().unwrap();
                 }
             }
+        }
+    }
+
+    #[test]
+    fn part_surface_validation_resolution_topology_genetics_and_glb() {
+        let mut bp = CreatureBlueprint::preset_blank();
+        let catalog = PartCatalog::starter_library();
+        let head_desc = catalog.get("head-fox").unwrap();
+        let eye_desc = catalog.get("eye-dewdrop").unwrap();
+        let leg_desc = catalog.get("leg-plantigrade").unwrap();
+        let head_id = topology::place(
+            &mut bp,
+            head_desc,
+            None,
+            AttachmentAnchor::SdfSurface {
+                spine_segment: 0,
+                t: 1.0,
+                radial_dir: [0., 0., 1.],
+                embed_depth: head_desc.default_embed_depth,
+            },
+            SymmetryMode::Centerline,
+        )
+        .unwrap();
+        let eye_id = topology::place(
+            &mut bp,
+            eye_desc,
+            None,
+            AttachmentAnchor::PartSurface {
+                parent_attachment_id: head_id,
+                local_offset: [0.09, 0.06, 0.28],
+                local_normal: [0.25, 0.1, 0.96],
+                embed_depth: 0.015,
+                parent_mirrored: false,
+            },
+            SymmetryMode::BilateralX,
+        )
+        .unwrap();
+        bp.validate().unwrap();
+        let json = bp.to_json_pretty().unwrap();
+        assert_eq!(CreatureBlueprint::from_json(&json).unwrap(), bp);
+        assert_eq!(bp.resolved_instance_count(bp.attachments.iter().find(|a| a.id == eye_id).unwrap()), 2);
+
+        // Reject self-parent, cycle, limb parent, limb-on-part, non-finite and oversized offsets.
+        let mut bad = bp.clone();
+        bad.attachments[1].anchor = AttachmentAnchor::PartSurface {
+            parent_attachment_id: eye_id,
+            local_offset: [0.; 3],
+            local_normal: [0., 0., 1.],
+            embed_depth: 0.01,
+            parent_mirrored: false,
+        };
+        assert!(bad.validate().is_err());
+
+        let mut cycle = bp.clone();
+        cycle.attachments[0].anchor = AttachmentAnchor::PartSurface {
+            parent_attachment_id: eye_id,
+            local_offset: [0.; 3],
+            local_normal: [0., 0., 1.],
+            embed_depth: 0.01,
+            parent_mirrored: false,
+        };
+        assert!(cycle.validate().is_err());
+
+        let mut bad_off = bp.clone();
+        if let AttachmentAnchor::PartSurface { local_offset, .. } = &mut bad_off.attachments[1].anchor {
+            *local_offset = [f32::NAN, 0., 0.];
+        }
+        assert!(bad_off.validate().is_err());
+
+        let mut bad_limb = bp.clone();
+        let leg_id = topology::place(
+            &mut bad_limb,
+            leg_desc,
+            None,
+            AttachmentAnchor::SdfSurface { spine_segment: 0, t: 0.2, radial_dir: [1., 0., 0.], embed_depth: 0.03 },
+            SymmetryMode::BilateralX,
+        )
+        .unwrap();
+        bad_limb.attachments[1].anchor = AttachmentAnchor::PartSurface {
+            parent_attachment_id: leg_id,
+            local_offset: [0.; 3],
+            local_normal: [0., 0., 1.],
+            embed_depth: 0.01,
+            parent_mirrored: false,
+        };
+        assert!(bad_limb.validate().is_err());
+
+        // Moving, rotating, and scaling the head moves, rotates, and scales its eyes.
+        let sample = |doc: &CreatureBlueprint| {
+            let sdf = SpineSdf::from_blueprint(doc);
+            let pose = solve_creature_pose(doc, AnimationActivity::Idle, 0., 0., 0.);
+            let eye = doc.attachments.iter().find(|a| a.id == eye_id).unwrap();
+            let head = doc.attachments.iter().find(|a| a.id == head_id).unwrap();
+            (
+                resolve_attachment_points(doc, &sdf, &pose, head)[0].position,
+                resolve_attachment_points(doc, &sdf, &pose, eye),
+            )
+        };
+        let (h0, e0) = sample(&bp);
+        assert_eq!(e0.len(), 2);
+        let mut moved = bp.clone();
+        moved.attachments[0].anchor = AttachmentAnchor::SdfSurface {
+            spine_segment: 0,
+            t: 0.1,
+            radial_dir: [0., 0., -1.],
+            embed_depth: head_desc.default_embed_depth,
+        };
+        let (h1, e1) = sample(&moved);
+        let delta_h = math::sub(h1, h0);
+        let delta_e = math::sub(e1[0].position, e0[0].position);
+        assert!(math::len(delta_h) > 0.15);
+        assert!(
+            math::distance(e1[0].position, h1) - math::distance(e0[0].position, h0) < 0.05 && math::len(delta_e) > 0.15,
+            "eye must move with head: dh={delta_h:?} de={delta_e:?}"
+        );
+        let mut rotated = bp.clone();
+        rotated.attachments[0].rotation_xyz = [0., 1.2, 0.];
+        let (hr, er) = sample(&rotated);
+        assert!(math::distance(er[0].position, e0[0].position) > 0.05, "eye must rotate with head");
+        assert!((math::distance(er[0].position, hr) - math::distance(e0[0].position, h0)).abs() < 0.01);
+
+        let mut scaled = bp.clone();
+        scaled.attachments[0].scale = [1.5; 3];
+        let (hs, es) = sample(&scaled);
+        assert!(
+            math::distance(es[0].position, hs) > math::distance(e0[0].position, h0) * 1.35,
+            "eye offset must scale with head"
+        );
+
+        // GLB exports the eye pivot parented under the head pivot (not spine).
+        let bytes = export_glb(&bp).expect("export glb with PartSurface");
+        let json_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        let gltf: serde_json::Value = serde_json::from_slice(&bytes[20..20 + json_len]).unwrap();
+        let nodes = gltf["nodes"].as_array().unwrap();
+        let head_node =
+            nodes.iter().position(|n| n["name"].as_str() == Some(&format!("head-fox-{head_id}.R"))).unwrap();
+        let eye_node =
+            nodes.iter().position(|n| n["name"].as_str() == Some(&format!("eye-dewdrop-{eye_id}.R"))).unwrap();
+        let head_children = nodes[head_node]["children"].as_array().unwrap();
+        assert!(head_children.iter().any(|c| c.as_u64() == Some(eye_node as u64)), "eye pivot must be child of head");
+
+        // Duplicate clones children and remaps parent_attachment_id; delete cascades.
+        let mut topo = bp.clone();
+        let dup_head = topology::duplicate(&mut topo, head_id, true).unwrap();
+        topo.validate().unwrap();
+        assert_eq!(topo.attachments.len(), 4);
+        assert!(topo.attachments.iter().any(|a| matches!(
+            a.anchor,
+            AttachmentAnchor::PartSurface { parent_attachment_id, .. } if parent_attachment_id == dup_head
+        )));
+        topology::delete(&mut topo, head_id);
+        topo.validate().unwrap();
+        assert_eq!(topo.attachments.len(), 2);
+
+        // Unpairing a bilateral parent splits PartSurface children onto both halves.
+        let mut paired = CreatureBlueprint::preset_blank();
+        let wing_desc = catalog.get("wing-bat").unwrap();
+        let wings_id = topology::place(
+            &mut paired,
+            wing_desc,
+            None,
+            AttachmentAnchor::SdfSurface {
+                spine_segment: 0,
+                t: 0.6,
+                radial_dir: [1., 0.2, 0.],
+                embed_depth: wing_desc.default_embed_depth,
+            },
+            SymmetryMode::BilateralX,
+        )
+        .unwrap();
+        let gem_id = topology::place(
+            &mut paired,
+            eye_desc,
+            None,
+            AttachmentAnchor::PartSurface {
+                parent_attachment_id: wings_id,
+                local_offset: [0.1, 0.05, 0.04],
+                local_normal: [0., 0., 1.],
+                embed_depth: 0.01,
+                parent_mirrored: false,
+            },
+            SymmetryMode::BilateralX,
+        )
+        .unwrap();
+        paired.validate().unwrap();
+        let right_wing = topology::unpair(&mut paired, wings_id, true).unwrap();
+        paired.validate().unwrap();
+        assert_eq!(paired.attachments.len(), 4);
+        assert!(paired.attachments.iter().any(|a| a.id == gem_id));
+        assert!(paired.attachments.iter().any(|a| matches!(
+            a.anchor,
+            AttachmentAnchor::PartSurface { parent_attachment_id, .. } if parent_attachment_id == right_wing
+        )));
+
+        // Genetics crossover keeps every bred offspring valid.
+        for seed in 0..20 {
+            let child = crossover_and_mutate(&bp, &bp, seed, BreedingConfig::default());
+            child.validate().unwrap();
         }
     }
 }

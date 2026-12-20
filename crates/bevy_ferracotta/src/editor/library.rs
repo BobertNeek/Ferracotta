@@ -8,6 +8,56 @@ pub(super) const CATEGORY: &str = "My Parts";
 pub(super) const PAGE_SIZE: usize = 12;
 pub(super) const ALL: &str = "All parts";
 
+// Retained in PartCatalog and the mesher for backward compatibility with existing
+// cards (such as Pip.png) and tests, but hidden from the Studio tray as a visual
+// duplicate of `mouth-kit` (Kit smile).
+const HIDDEN_CATALOG_IDS: &[&str] = &["mouth-whisker"];
+
+fn catalog_matches(d: &PartDescriptor, cat: &str) -> bool {
+    match cat {
+        ALL => true,
+        "Custom" => custom(&d.category),
+        "Tails" => d.category == "Tails & Wings" && d.default_role == ferracotta_core::PartRole::Tail,
+        "Wings" => d.category == "Tails & Wings" && d.default_role != ferracotta_core::PartRole::Tail,
+        "Arms" => d.category == cat || d.default_role == ferracotta_core::PartRole::ManipulatorLimb,
+        _ => d.category == cat,
+    }
+}
+
+fn stock_page_filter(shelf: &Shelf, registry: &CreaturePartRegistry, category: &str) -> (usize, HashSet<String>) {
+    fn suppress_desc(suppress: &mut HashSet<String>, d: &PartDescriptor) {
+        if let Ok(p) = PartBlueprint::from_descriptor(d) {
+            suppress.insert(p.key());
+        }
+        if d.default_scale != [1.0; 3] {
+            let mut legacy = d.clone();
+            legacy.default_scale = [1.0; 3];
+            if let Ok(p) = PartBlueprint::from_descriptor(&legacy) {
+                suppress.insert(p.key());
+            }
+        }
+    }
+    let mut count = 0usize;
+    let mut suppress = HashSet::new();
+    for s in shelf.stock(registry, category) {
+        count += 1;
+        match s {
+            Stock::Catalog(d) => suppress_desc(&mut suppress, d),
+            Stock::Example(_, item) => {
+                suppress.insert(item.key());
+            }
+        }
+    }
+    for id in HIDDEN_CATALOG_IDS {
+        if let Some(d) = registry.catalog.get(id) {
+            if catalog_matches(d, category) {
+                suppress_desc(&mut suppress, d);
+            }
+        }
+    }
+    (count, suppress)
+}
+
 pub(super) enum Stock<'a> {
     Catalog(&'a PartDescriptor),
     Example(&'a String, &'a PartBlueprint),
@@ -48,14 +98,8 @@ impl Shelf {
         let stock = registry
             .catalog
             .iter()
-            .filter(move |d| match cat {
-                ALL => true,
-                "Custom" => custom(&d.category),
-                "Tails" => d.category == "Tails & Wings" && d.default_role == ferracotta_core::PartRole::Tail,
-                "Wings" => d.category == "Tails & Wings" && d.default_role != ferracotta_core::PartRole::Tail,
-                "Arms" => d.category == cat || d.default_role == ferracotta_core::PartRole::ManipulatorLimb,
-                _ => d.category == cat,
-            })
+            .filter(|d| !HIDDEN_CATALOG_IDS.contains(&d.id.as_str()))
+            .filter(move |d| catalog_matches(d, cat))
             .map(Stock::Catalog);
         stock.chain(
             self.sample_parts()
@@ -319,7 +363,7 @@ fn collect_inner(base: &Path, bp: &CreatureBlueprint, reviewed: bool) -> Result<
 }
 
 pub(super) fn page(base: &Path, number: usize, focus: Option<&str>) -> Result<Page, String> {
-    Index::default().page(base, number, focus, CATEGORY, &[])
+    Index::default().page(base, number, focus, CATEGORY, 0, &HashSet::new())
 }
 
 // Keep only the metadata for off-page files. Looking through a large
@@ -346,9 +390,10 @@ impl Index {
         number: usize,
         focus: Option<&str>,
         category: &str,
-        stock: &[Option<String>],
+        stock_count: usize,
+        suppress: &HashSet<String>,
     ) -> Result<Page, String> {
-        let mut known: HashSet<_> = stock.iter().flatten().cloned().collect();
+        let mut known = suppress.clone();
         let mut paths = vec![];
         match fs::read_dir(folder(base)) {
             Ok(items) => {
@@ -396,15 +441,15 @@ impl Index {
                 (category == ALL || label(group) == category) && known.insert(key)
             });
         }
-        let last = (stock.len() + paths.len()).saturating_sub(1) / PAGE_SIZE;
+        let last = (stock_count + paths.len()).saturating_sub(1) / PAGE_SIZE;
         let number = focus
             .and_then(|key| paths.iter().position(|(_, p)| p.file_stem().and_then(|s| s.to_str()) == Some(key)))
-            .map(|i| (stock.len() + i) / PAGE_SIZE)
+            .map(|i| (stock_count + i) / PAGE_SIZE)
             .unwrap_or(number)
             .min(last);
         let mut tiles = vec![];
-        let start = (number * PAGE_SIZE).saturating_sub(stock.len());
-        let space = ((number + 1) * PAGE_SIZE).saturating_sub(stock.len()).min(PAGE_SIZE);
+        let start = (number * PAGE_SIZE).saturating_sub(stock_count);
+        let space = ((number + 1) * PAGE_SIZE).saturating_sub(stock_count).min(PAGE_SIZE);
         for (_, path) in paths.into_iter().skip(start).take(space) {
             match parsed.remove(&path).map_or_else(|| read(&path), Ok) {
                 Ok(item) => {
@@ -466,14 +511,8 @@ pub(super) fn browse(
     let mut index = std::mem::take(&mut local.index);
     local.job = Some(IoTaskPool::get().spawn(async move {
         let shelf = Shelf { samples, ..default() };
-        let stock: Vec<_> = shelf
-            .stock(&registry, &category)
-            .map(|s| match s {
-                Stock::Catalog(d) => PartBlueprint::from_descriptor(d).ok().map(|p| p.key()),
-                Stock::Example(_, item) => Some(item.key()),
-            })
-            .collect();
-        let result = index.page(&base, number, None, &category, &stock);
+        let (stock_count, suppress) = stock_page_filter(&shelf, &registry, &category);
+        let result = index.page(&base, number, None, &category, stock_count, &suppress);
         (index, category, number, result)
     }));
 }
@@ -512,10 +551,14 @@ mod tests {
         for a in bp.attachments {
             store(&base, &PartBlueprint::from_attachment("part", &a).unwrap()).unwrap();
         }
-        let eyes = Index::default().page(&base, 0, None, "Eyes", &[]).unwrap();
+        let eyes = Index::default().page(&base, 0, None, "Eyes", 0, &HashSet::new()).unwrap();
         assert_eq!(eyes.tiles.len(), 1);
         assert_eq!(eyes.tiles[0].0, first);
-        assert!(Index::default().page(&base, 0, None, label(PartCategory::Slime), &[]).unwrap().tiles.is_empty());
+        assert!(Index::default()
+            .page(&base, 0, None, label(PartCategory::Slime), 0, &HashSet::new())
+            .unwrap()
+            .tiles
+            .is_empty());
         // Exercise pagination regardless of how many parts the mascot has.
         let mut variant = a.clone();
         for i in 0..PAGE_SIZE {
@@ -533,6 +576,40 @@ mod tests {
         assert!(store(&base, &item).is_err());
         assert_eq!(fs::read(mine).unwrap(), b"keep");
         assert_eq!(page(&base, 0, Some(&first)).unwrap().skipped, 1);
+        for file in fs::read_dir(folder(&base)).unwrap().flatten() {
+            fs::remove_file(file.path()).unwrap();
+        }
+        fs::remove_dir(folder(&base)).unwrap();
+    }
+
+    #[test]
+    fn hides_whisker_smile_and_suppresses_legacy_scale_stock_duplicates() {
+        let registry = CreaturePartRegistry::starter();
+        let shelf = Shelf::default();
+        let mouth_ids: Vec<_> = shelf
+            .stock(&registry, "Mouths")
+            .filter_map(|s| match s {
+                Stock::Catalog(d) => Some(d.id.as_str()),
+                Stock::Example(_, _) => None,
+            })
+            .collect();
+        assert!(mouth_ids.contains(&"mouth-kit"));
+        assert!(mouth_ids.contains(&"mouth-skipper"));
+        assert!(!mouth_ids.contains(&"mouth-whisker"));
+
+        let dir = blender::Temp::new().unwrap();
+        let base = dir.0.join("test.json");
+        let mut underbite = registry.catalog.get("mouth-underbite").unwrap().clone();
+        underbite.default_scale = [1.0; 3];
+        store(&base, &PartBlueprint::from_descriptor(&underbite).unwrap()).unwrap();
+        let whisker = registry.catalog.get("mouth-whisker").unwrap();
+        store(&base, &PartBlueprint::from_descriptor(whisker).unwrap()).unwrap();
+
+        let (stock_count, suppress) = stock_page_filter(&shelf, &registry, "Mouths");
+        assert_eq!(stock_count, mouth_ids.len());
+        let page = Index::default().page(&base, 0, None, "Mouths", stock_count, &suppress).unwrap();
+        assert!(page.tiles.is_empty(), "expected no duplicate mouth tiles, got {}", page.tiles.len());
+
         for file in fs::read_dir(folder(&base)).unwrap().flatten() {
             fs::remove_file(file.path()).unwrap();
         }

@@ -74,6 +74,10 @@ impl StudioSamples {
         Self { pack: Some(pack), curated_only: true, recipes: default(), ..self }
     }
 
+    pub fn is_curated_only(&self) -> bool {
+        self.curated_only
+    }
+
     pub fn ids(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.cards.iter().map(|&(key, _)| key)
     }

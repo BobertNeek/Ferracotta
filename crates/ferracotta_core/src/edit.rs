@@ -292,7 +292,8 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                     .iter()
                     .find(|a| a.id == id)
                     .and_then(|a| match a.anchor {
-                        AttachmentAnchor::SdfSurface { embed_depth, .. } => Some(embed_depth),
+                        AttachmentAnchor::SdfSurface { embed_depth, .. }
+                        | AttachmentAnchor::PartSurface { embed_depth, .. } => Some(embed_depth),
                         _ => None,
                     })
                     .unwrap_or(0.018);
@@ -379,7 +380,8 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                     .iter()
                     .find(|a| a.id == id)
                     .and_then(|a| match a.anchor {
-                        AttachmentAnchor::SdfSurface { embed_depth, .. } => Some(embed_depth),
+                        AttachmentAnchor::SdfSurface { embed_depth, .. }
+                        | AttachmentAnchor::PartSurface { embed_depth, .. } => Some(embed_depth),
                         _ => None,
                     })
                     .unwrap_or(0.018);

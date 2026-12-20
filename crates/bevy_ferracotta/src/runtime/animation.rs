@@ -138,10 +138,7 @@ pub(super) fn animate_creatures(
             let Some(att) = bp.attachments.iter().find(|a| a.id == id) else { continue };
             let mut tf = piece.rest;
             if piece.mounted {
-                if let Some(pt) = resolve_limb_joint_points(bp, &pose, &att.anchor, att.symmetry)
-                    .iter()
-                    .find(|p| p.mirrored == mirrored)
-                {
+                if let Some(pt) = resolve_mounted_points(bp, &pose, att).iter().find(|p| p.mirrored == mirrored) {
                     tf = attachment_transform(att, pt.position, pt.normal, mirrored);
                 }
             } else if let Some(sample) = piece.follow {

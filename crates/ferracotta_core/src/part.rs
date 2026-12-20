@@ -80,7 +80,9 @@ impl PartBlueprint {
     pub fn from_attachment(name: &str, a: &ModularAttachment) -> Result<Self, BlueprintError> {
         let mut part = a.clone();
         let depth = match a.anchor {
-            AttachmentAnchor::SdfSurface { embed_depth, .. } => embed_depth,
+            AttachmentAnchor::SdfSurface { embed_depth, .. } | AttachmentAnchor::PartSurface { embed_depth, .. } => {
+                embed_depth
+            }
             _ => 0.018,
         };
         part.id = 1;
@@ -157,16 +159,19 @@ impl PartBlueprint {
             SocketAlignment::SideEar => {
                 // Anchor near the lower-inner ear root where it meets the side of the skull.
                 let cutoff = hi[0] - span[0] * 0.22;
-                let mut sum_y = 0.0;
-                let mut n = 0usize;
+                let (mut sum_y, mut sum_z, mut n) = (0.0, 0.0, 0usize);
                 for p in &mesh.vertices {
                     if p[0] >= cutoff {
                         sum_y += p[1];
+                        sum_z += p[2];
                         n += 1;
                     }
                 }
-                let ry = if n > 0 { sum_y / n as f32 } else { lo[1] + span[1] * 0.35 };
-                (mid[0], ry, mid[2])
+                if n > 0 {
+                    (mid[0], sum_y / n as f32, sum_z / n as f32)
+                } else {
+                    (mid[0], lo[1] + span[1] * 0.35, mid[2])
+                }
             }
             SocketAlignment::UprightEar => {
                 // Anchor at the centroid of the ear's lower root near min Y.
@@ -216,7 +221,7 @@ impl PartBlueprint {
                 SocketAlignment::Front => [fx - mid[0], fy - mid[1], fz - lo[2]],
                 SocketAlignment::FrontDrape => [fx - root_x, fy - root_y, fz - root_z],
                 SocketAlignment::TopCrown => [-(fx - mid[0]), fz - mid[2], fy - lo[1]],
-                SocketAlignment::SideEar => [fz - mid[2], fy - root_y, -(fx - hi[0])],
+                SocketAlignment::SideEar => [fz - root_z, fy - root_y, -(fx - hi[0])],
                 SocketAlignment::UprightEar => [fz - root_z, fx - root_x, fy - lo[1]],
                 SocketAlignment::RearTail => [-(fx - root_x), fy - root_y, -(fz - hi[2])],
             };
@@ -478,6 +483,15 @@ mod tests {
                 let cx = stem_pts.iter().map(|v| v[0]).sum::<f32>() / stem_pts.len() as f32;
                 let cy = stem_pts.iter().map(|v| v[1]).sum::<f32>() / stem_pts.len() as f32;
                 assert!(cx.abs() < 1e-4 && cy.abs() < 1e-4, "RearTail stem centroid off-center: ({cx}, {cy})");
+            } else if align == SocketAlignment::SideEar {
+                let min_z = aligned.vertices.iter().map(|v| v[2]).fold(f32::INFINITY, f32::min);
+                let max_z = aligned.vertices.iter().map(|v| v[2]).fold(f32::NEG_INFINITY, f32::max);
+                assert!(min_z.abs() < 1e-5, "SideEar root should sit at z == 0, got {min_z}");
+                let cut = min_z + (max_z - min_z) * 0.22;
+                let root_pts: Vec<_> = aligned.vertices.iter().filter(|v| v[2] <= cut).collect();
+                let cx = root_pts.iter().map(|v| v[0]).sum::<f32>() / root_pts.len() as f32;
+                let cy = root_pts.iter().map(|v| v[1]).sum::<f32>() / root_pts.len() as f32;
+                assert!(cx.abs() < 1e-4 && cy.abs() < 1e-4, "SideEar root centroid off-center: ({cx}, {cy})");
             } else if align == SocketAlignment::FrontDrape {
                 let min_z = aligned.vertices.iter().map(|v| v[2]).fold(f32::INFINITY, f32::min);
                 let max_z = aligned.vertices.iter().map(|v| v[2]).fold(f32::NEG_INFINITY, f32::max);

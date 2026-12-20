@@ -16,14 +16,39 @@ pub fn mirror(anchor: &mut AttachmentAnchor) {
         }
         AttachmentAnchor::BoneSocket { local_offset, .. } => local_offset[0] *= -1.,
         AttachmentAnchor::LimbJoint { parent_mirrored, .. } => *parent_mirrored = !*parent_mirrored,
+        AttachmentAnchor::PartSurface { local_offset, local_normal, .. } => {
+            local_offset[0] *= -1.;
+            local_normal[0] *= -1.;
+        }
+    }
+}
+
+/// Mirror an anchor taking its parent attachment's bilateral symmetry into account.
+pub fn mirror_in(bp: &CreatureBlueprint, anchor: &mut AttachmentAnchor) {
+    if let AttachmentAnchor::PartSurface { parent_attachment_id, parent_mirrored, local_offset, local_normal, .. } =
+        anchor
+    {
+        if bp.attachments.iter().any(|p| p.id == *parent_attachment_id && p.symmetry == SymmetryMode::BilateralX) {
+            *parent_mirrored = !*parent_mirrored;
+        } else {
+            local_offset[0] *= -1.;
+            local_normal[0] *= -1.;
+        }
+    } else {
+        mirror(anchor);
     }
 }
 
 pub fn delete(bp: &mut CreatureBlueprint, id: u32) {
-    bp.attachments.retain(|a| {
-        a.id != id
-            && !matches!(a.anchor,AttachmentAnchor::LimbJoint{parent_attachment_id,..} if parent_attachment_id==id)
-    });
+    bp.attachments.retain(|a| a.id != id);
+    loop {
+        let before = bp.attachments.len();
+        let valid: std::collections::BTreeSet<u32> = bp.attachments.iter().map(|a| a.id).collect();
+        bp.attachments.retain(|a| CreatureBlueprint::attachment_parent_id(a).is_none_or(|pid| valid.contains(&pid)));
+        if bp.attachments.len() == before {
+            break;
+        }
+    }
 }
 
 fn reflect_part(part: &mut ModularAttachment) {
@@ -50,13 +75,7 @@ pub fn unpair(bp: &mut CreatureBlueprint, id: u32, mirrored: bool) -> Change<u32
     let paired_children = bp
         .attachments
         .iter()
-        .filter(|a| {
-            a.symmetry != SymmetryMode::Single
-                && matches!(
-                    a.anchor,
-                    AttachmentAnchor::LimbJoint { parent_attachment_id, .. } if parent_attachment_id == id
-                )
-        })
+        .filter(|a| a.symmetry != SymmetryMode::Single && CreatureBlueprint::attachment_parent_id(a) == Some(id))
         .count();
     if bp.attachments.len() + 1 + paired_children > MAX_ATTACHMENTS {
         return Err(if paired_children > 0 {
@@ -81,6 +100,25 @@ pub fn unpair(bp: &mut CreatureBlueprint, id: u32, mirrored: bool) -> Change<u32
             radial_dir[0] *= -1.;
             reflect_part(&mut right);
         }
+    } else if let AttachmentAnchor::PartSurface {
+        parent_attachment_id,
+        parent_mirrored,
+        local_offset,
+        local_normal,
+        ..
+    } = &mut right.anchor
+    {
+        let pair =
+            bp.attachments.iter().any(|p| p.id == *parent_attachment_id && p.symmetry == SymmetryMode::BilateralX);
+        if let AttachmentAnchor::PartSurface { parent_mirrored, .. } = &mut bp.attachments[i].anchor {
+            *parent_mirrored = false;
+        }
+        *parent_mirrored = pair;
+        if !pair {
+            local_offset[0] *= -1.;
+            local_normal[0] *= -1.;
+            reflect_part(&mut right);
+        }
     } else {
         mirror(&mut right.anchor);
         reflect_part(&mut right);
@@ -89,29 +127,53 @@ pub fn unpair(bp: &mut CreatureBlueprint, id: u32, mirrored: bool) -> Change<u32
     let count = bp.attachments.len();
     for idx in 0..count {
         let mut child = bp.attachments[idx].clone();
-        let AttachmentAnchor::LimbJoint { parent_attachment_id, parent_mirrored, radial_dir, .. } = &mut child.anchor
-        else {
-            continue;
+        let (parent_id, is_paired_child, was_mirrored) = match &mut child.anchor {
+            AttachmentAnchor::LimbJoint { parent_attachment_id, parent_mirrored, radial_dir, .. }
+                if *parent_attachment_id == id =>
+            {
+                let paired = child.symmetry != SymmetryMode::Single;
+                let pm = *parent_mirrored;
+                if paired || pm {
+                    *parent_attachment_id = next;
+                    *parent_mirrored = false;
+                    radial_dir[0] *= -1.;
+                }
+                (Some(id), paired, pm)
+            }
+            AttachmentAnchor::PartSurface {
+                parent_attachment_id, parent_mirrored, local_offset, local_normal, ..
+            } if *parent_attachment_id == id => {
+                let paired = child.symmetry != SymmetryMode::Single;
+                let pm = *parent_mirrored;
+                if paired || pm {
+                    *parent_attachment_id = next;
+                    *parent_mirrored = false;
+                    local_offset[0] *= -1.;
+                    local_normal[0] *= -1.;
+                }
+                (Some(id), paired, pm)
+            }
+            _ => (None, false, false),
         };
-        if *parent_attachment_id != id {
+        if parent_id != Some(id) {
             continue;
         }
-        let paired = child.symmetry != SymmetryMode::Single;
-        if !paired && !*parent_mirrored {
+        if !is_paired_child && !was_mirrored {
             continue;
         }
-        *parent_attachment_id = next;
-        *parent_mirrored = false;
-        radial_dir[0] *= -1.;
         reflect_part(&mut child);
         child.symmetry = SymmetryMode::Single;
-        if paired {
+        if is_paired_child {
             if bp.attachments.len() >= MAX_ATTACHMENTS {
                 return Err("Separating the ornaments would exceed 32 parts");
             }
             bp.attachments[idx].symmetry = SymmetryMode::Single;
-            if let AttachmentAnchor::LimbJoint { parent_mirrored, .. } = &mut bp.attachments[idx].anchor {
-                *parent_mirrored = false;
+            match &mut bp.attachments[idx].anchor {
+                AttachmentAnchor::LimbJoint { parent_mirrored, .. }
+                | AttachmentAnchor::PartSurface { parent_mirrored, .. } => {
+                    *parent_mirrored = false;
+                }
+                _ => {}
             }
             child.id = bp.next_attachment_id();
             bp.attachments.push(child);
@@ -127,12 +189,18 @@ pub fn unpair(bp: &mut CreatureBlueprint, id: u32, mirrored: bool) -> Change<u32
 pub fn duplicate(bp: &mut CreatureBlueprint, id: u32, nudge: bool) -> Change<u32> {
     let mut copy = bp.attachments.iter().find(|a| a.id == id).cloned().ok_or("Select a part to duplicate")?;
     bp.design.detach(&mut copy)?;
-    let extras: Vec<_> = bp
-        .attachments
-        .iter()
-        .filter(|a| matches!(a.anchor,AttachmentAnchor::LimbJoint{parent_attachment_id,..} if parent_attachment_id==id))
-        .cloned()
-        .collect();
+    // Collect all LimbJoint and PartSurface descendants in topological order (parents before children).
+    let mut extras = Vec::new();
+    let mut frontier = vec![id];
+    let mut seen = std::collections::BTreeSet::from([id]);
+    while let Some(pid) = frontier.pop() {
+        for att in &bp.attachments {
+            if CreatureBlueprint::attachment_parent_id(att) == Some(pid) && seen.insert(att.id) {
+                extras.push(att.clone());
+                frontier.push(att.id);
+            }
+        }
+    }
     if bp.attachments.len() + 1 + extras.len() > MAX_ATTACHMENTS {
         return Err("The copy would exceed 32 parts");
     }
@@ -145,18 +213,32 @@ pub fn duplicate(bp: &mut CreatureBlueprint, id: u32, nudge: bool) -> Change<u32
                 local_offset[1] = (local_offset[1] + 0.06)
                     .clamp(-crate::blueprint::MAX_COORD_EXTENT, crate::blueprint::MAX_COORD_EXTENT);
             }
+            AttachmentAnchor::PartSurface { local_offset, .. } => {
+                local_offset[1] = (local_offset[1] + 0.04)
+                    .clamp(-crate::blueprint::MAX_COORD_EXTENT, crate::blueprint::MAX_COORD_EXTENT);
+            }
             AttachmentAnchor::Cage { offset, .. } => {
                 offset[1] = (offset[1] + 0.32).clamp(-256.0, 256.0);
             }
         }
     }
     let new_id = bp.next_attachment_id();
+    let mut old_to_new = std::collections::BTreeMap::from([(id, new_id)]);
     copy.id = new_id;
     bp.attachments.push(copy);
     for mut child in extras {
-        child.id = bp.next_attachment_id();
-        if let AttachmentAnchor::LimbJoint { parent_attachment_id, .. } = &mut child.anchor {
-            *parent_attachment_id = new_id;
+        let old_child_id = child.id;
+        let child_new_id = bp.next_attachment_id();
+        child.id = child_new_id;
+        old_to_new.insert(old_child_id, child_new_id);
+        match &mut child.anchor {
+            AttachmentAnchor::LimbJoint { parent_attachment_id, .. }
+            | AttachmentAnchor::PartSurface { parent_attachment_id, .. } => {
+                if let Some(&mapped) = old_to_new.get(parent_attachment_id) {
+                    *parent_attachment_id = mapped;
+                }
+            }
+            _ => {}
         }
         bp.attachments.push(child);
     }

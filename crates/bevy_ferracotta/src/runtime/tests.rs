@@ -268,7 +268,7 @@ fn flat_foot_keeps_locomotion_feet_level_and_tail_fin_follows_bone() {
             bp,
             desc,
             None,
-            AttachmentAnchor::SdfSurface {
+            ferracotta_core::AttachmentAnchor::SdfSurface {
                 spine_segment: seg,
                 t: 0.5,
                 radial_dir: dir,

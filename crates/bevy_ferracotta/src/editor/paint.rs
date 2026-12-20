@@ -75,7 +75,7 @@ fn stroke(
 }
 
 pub(super) fn paint(
-    SculptPicking { mut mesh_cast, parts, bodies, subject }: SculptPicking,
+    SculptPicking { mut mesh_cast, parts, bodies, subject, .. }: SculptPicking,
     ViewportControls { mut state, mut history, mouse_buttons, windows, keys }: ViewportControls,
     camera: Query<(&Camera, &GlobalTransform), With<StudioCamera>>,
     surfaces: Query<(&GlobalTransform, &Mesh3d)>,

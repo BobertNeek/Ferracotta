@@ -26,15 +26,28 @@ pub(super) fn draft(
         _ => None,
     };
     let mut anchor = snap.anchor(sdf, desc.default_embed_depth);
-    let mirrored_tip = matches!(anchor, AttachmentAnchor::LimbJoint { parent_mirrored: true, .. });
+    let mirrored_tip = match &anchor {
+        AttachmentAnchor::LimbJoint { parent_mirrored: true, .. } => true,
+        AttachmentAnchor::PartSurface { parent_attachment_id, parent_mirrored: true, .. } => {
+            original.attachments.iter().any(|a| a.id == *parent_attachment_id && a.symmetry == SymmetryMode::BilateralX)
+        }
+        _ => false,
+    };
     let left = symmetry == SymmetryMode::BilateralX
         && match &anchor {
             AttachmentAnchor::SdfSurface { radial_dir, .. } => radial_dir[0] < 0.,
             AttachmentAnchor::Cage { offset, .. } => local_x.map_or(offset[0] < 0., |x| x < 0.),
+            AttachmentAnchor::PartSurface { parent_attachment_id, local_offset, .. } => {
+                !original
+                    .attachments
+                    .iter()
+                    .any(|a| a.id == *parent_attachment_id && a.symmetry == SymmetryMode::BilateralX)
+                    && local_offset[0] < 0.
+            }
             _ => false,
         };
     if left {
-        topology::mirror(&mut anchor);
+        topology::mirror_in(original, &mut anchor);
     }
     let mut blueprint = original.clone();
     let id = topology::place(&mut blueprint, desc, recipe.map(|r| &r.part), anchor, symmetry)?;

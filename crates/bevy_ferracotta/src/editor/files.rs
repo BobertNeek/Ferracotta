@@ -321,8 +321,9 @@ async fn request(
     }
     match action {
         Example(id) => {
-            let bp = samples.ok_or("No examples are installed")?.open(id)?;
-            if parent.is_none() {
+            let samples = samples.ok_or("No examples are installed")?;
+            let bp = samples.open(id)?;
+            if parent.is_none() && !samples.is_curated_only() {
                 library::collect(&base, &bp)?;
             }
             Ok(Outcome::Open(Box::new(bp), parent))

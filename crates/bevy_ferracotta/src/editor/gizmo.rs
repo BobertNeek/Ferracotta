@@ -227,13 +227,8 @@ impl Overlay {
                 .filter(|l| l.attachment_id == part.id)
                 .min_by_key(|p| p.mirrored != state.selected_mirrored)
                 .and_then(|l| l.joints.first().map(|&p| (p, Quat::IDENTITY, l.mirrored)))
-        } else if matches!(part.anchor, AttachmentAnchor::LimbJoint { .. }) {
-            resolve_limb_joint_points(bp, pose, &part.anchor, part.symmetry)
-                .into_iter()
-                .min_by_key(|p| p.mirrored != state.selected_mirrored)
-                .map(|p| (p.position, Quat::from_array(part.frame_quat(p.normal)), p.mirrored))
         } else {
-            sdf.resolve_anchor_scaled(&part.anchor, part.symmetry, part.scale)
+            resolve_attachment_points(bp, sdf, pose, part)
                 .into_iter()
                 .min_by_key(|p| p.mirrored != state.selected_mirrored)
                 .map(|p| (p.position, Quat::from_array(part.frame_quat(p.normal)), p.mirrored))
@@ -412,17 +407,17 @@ impl Drag {
             (Handle::Extend(start), BodyCore::SdfSpine { nodes, .. }) => {
                 nodes[if *start { 0 } else { nodes.len() - 1 }].position
             }
-            (Handle::Free(id, mirrored), _) => bp
-                .attachments
-                .iter()
-                .find(|a| a.id == *id)
-                .and_then(|a| {
-                    SpineSdf::from_blueprint(bp)
-                        .resolve_anchor_scaled(&a.anchor, a.symmetry, a.scale)
-                        .into_iter()
-                        .find(|p| p.mirrored == *mirrored)
-                })
-                .map_or([0., 0.62, 0.], |p| p.position),
+            (Handle::Free(id, mirrored), _) => {
+                let sdf = SpineSdf::from_blueprint(bp);
+                let pose = solve_creature_pose(bp, AnimationActivity::Idle, 0., 0., 0.);
+                bp.attachments
+                    .iter()
+                    .find(|a| a.id == *id)
+                    .and_then(|a| {
+                        resolve_attachment_points(bp, &sdf, &pose, a).into_iter().find(|p| p.mirrored == *mirrored)
+                    })
+                    .map_or([0., 0.62, 0.], |p| p.position)
+            }
             _ => [0., 0.62, 0.],
         };
         let (mut x_step, mut y_step) =
@@ -544,23 +539,67 @@ impl Drag {
                     *smooth_k = (*smooth_k + delta * 0.0015).clamp(0., 0.65);
                 }
             }
-            Handle::Free(id, _) => {
+            Handle::Free(id, mirrored) => {
                 let sdf = SpineSdf::from_blueprint(&next);
-                let a = next.attachments.iter_mut().find(|a| a.id == id).ok_or("Select a part")?;
-                let p = sdf
-                    .resolve_anchor_scaled(&a.anchor, a.symmetry, a.scale)
-                    .first()
-                    .copied()
-                    .ok_or("Select a body socket")?;
-                let mut v = Vec3::from_array(p.position) + self.x_step * movement.x + self.y_step * movement.y;
-                if !v.is_finite() {
-                    return Ok(());
+                let pose = solve_creature_pose(&next, AnimationActivity::Idle, 0., 0., 0.);
+                let idx = next.attachments.iter().position(|a| a.id == id).ok_or("Select a part")?;
+                let anchor = next.attachments[idx].anchor.clone();
+                if let AttachmentAnchor::PartSurface {
+                    parent_attachment_id,
+                    mut local_offset,
+                    local_normal,
+                    embed_depth,
+                    parent_mirrored,
+                } = anchor
+                {
+                    let parent =
+                        next.attachments.iter().find(|a| a.id == parent_attachment_id).ok_or("Select a parent part")?;
+                    let ppt = resolve_attachment_points(&next, &sdf, &pose, parent)
+                        .into_iter()
+                        .find(|p| p.mirrored == (mirrored && parent.symmetry == SymmetryMode::BilateralX))
+                        .or_else(|| resolve_attachment_points(&next, &sdf, &pose, parent).into_iter().next())
+                        .ok_or("Select a parent part")?;
+                    let mut pe = parent.rotation_xyz;
+                    if ppt.mirrored {
+                        pe[1] = -pe[1];
+                        pe[2] = -pe[2];
+                    }
+                    let q_p = math::quat_mul(parent.frame_quat(ppt.normal), math::quat_from_euler_xyz(pe));
+                    let q_inv = [-q_p[0], -q_p[1], -q_p[2], q_p[3]];
+                    let world_delta = self.x_step * movement.x + self.y_step * movement.y;
+                    let local_delta = math::quat_rotate(q_inv, world_delta.to_array());
+                    for k in 0..3 {
+                        let s = parent.scale[k].max(1e-4);
+                        local_offset[k] = (local_offset[k] + local_delta[k] / s).clamp(-3.8, 3.8);
+                    }
+                    let a = &mut next.attachments[idx];
+                    if a.symmetry == SymmetryMode::Centerline {
+                        local_offset[0] = 0.;
+                    }
+                    a.anchor = AttachmentAnchor::PartSurface {
+                        parent_attachment_id,
+                        local_offset,
+                        local_normal,
+                        embed_depth,
+                        parent_mirrored,
+                    };
+                } else {
+                    let a = &mut next.attachments[idx];
+                    let p = sdf
+                        .resolve_anchor_scaled(&a.anchor, a.symmetry, a.scale)
+                        .first()
+                        .copied()
+                        .ok_or("Select a body socket")?;
+                    let mut v = Vec3::from_array(p.position) + self.x_step * movement.x + self.y_step * movement.y;
+                    if !v.is_finite() {
+                        return Ok(());
+                    }
+                    if a.symmetry == SymmetryMode::Centerline {
+                        // The surface keeps centerline parts on x = 0.
+                        v.x = 0.;
+                    }
+                    a.anchor = sdf.cage_anchor(v.clamp(Vec3::splat(-3.8), Vec3::splat(3.8)).to_array(), p.normal);
                 }
-                if a.symmetry == SymmetryMode::Centerline {
-                    // The surface keeps centerline parts on x = 0.
-                    v.x = 0.;
-                }
-                a.anchor = sdf.cage_anchor(v.clamp(Vec3::splat(-3.8), Vec3::splat(3.8)).to_array(), p.normal);
                 if next.validate().is_err() {
                     return Err("Keep the part closer to its socket");
                 }

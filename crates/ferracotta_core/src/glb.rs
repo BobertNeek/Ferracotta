@@ -328,9 +328,33 @@ pub fn export_glb(bp: &CreatureBlueprint) -> Result<Vec<u8>, String> {
         scene.piece(&name, mesh, bones, finish, false)?;
     }
     let mut jaws = Vec::new();
-    for part in bp.attachments.iter().filter(|a| a.limb_chain.is_none() && bp.design.region(a).is_none()) {
-        let points: Vec<_> =
-            if let AttachmentAnchor::LimbJoint { parent_attachment_id, segment_index, .. } = part.anchor {
+    let mut part_pivots = std::collections::HashMap::<(u32, bool), usize>::new();
+    let mut remaining: Vec<&ModularAttachment> =
+        bp.attachments.iter().filter(|a| a.limb_chain.is_none() && bp.design.region(a).is_none()).collect();
+    let mut emitted = std::collections::BTreeSet::new();
+    let mut ordered = Vec::with_capacity(remaining.len());
+    while !remaining.is_empty() {
+        let before = remaining.len();
+        remaining.retain(|part| {
+            let ready = match part.anchor {
+                AttachmentAnchor::PartSurface { parent_attachment_id, .. } => emitted.contains(&parent_attachment_id),
+                _ => true,
+            };
+            if ready {
+                emitted.insert(part.id);
+                ordered.push(*part);
+                false
+            } else {
+                true
+            }
+        });
+        if remaining.len() == before {
+            ordered.append(&mut remaining);
+        }
+    }
+    for part in ordered {
+        let points: Vec<_> = match part.anchor {
+            AttachmentAnchor::LimbJoint { parent_attachment_id, segment_index, .. } => {
                 resolve_limb_joint_points(bp, &pose, &part.anchor, part.symmetry)
                     .into_iter()
                     .filter_map(|pt| {
@@ -343,17 +367,32 @@ pub fn export_glb(bp: &CreatureBlueprint) -> Result<Vec<u8>, String> {
                         Some((pt.position, pt.normal, pt.mirrored, limb_bones[index][segment_index as usize]))
                     })
                     .collect()
-            } else {
-                sdf.resolve_anchor_scaled(&part.anchor, part.symmetry, part.scale)
+            }
+            AttachmentAnchor::PartSurface { parent_attachment_id, .. } => {
+                resolve_attachment_points(bp, &sdf, &pose, part)
                     .into_iter()
-                    .map(|pt| (pt.position, pt.normal, pt.mirrored, spine[nearest(&sdf, pt.position)]))
+                    .map(|pt| {
+                        let parent = part_pivots
+                            .get(&(parent_attachment_id, pt.mirrored))
+                            .or_else(|| part_pivots.get(&(parent_attachment_id, false)))
+                            .copied()
+                            .unwrap_or_else(|| spine[nearest(&sdf, pt.position)]);
+                        (pt.position, pt.normal, pt.mirrored, parent)
+                    })
                     .collect()
-            };
+            }
+            _ => sdf
+                .resolve_anchor_scaled(&part.anchor, part.symmetry, part.scale)
+                .into_iter()
+                .map(|pt| (pt.position, pt.normal, pt.mirrored, spine[nearest(&sdf, pt.position)]))
+                .collect(),
+        };
         let coat = part.coat(&bp.coat);
         for (p, n, mirror, parent) in points {
             let side = if mirror { "L" } else { "R" };
             let name = format!("{}-{}.{}", part.part_id, part.id, side);
             let pivot = scene.joint(name.clone(), p, Some(parent));
+            part_pivots.insert((part.id, mirror), pivot);
             let m = if let Some(src) = &part.design.source {
                 src.bake(&[], &coat)
             } else {

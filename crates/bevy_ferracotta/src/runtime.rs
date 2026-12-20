@@ -13,8 +13,8 @@ mod tests;
 
 use bevy::{gltf::GltfAssetLabel, light::NotShadowCaster, mesh::MeshTag, prelude::*};
 use ferracotta_core::{
-    math, resolve_limb_joint_points, solve_creature_pose, AnimationActivity, AttachmentAnchor, CreatureBlueprint,
-    MeshConfig, PartCatalog, PartRole, SolvedCreaturePose, SpineSdf,
+    math, resolve_attachment_points, resolve_attachment_root_position, resolve_mounted_points, solve_creature_pose,
+    AnimationActivity, CreatureBlueprint, MeshConfig, PartCatalog, PartRole, SolvedCreaturePose, SpineSdf,
 };
 
 use crate::{

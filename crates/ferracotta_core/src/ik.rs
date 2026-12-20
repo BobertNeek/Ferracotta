@@ -9,9 +9,14 @@ use std::f32::consts::TAU;
 
 use serde::{Deserialize, Serialize};
 
-use crate::blueprint::{AttachmentAnchor, CreatureBlueprint, LimbChain, PartRole, SymmetryMode};
-use crate::math::{add, all_finite, cross, distance, dot, len, lerp, lerp3, mirror_x, normalize_or, scale, sub};
-use crate::sdf::SpineSdf;
+use crate::blueprint::{
+    AttachmentAnchor, CreatureBlueprint, LimbChain, ModularAttachment, PartRole, SymmetryMode, MAX_ATTACHMENTS,
+};
+use crate::math::{
+    add, all_finite, cross, distance, dot, len, lerp, lerp3, mirror_x, mul_elem, normalize_or, quat_from_euler_xyz,
+    quat_mul, quat_rotate, scale, sub,
+};
+use crate::sdf::{ResolvedAttachmentPoint, SpineSdf};
 
 /// High-level activity supplied by the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -259,6 +264,146 @@ pub fn resolve_limb_joint_points(
         }
     }
     out
+}
+
+/// Resolve any non-limb attachment (`SdfSurface`, `Cage`, `BoneSocket`, `LimbJoint`, or
+/// nested `PartSurface` chain) into concrete creature-local surface positions and normals.
+pub fn resolve_attachment_points(
+    blueprint: &CreatureBlueprint,
+    sdf: &SpineSdf,
+    pose: &SolvedCreaturePose,
+    att: &ModularAttachment,
+) -> Vec<ResolvedAttachmentPoint> {
+    resolve_attachment_points_inner(blueprint, Some(sdf), pose, att, 0)
+}
+
+/// Resolve mounted attachments (`LimbJoint` or `PartSurface` chains rooted in a `LimbJoint`)
+/// against the live posed limb bones without constructing a `SpineSdf`.
+pub fn resolve_mounted_points(
+    blueprint: &CreatureBlueprint,
+    pose: &SolvedCreaturePose,
+    att: &ModularAttachment,
+) -> Vec<ResolvedAttachmentPoint> {
+    resolve_attachment_points_inner(blueprint, None, pose, att, 0)
+}
+
+/// Walk `PartSurface` ancestors up to the spine-anchored root attachment and return its rest
+/// position so a parent head and every child attached to it share the same spine-breathing sample.
+pub fn resolve_attachment_root_position(
+    blueprint: &CreatureBlueprint,
+    sdf: &SpineSdf,
+    pose: &SolvedCreaturePose,
+    att: &ModularAttachment,
+    mirrored: bool,
+) -> Option<[f32; 3]> {
+    let mut cur = att;
+    for _ in 0..=MAX_ATTACHMENTS {
+        match cur.anchor {
+            AttachmentAnchor::PartSurface { parent_attachment_id, .. } => {
+                cur = blueprint.attachments.iter().find(|p| p.id == parent_attachment_id)?;
+            }
+            _ => {
+                let pts = resolve_attachment_points(blueprint, sdf, pose, cur);
+                return pts.iter().find(|p| p.mirrored == mirrored).or_else(|| pts.first()).map(|p| p.position);
+            }
+        }
+    }
+    None
+}
+
+fn resolve_attachment_points_inner(
+    blueprint: &CreatureBlueprint,
+    sdf: Option<&SpineSdf>,
+    pose: &SolvedCreaturePose,
+    att: &ModularAttachment,
+    depth: usize,
+) -> Vec<ResolvedAttachmentPoint> {
+    if depth > MAX_ATTACHMENTS {
+        return Vec::new();
+    }
+    match &att.anchor {
+        AttachmentAnchor::LimbJoint { .. } => resolve_limb_joint_points(blueprint, pose, &att.anchor, att.symmetry)
+            .into_iter()
+            .map(|p| ResolvedAttachmentPoint {
+                position: p.position,
+                normal: p.normal,
+                spine_segment: 0,
+                mirrored: p.mirrored,
+            })
+            .collect(),
+        AttachmentAnchor::PartSurface {
+            parent_attachment_id,
+            local_offset,
+            local_normal,
+            embed_depth,
+            parent_mirrored,
+        } => {
+            let Some(parent) = blueprint.attachments.iter().find(|p| p.id == *parent_attachment_id && p.id != att.id)
+            else {
+                return Vec::new();
+            };
+            let parent_points = resolve_attachment_points_inner(blueprint, sdf, pose, parent, depth + 1);
+            if parent_points.is_empty() {
+                return Vec::new();
+            }
+            let parent_is_paired = parent_points.len() >= 2;
+            let z_s = if att.scale[2].is_finite() { att.scale[2].clamp(0.25, 2.5) } else { 1.0 };
+            let embed = if embed_depth.is_finite() { *embed_depth } else { 0.0 } * z_s;
+            let inv_s = parent.scale.map(|s| 1.0 / s.max(1.0e-4));
+            let base_off = *local_offset;
+            let base_nrm = normalize_or(*local_normal, [0.0, 0.0, 1.0]);
+            let mut out = Vec::new();
+            let push_one = |ppt: ResolvedAttachmentPoint,
+                            loc_off: [f32; 3],
+                            loc_nrm: [f32; 3],
+                            child_mirrored: bool,
+                            dst: &mut Vec<ResolvedAttachmentPoint>| {
+                let mut pe = parent.rotation_xyz;
+                if ppt.mirrored {
+                    pe[1] = -pe[1];
+                    pe[2] = -pe[2];
+                }
+                let q_p = quat_mul(parent.frame_quat(ppt.normal), quat_from_euler_xyz(pe));
+                let surface = add(ppt.position, quat_rotate(q_p, mul_elem(loc_off, parent.scale)));
+                let world_n = normalize_or(quat_rotate(q_p, mul_elem(loc_nrm, inv_s)), ppt.normal);
+                let pos = sub(surface, scale(world_n, embed));
+                dst.push(ResolvedAttachmentPoint {
+                    position: pos,
+                    normal: world_n,
+                    spine_segment: ppt.spine_segment,
+                    mirrored: child_mirrored,
+                });
+            };
+            if parent_is_paired {
+                for ppt in parent_points {
+                    if att.symmetry == SymmetryMode::Single && ppt.mirrored != *parent_mirrored {
+                        continue;
+                    }
+                    let (off, nrm) =
+                        if ppt.mirrored { (mirror_x(base_off), mirror_x(base_nrm)) } else { (base_off, base_nrm) };
+                    push_one(ppt, off, nrm, ppt.mirrored, &mut out);
+                }
+            } else {
+                let ppt = parent_points[0];
+                match att.symmetry {
+                    SymmetryMode::BilateralX => {
+                        push_one(ppt, base_off, base_nrm, false, &mut out);
+                        push_one(ppt, mirror_x(base_off), mirror_x(base_nrm), true, &mut out);
+                    }
+                    SymmetryMode::Centerline => {
+                        let off = [0.0, base_off[1], base_off[2]];
+                        let nrm = normalize_or([0.0, base_nrm[1], base_nrm[2]], [0.0, 0.0, 1.0]);
+                        push_one(ppt, off, nrm, ppt.mirrored, &mut out);
+                    }
+                    SymmetryMode::Single => {
+                        push_one(ppt, base_off, base_nrm, ppt.mirrored, &mut out);
+                    }
+                }
+            }
+            out
+        }
+        _ => sdf.map_or_else(Vec::new, |sdf| sdf.resolve_anchor_scaled(&att.anchor, att.symmetry, att.scale)),
+    }
 }
 
 /// Solve a full procedural creature pose for a given activity, animation phase (seconds),

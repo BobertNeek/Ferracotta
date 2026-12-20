@@ -295,17 +295,10 @@ pub(super) fn grips(
                 }
             }
         } else {
-            let point = if matches!(att.anchor, AttachmentAnchor::LimbJoint { .. }) {
-                resolve_limb_joint_points(bp, pose, &att.anchor, att.symmetry)
-                    .into_iter()
-                    .min_by_key(|p| p.mirrored != state.selected_mirrored)
-                    .map(|p| p.position)
-            } else {
-                sdf.resolve_anchor_scaled(&att.anchor, att.symmetry, att.scale)
-                    .into_iter()
-                    .min_by_key(|p| p.mirrored != state.selected_mirrored)
-                    .map(|p| p.position)
-            };
+            let point = resolve_attachment_points(bp, sdf, pose, att)
+                .into_iter()
+                .min_by_key(|p| p.mirrored != state.selected_mirrored)
+                .map(|p| p.position);
             if let Some(p) = point {
                 add(p, Target::Part(id), true);
             }

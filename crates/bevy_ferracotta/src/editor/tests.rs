@@ -667,12 +667,22 @@ fn parts_attach_onto_premade_head_flat_surfaces() {
     let edited = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
     edited.validate().unwrap();
     assert_eq!(edited.attachments.len(), 3, "expected head + eye + mouth");
+    let head_id = edited.attachments[0].id;
     let eye = &edited.attachments[1];
     let mouth = &edited.attachments[2];
-    assert!(matches!(eye.anchor, AttachmentAnchor::Cage { .. }), "eye got {:?}", eye.anchor);
-    assert!(matches!(mouth.anchor, AttachmentAnchor::Cage { .. }), "mouth got {:?}", mouth.anchor);
-    let eye_pos = sdf.resolve_anchor_scaled(&eye.anchor, eye.symmetry, eye.scale)[0].position;
-    let mouth_pos = sdf.resolve_anchor_scaled(&mouth.anchor, mouth.symmetry, mouth.scale)[0].position;
+    assert!(
+        matches!(eye.anchor, AttachmentAnchor::PartSurface { parent_attachment_id, .. } if parent_attachment_id == head_id),
+        "eye got {:?}",
+        eye.anchor
+    );
+    assert!(
+        matches!(mouth.anchor, AttachmentAnchor::PartSurface { parent_attachment_id, .. } if parent_attachment_id == head_id),
+        "mouth got {:?}",
+        mouth.anchor
+    );
+    let pose = solve_creature_pose(edited, AnimationActivity::Idle, 0., 0., 0.);
+    let eye_pos = resolve_attachment_points(edited, &sdf, &pose, eye)[0].position;
+    let mouth_pos = resolve_attachment_points(edited, &sdf, &pose, mouth)[0].position;
     let spine_front_z = sdf.nodes().last().unwrap().position[2];
     assert!(eye_pos[2] > spine_front_z + 0.12, "eye landed behind head at z={}", eye_pos[2]);
     assert!(mouth_pos[2] > eye_pos[2] + 0.06, "mouth should sit forward of eyes on the muzzle");
@@ -709,29 +719,151 @@ fn parts_attach_onto_premade_head_flat_surfaces() {
         let after_crown = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
         assert_eq!(after_crown.attachments.len(), 4, "crown/hair source part must place onto head-fox");
         let crown_att = &after_crown.attachments[3];
-        assert!(matches!(crown_att.anchor, AttachmentAnchor::Cage { .. }));
-        if let AttachmentAnchor::Cage { normal, .. } = crown_att.anchor {
-            assert!(normal[1] > 0.3, "crown on head-fox should keep upward surface normal, got {normal:?}");
+        assert!(
+            matches!(crown_att.anchor, AttachmentAnchor::PartSurface { parent_attachment_id, .. } if parent_attachment_id == head_id),
+            "crown got {:?}",
+            crown_att.anchor
+        );
+        if let AttachmentAnchor::PartSurface { local_normal, .. } = crown_att.anchor {
+            assert!(local_normal[1] > 0.3, "crown on head-fox should keep upward surface normal, got {local_normal:?}");
         }
         crown_att.id
     };
-    // Dragging the crown slightly on the head must NOT clobber its Cage normal to [0, 0, 1].
+    // Dragging the crown slightly on the head keeps it parented to head-fox with an upward local normal.
     w.resource_mut::<StudioState>().dragging_attachment = Some(crown_id);
     for (pt, held) in [(crown_px, true), (crown_px + Vec2::new(6., 4.), true), (crown_px + Vec2::new(6., 4.), false)] {
         pointer(w, win, pt, held);
         w.run_system(viewport).unwrap();
     }
-    let dragged = w
-        .get::<CreatureBlueprintComponent>(actor)
-        .unwrap()
-        .blueprint
-        .attachments
-        .iter()
-        .find(|a| a.id == crown_id)
-        .unwrap();
-    if let AttachmentAnchor::Cage { normal, .. } = dragged.anchor {
-        assert_ne!(normal, [0., 0., 1.], "dragging sample part across head must not clobber Cage normal to +Z");
+    let bp_after_drag = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    let dragged = bp_after_drag.attachments.iter().find(|a| a.id == crown_id).unwrap();
+    assert!(
+        matches!(dragged.anchor, AttachmentAnchor::PartSurface { parent_attachment_id, .. } if parent_attachment_id == head_id),
+        "dragging crown across head must keep it parented to head-fox: {:?}",
+        dragged.anchor
+    );
+    if let AttachmentAnchor::PartSurface { local_normal, .. } = dragged.anchor {
+        assert!(local_normal[1] > 0.3, "dragging crown across head must keep upward normal: {local_normal:?}");
     }
+    // Moving, rotating, and scaling head-fox moves, rotates, and scales eye, mouth, and crown with it.
+    let before_pose = solve_creature_pose(&bp_after_drag, AnimationActivity::Idle, 0., 0., 0.);
+    let before_sdf = SpineSdf::from_blueprint(&bp_after_drag);
+    let head_before =
+        resolve_attachment_points(&bp_after_drag, &before_sdf, &before_pose, &bp_after_drag.attachments[0])[0].position;
+    let rel_before: Vec<f32> = bp_after_drag.attachments[1..]
+        .iter()
+        .map(|a| {
+            let p = resolve_attachment_points(&bp_after_drag, &before_sdf, &before_pose, a)[0].position;
+            math::distance(p, head_before)
+        })
+        .collect();
+    let mut moved = bp_after_drag.clone();
+    moved.attachments[0].anchor =
+        AttachmentAnchor::SdfSurface { spine_segment: 0, t: 0.15, radial_dir: [0., 0., -1.], embed_depth: 0.055 };
+    moved.attachments[0].rotation_xyz = [0., 0.8, 0.];
+    let moved_pose = solve_creature_pose(&moved, AnimationActivity::Idle, 0., 0., 0.);
+    let moved_sdf = SpineSdf::from_blueprint(&moved);
+    let head_after = resolve_attachment_points(&moved, &moved_sdf, &moved_pose, &moved.attachments[0])[0].position;
+    assert!(math::distance(head_after, head_before) > 0.2);
+    for (a, dist0) in moved.attachments[1..].iter().zip(&rel_before) {
+        let p = resolve_attachment_points(&moved, &moved_sdf, &moved_pose, a)[0].position;
+        assert!(
+            (math::distance(p, head_after) - dist0).abs() < 0.01,
+            "{} did not follow moved/rotated head-fox",
+            a.part_id
+        );
+    }
+    let mut scaled = bp_after_drag.clone();
+    scaled.attachments[0].scale = [1.4; 3];
+    let scaled_pose = solve_creature_pose(&scaled, AnimationActivity::Idle, 0., 0., 0.);
+    let scaled_sdf = SpineSdf::from_blueprint(&scaled);
+    let head_scaled = resolve_attachment_points(&scaled, &scaled_sdf, &scaled_pose, &scaled.attachments[0])[0].position;
+    for (a, dist0) in scaled.attachments[1..].iter().zip(&rel_before) {
+        let p = resolve_attachment_points(&scaled, &scaled_sdf, &scaled_pose, a)[0].position;
+        assert!(math::distance(p, head_scaled) > dist0 * 1.25, "{} did not scale outward with head-fox", a.part_id);
+    }
+}
+
+#[test]
+fn placing_on_upper_arm_snaps_to_limb_joint_over_torso_collar() {
+    let (mut app, win, actor, _) = pointer_fixture();
+    let w = app.world_mut();
+    let bp = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    let driver = w.get::<CreatureAnimationDriver>(actor).unwrap().clone();
+    let pose = solve_creature_pose(&bp, driver.activity, driver.time_sec, driver.speed, driver.ground_y);
+    let visual = crate::runtime::visual_transform(&driver, &pose);
+    let arm = pose.limbs.iter().find(|l| l.role == ferracotta_core::PartRole::ManipulatorLimb && !l.mirrored).unwrap();
+    let upper = Vec3::from_array(arm.joints[0]).lerp(Vec3::from_array(arm.joints[1]), 0.18);
+    let (camera, view) = w.query_filtered::<(&Camera, &GlobalTransform), With<StudioCamera>>().single(w).unwrap();
+    let arm_px = camera.world_to_viewport(view, visual.transform_point(upper)).unwrap();
+    let viewport = w.register_system(handle_viewport_sculpt_and_snap);
+    w.resource_mut::<StudioState>().placing_part_id = Some("horn-curved".into());
+    for held in [false, true, false] {
+        pointer(w, win, arm_px, held);
+        w.run_system(viewport).unwrap();
+    }
+    let edited = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
+    let placed = edited.attachments.last().unwrap();
+    assert_eq!(placed.part_id, "horn-curved");
+    assert!(
+        matches!(placed.anchor, AttachmentAnchor::LimbJoint { parent_attachment_id, .. } if parent_attachment_id == arm.attachment_id),
+        "expected horn on upper arm to anchor as LimbJoint on arm {}, got {:?}",
+        arm.attachment_id,
+        placed.anchor
+    );
+}
+
+#[test]
+fn curated_only_example_open_does_not_populate_parts_dir() {
+    let (mut app, _, actor, _) = pointer_fixture();
+    let mut bp = CreatureBlueprint::preset_blank();
+    bp.name = "CuratedSample".into();
+    let mut src = ferracotta_core::SourceMesh {
+        vertices: vec![[0., 0., 0.], [0.1, 0., 0.], [0., 0.1, 0.], [0., 0., 0.1]],
+        triangles: vec![[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]],
+        colors: vec![[200, 120, 80]; 4],
+        rest: Vec::new(),
+        contacts: Vec::new(),
+    };
+    src.fit_contacts();
+    let part = ferracotta_core::PartBlueprint::from_mesh("Sample shard", src).unwrap();
+    let desc = part.descriptor(&part.part.part_id);
+    topology::place(
+        &mut bp,
+        &desc,
+        Some(&part.part),
+        AttachmentAnchor::SdfSurface { spine_segment: 0, t: 0.5, radial_dir: [0., 0., 1.], embed_depth: 0.01 },
+        SymmetryMode::Centerline,
+    )
+    .unwrap();
+    let card = encode_card(&bp).unwrap();
+    let leaked: &'static [u8] = Box::leak(card.into_boxed_slice());
+    let list: &'static [(&'static str, &'static [u8])] = Box::leak(vec![("demo", leaked)].into_boxed_slice());
+    let samples = samples::StudioSamples::new(list).with_curated_part_pack(b"{}");
+    assert!(samples.is_curated_only());
+    app.init_resource::<Messages<FileDragAndDrop>>();
+    app.init_resource::<files::Io>();
+    app.init_resource::<review::ImportReview>();
+    app.init_resource::<StudioTheme>();
+    app.init_asset::<Image>();
+    app.insert_resource(samples);
+    let w = app.world_mut();
+    let parts_dir = w.resource::<StudioState>().save_path.with_file_name("Parts");
+    assert!(!parts_dir.exists());
+    let update = w.register_system(files::update);
+    {
+        let mut state = w.resource_mut::<StudioState>();
+        state.tools.gallery = true;
+        state.tools.pending = Some(tools::FileAction::Example("demo"));
+    }
+    let start = std::time::Instant::now();
+    while w.resource::<StudioState>().tools.gallery || w.resource::<StudioState>().tools.pending.is_some() {
+        w.run_system(update).unwrap();
+        assert!(start.elapsed().as_secs() < 20, "timed out waiting for FileAction::Example");
+        std::thread::yield_now();
+    }
+    assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.name, "CuratedSample");
+    assert!(!parts_dir.exists(), "opening a curated-only example must not dump raw submeshes into Parts/");
 }
 
 #[test]

@@ -140,7 +140,7 @@ fn ground_plant_preserves_insect_arthropod_arch_on_uneven_terrain() {
         &mut bp,
         desc,
         None,
-        AttachmentAnchor::SdfSurface {
+        ferracotta_core::AttachmentAnchor::SdfSurface {
             spine_segment: 1,
             t: 0.4,
             radial_dir: [1., -0.2, 0.],

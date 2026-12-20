@@ -82,29 +82,61 @@ pub fn crossover_and_mutate(
         remaining -= n;
         true
     });
-    // Re-validate LimbJoint parents after MAX_SOURCE_VERTICES pruning and normalize
+    // Re-validate LimbJoint and PartSurface parents after MAX_SOURCE_VERTICES pruning and normalize
     // anchors if SdfSpine x RiggedBase crossover mixed incompatible core types.
     let valid_limbs: std::collections::BTreeSet<u32> =
         attachments.iter().filter(|a| a.limb_chain.is_some()).map(|a| a.id).collect();
+    let valid_part_hosts: std::collections::BTreeSet<u32> =
+        attachments.iter().filter(|a| a.limb_chain.is_none() && design.region(a).is_none()).map(|a| a.id).collect();
     let is_rigged = matches!(core, BodyCore::RiggedBase { .. });
-    for att in &mut attachments {
-        if let AttachmentAnchor::LimbJoint { parent_attachment_id, radial_dir, .. } = &att.anchor {
-            if !valid_limbs.contains(parent_attachment_id) {
-                att.anchor = if is_rigged {
-                    AttachmentAnchor::BoneSocket { socket: "spine".into(), local_offset: [0.0; 3] }
-                } else {
-                    AttachmentAnchor::SdfSurface {
-                        spine_segment: max_segment.unwrap_or(0) / 2,
-                        t: 0.5,
-                        radial_dir: normalize_or(*radial_dir, [1., 0., 0.]),
-                        embed_depth: 0.03,
-                    }
-                };
+    let fallback_anchor = |dir: [f32; 3]| {
+        if is_rigged {
+            AttachmentAnchor::BoneSocket { socket: "spine".into(), local_offset: [0.0; 3] }
+        } else {
+            AttachmentAnchor::SdfSurface {
+                spine_segment: max_segment.unwrap_or(0) / 2,
+                t: 0.5,
+                radial_dir: normalize_or(dir, [1., 0., 0.]),
+                embed_depth: 0.03,
             }
         }
-        match (&core, &mut att.anchor) {
+    };
+    for idx in 0..attachments.len() {
+        let mut reset_dir = None;
+        match &attachments[idx].anchor {
+            AttachmentAnchor::LimbJoint { parent_attachment_id, radial_dir, .. } => {
+                if !valid_limbs.contains(parent_attachment_id) {
+                    reset_dir = Some(*radial_dir);
+                }
+            }
+            AttachmentAnchor::PartSurface { parent_attachment_id, local_normal, .. } => {
+                let id = attachments[idx].id;
+                let mut ok = *parent_attachment_id != id && valid_part_hosts.contains(parent_attachment_id);
+                if ok {
+                    let mut seen = std::collections::BTreeSet::from([id]);
+                    let mut cur_pid = Some(*parent_attachment_id);
+                    for _ in 0..=attachments.len() {
+                        let Some(pid) = cur_pid else { break };
+                        if !seen.insert(pid) {
+                            ok = false;
+                            break;
+                        }
+                        cur_pid =
+                            attachments.iter().find(|p| p.id == pid).and_then(CreatureBlueprint::attachment_parent_id);
+                    }
+                }
+                if !ok {
+                    reset_dir = Some(*local_normal);
+                }
+            }
+            _ => {}
+        }
+        if let Some(dir) = reset_dir {
+            attachments[idx].anchor = fallback_anchor(dir);
+        }
+        match (&core, &mut attachments[idx].anchor) {
             (BodyCore::SdfSpine { .. }, AttachmentAnchor::BoneSocket { .. }) => {
-                att.anchor = AttachmentAnchor::SdfSurface {
+                attachments[idx].anchor = AttachmentAnchor::SdfSurface {
                     spine_segment: max_segment.unwrap_or(0) / 2,
                     t: 0.5,
                     radial_dir: [1.0, 0.0, 0.0],
@@ -112,7 +144,8 @@ pub fn crossover_and_mutate(
                 };
             }
             (BodyCore::RiggedBase { .. }, AttachmentAnchor::SdfSurface { .. } | AttachmentAnchor::Cage { .. }) => {
-                att.anchor = AttachmentAnchor::BoneSocket { socket: "spine".into(), local_offset: [0.0; 3] };
+                attachments[idx].anchor =
+                    AttachmentAnchor::BoneSocket { socket: "spine".into(), local_offset: [0.0; 3] };
             }
             _ => {}
         }
@@ -349,22 +382,43 @@ fn breed_attachments(
         .iter()
         .filter_map(|a| a.limb_chain.as_ref().map(|c| (a.id, c.segments.len())))
         .collect::<BTreeMap<_, _>>();
+    let inherited_parts =
+        result.iter().filter(|a| a.limb_chain.is_none()).map(|a| a.id).collect::<std::collections::BTreeSet<_>>();
     for (part, side) in result.iter_mut().zip(origins) {
-        if let AttachmentAnchor::LimbJoint { parent_attachment_id, segment_index, radial_dir, .. } = &mut part.anchor {
-            if let Some((id, len)) =
-                old_ids.get(&(side, *parent_attachment_id)).and_then(|id| inherited_chains.get(id).map(|n| (*id, *n)))
-            {
-                *parent_attachment_id = id;
-                *segment_index = (*segment_index).min((len - 1) as u8);
-            } else {
-                // This parent limb was not inherited. Keep the ornament on the torso.
-                part.anchor = AttachmentAnchor::SdfSurface {
-                    spine_segment: max_segment.unwrap_or(0) / 2,
-                    t: 0.5,
-                    radial_dir: normalize_or(*radial_dir, [1., 0., 0.]),
-                    embed_depth: 0.03,
-                };
+        match &mut part.anchor {
+            AttachmentAnchor::LimbJoint { parent_attachment_id, segment_index, radial_dir, .. } => {
+                if let Some((id, len)) = old_ids
+                    .get(&(side, *parent_attachment_id))
+                    .and_then(|id| inherited_chains.get(id).map(|n| (*id, *n)))
+                {
+                    *parent_attachment_id = id;
+                    *segment_index = (*segment_index).min((len - 1) as u8);
+                } else {
+                    // This parent limb was not inherited. Keep the ornament on the torso.
+                    part.anchor = AttachmentAnchor::SdfSurface {
+                        spine_segment: max_segment.unwrap_or(0) / 2,
+                        t: 0.5,
+                        radial_dir: normalize_or(*radial_dir, [1., 0., 0.]),
+                        embed_depth: 0.03,
+                    };
+                }
             }
+            AttachmentAnchor::PartSurface { parent_attachment_id, local_normal, .. } => {
+                if let Some(&id) = old_ids
+                    .get(&(side, *parent_attachment_id))
+                    .filter(|id| inherited_parts.contains(id) && **id != part.id)
+                {
+                    *parent_attachment_id = id;
+                } else {
+                    part.anchor = AttachmentAnchor::SdfSurface {
+                        spine_segment: max_segment.unwrap_or(0) / 2,
+                        t: 0.5,
+                        radial_dir: normalize_or(*local_normal, [0., 0., 1.]),
+                        embed_depth: 0.03,
+                    };
+                }
+            }
+            _ => {}
         }
     }
     result
@@ -445,7 +499,7 @@ fn mutate_attachment(
                 }
             }
         }
-        AttachmentAnchor::LimbJoint { .. } => {} // Reassigned after all limbs have been selected.
+        AttachmentAnchor::LimbJoint { .. } | AttachmentAnchor::PartSurface { .. } => {} // Reassigned after all parents have been selected.
     }
 
     if let Some(chain) = &mut att.limb_chain {

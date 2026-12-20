@@ -49,9 +49,10 @@ use bevy::{
     prelude::*,
 };
 use ferracotta_core::{
-    crossover_and_mutate, math, resolve_limb_joint_points, solve_creature_pose, AnimationActivity, AttachmentAnchor,
+    crossover_and_mutate, math, resolve_attachment_points, solve_creature_pose, AnimationActivity, AttachmentAnchor,
     BodyCore, BreedingConfig, CoatAppearance, CoatPattern, CreatureBlueprint, CreatureFormId, CreatureVariantSet,
-    EndEffectorKind, ModularAttachment, SpineNode, SpineSdf, SurfaceTexture, SymmetryMode, STARTER_PART_CATEGORIES,
+    EndEffectorKind, ModularAttachment, PartCategory, SpineNode, SpineSdf, SurfaceTexture, SymmetryMode,
+    STARTER_PART_CATEGORIES,
 };
 
 use crate::runtime::{CreatureAnimationDriver, CreatureBlueprintComponent, CreaturePartRegistry};
@@ -289,6 +290,14 @@ pub enum HoverSnapTarget {
         normal: [f32; 3],
         parent_mirrored: bool,
     },
+    Part {
+        parent_attachment_id: u32,
+        parent_mirrored: bool,
+        local_offset: [f32; 3],
+        local_normal: [f32; 3],
+        position: [f32; 3],
+        normal: [f32; 3],
+    },
 }
 
 impl HoverSnapTarget {
@@ -304,6 +313,15 @@ impl HoverSnapTarget {
                     segment_index,
                     t,
                     radial_dir: if parent_mirrored { math::mirror_x(normal) } else { normal },
+                    parent_mirrored,
+                }
+            }
+            HoverSnapTarget::Part { parent_attachment_id, parent_mirrored, local_offset, local_normal, .. } => {
+                AttachmentAnchor::PartSurface {
+                    parent_attachment_id,
+                    local_offset,
+                    local_normal,
+                    embed_depth: embed,
                     parent_mirrored,
                 }
             }
@@ -1320,6 +1338,7 @@ struct SculptPicking<'w, 's> {
     subject: SubjectMeshes<'w, 's>,
     mesh_cast: MeshRayCast<'w, 's>,
     parts: Query<'w, 's, &'static CreatureAttachmentMesh>,
+    piece_transforms: Query<'w, 's, &'static GlobalTransform, (With<CreatureAttachmentMesh>, Without<StudioCamera>)>,
     bodies: Query<'w, 's, (), With<CreatureBodyMesh>>,
 }
 
@@ -1435,9 +1454,28 @@ struct SculptDrag {
     separate: bool,
 }
 
+fn is_part_surface_host(bp: &CreatureBlueprint, a: &ModularAttachment) -> bool {
+    a.limb_chain.is_none()
+        && bp.design.region(a).is_none()
+        && (a.part_id.starts_with("head-")
+            || a.part_id.starts_with("wing-")
+            || a.part_id.starts_with("shell-")
+            || a.design.tag.as_ref().is_some_and(|t| {
+                matches!(
+                    t.category,
+                    PartCategory::Head
+                        | PartCategory::Arms
+                        | PartCategory::Hands
+                        | PartCategory::Legs
+                        | PartCategory::Feet
+                        | PartCategory::Body
+                ) && !matches!(t.kind.as_str(), "Hair" | "Crest")
+            }))
+}
+
 fn handle_viewport_sculpt_and_snap(
     mut gesture: Local<SculptDrag>,
-    SculptPicking { mut mesh_cast, parts, bodies, subject }: SculptPicking,
+    SculptPicking { mut mesh_cast, parts, piece_transforms, bodies, subject }: SculptPicking,
     ViewportControls { mut history, mouse_buttons, keys, windows, mut state }: ViewportControls,
     cam_q: Query<(&Camera, &GlobalTransform), With<StudioCamera>>,
     registry: Res<CreaturePartRegistry>,
@@ -1617,65 +1655,82 @@ fn handle_viewport_sculpt_and_snap(
     // picking when Frame pulls back for very large or elongated creatures.
     let body_hit =
         if imported { converted } else { sdf.raycast(local_origin.to_array(), ray_dir.to_array(), f32::INFINITY) };
-    let head_surface_ids: Vec<u32> = bp_comp
+    let spine_only_sdf = (!imported).then(|| SpineSdf::from_blueprint_spine_only(&bp_comp.blueprint));
+    let spine_only_hit =
+        spine_only_sdf.as_ref().and_then(|s| s.raycast(local_origin.to_array(), ray_dir.to_array(), f32::INFINITY));
+    let part_host_ids: Vec<u32> = bp_comp
         .blueprint
         .attachments
         .iter()
-        .filter(|a| a.limb_chain.is_none() && a.part_id.starts_with("head-") && a.design.source.is_none())
+        .filter(|a| is_part_surface_host(&bp_comp.blueprint, a))
         .map(|a| a.id)
         .collect();
     let head_spheres: Vec<(Vec3, f32)> = bp_comp
         .blueprint
         .attachments
         .iter()
-        .filter(|a| head_surface_ids.contains(&a.id))
+        .filter(|a| part_host_ids.contains(&a.id))
         .flat_map(|a| {
             let max_s = a.scale[0].max(a.scale[1]).max(a.scale[2]);
-            sdf.resolve_anchor_scaled(&a.anchor, a.symmetry, a.scale).into_iter().map(move |pt| {
+            resolve_attachment_points(&bp_comp.blueprint, &sdf, &pose, a).into_iter().map(move |pt| {
                 let center = Vec3::from_array(pt.position) + Vec3::from_array(pt.normal) * (0.20 * max_s);
                 (center, 0.28 * max_s)
             })
         })
         .collect();
-    let mut pick_surface = |allow_limb: bool, allow_head: bool, omit: Option<u32>| {
-        let torso = if imported || (allow_limb && omit.is_none()) {
-            body_hit
-        } else {
-            SpineSdf::from_blueprint_spine_only(&bp_comp.blueprint).raycast(
-                local_origin.to_array(),
-                ray_dir.to_array(),
-                f32::INFINITY,
-            )
-        };
-        let head = if allow_head && !head_surface_ids.is_empty() {
-            let head_filter = |e| {
+    let mut pick_surface = |allow_limb: bool, allow_part_host: bool, omit: Option<u32>| {
+        let mut excluded = std::collections::BTreeSet::new();
+        if let Some(id) = omit {
+            excluded.insert(id);
+            excluded.extend(bp_comp.blueprint.attachment_descendants(id));
+        }
+        // When snapping onto limbs is allowed on a procedural SDF torso, compare against the
+        // spine-only torso so inflated shoulder/hip collars never steal upper-arm or thigh hits.
+        let torso = if imported || !(allow_limb || omit.is_some()) { body_hit } else { spine_only_hit };
+        let host_hit = if allow_part_host && !part_host_ids.is_empty() {
+            let host_filter = |e| {
                 subject.contains(e)
                     && parts.get(e).is_ok_and(|piece| {
-                        Some(piece.attachment_id) != omit && head_surface_ids.contains(&piece.attachment_id)
+                        !excluded.contains(&piece.attachment_id) && part_host_ids.contains(&piece.attachment_id)
                     })
             };
-            mesh_cast.cast_ray(ray, &MeshRayCastSettings::default().with_filter(&head_filter)).first().map(
-                |(_, hit)| {
+            mesh_cast.cast_ray(ray, &MeshRayCastSettings::default().with_filter(&host_filter)).first().and_then(
+                |(e, hit)| {
+                    let piece = parts.get(*e).ok()?;
+                    let piece_gtf = piece_transforms.get(*e).ok()?;
+                    let parent_att = bp_comp.blueprint.attachments.iter().find(|a| a.id == piece.attachment_id)?;
                     let p = (inverse_rot * (hit.point - visual.translation)) / visual.scale;
-                    let sample = sdf.sample(p.to_array());
-                    ferracotta_core::SdfHit {
-                        position: p.to_array(),
-                        normal: (inverse_rot * hit.normal).normalize_or(Vec3::Y).to_array(),
-                        distance: p.distance(local_origin),
-                        spine_segment: sample.primary_segment,
-                        segment_t: sample.primary_t,
+                    let n_creature = (inverse_rot * hit.normal).normalize_or(Vec3::Y);
+                    let mut loc_off = piece_gtf.affine().inverse().transform_point3(hit.point);
+                    let (_, piece_world_rot, _) = piece_gtf.to_scale_rotation_translation();
+                    let n_unrot = piece_world_rot.inverse() * hit.normal.normalize_or(Vec3::Y);
+                    let mut loc_nrm = (n_unrot * Vec3::from_array(parent_att.scale)).normalize_or(Vec3::Z);
+                    if piece.mirrored {
+                        loc_off.x = -loc_off.x;
+                        loc_nrm.x = -loc_nrm.x;
                     }
+                    Some((
+                        p.distance(local_origin),
+                        HoverSnapTarget::Part {
+                            parent_attachment_id: piece.attachment_id,
+                            parent_mirrored: piece.mirrored,
+                            local_offset: loc_off.to_array(),
+                            local_normal: loc_nrm.to_array(),
+                            position: p.to_array(),
+                            normal: n_creature.to_array(),
+                        },
+                    ))
                 },
             )
         } else {
             None
         };
-        let surface = match (torso, head) {
-            (Some(t), Some(h)) if h.distance < t.distance => Some((h.distance, HoverSnapTarget::Converted(h))),
+        let surface = match (torso, host_hit) {
+            (Some(t), Some((hd, h))) if hd < t.distance => Some((hd, h)),
             (Some(t), _) => {
                 Some((t.distance, if imported { HoverSnapTarget::Converted(t) } else { HoverSnapTarget::Torso(t) }))
             }
-            (None, Some(h)) => Some((h.distance, HoverSnapTarget::Converted(h))),
+            (None, Some(h)) => Some(h),
             (None, None) => None,
         };
         if allow_limb {
@@ -1715,7 +1770,12 @@ fn handle_viewport_sculpt_and_snap(
             state.placing_part_id = None;
             return;
         };
-        let allow_head = desc.default_limb_chain.is_none() && !desc.id.starts_with("head-");
+        let recipe = state.tools.shelf.item(&part_id);
+        let is_whole_head = desc.id.starts_with("head-")
+            || recipe
+                .and_then(|r| r.part.design.tag.as_ref())
+                .is_some_and(|t| t.category == PartCategory::Head && t.kind == "Head");
+        let allow_head = desc.default_limb_chain.is_none() && !is_whole_head;
         let handles = joints::Handles { camera, view: cam_gtf, visual: &visual, pose: &pose };
         let mut chosen = handles.snap(&desc, cursor).or_else(|| {
             pick_surface(desc.default_limb_chain.is_none() || topology::tip_for(&desc).is_some(), allow_head, None)
@@ -1735,7 +1795,6 @@ fn handle_viewport_sculpt_and_snap(
             }
         }
         if let Some(snap) = chosen {
-            let recipe = state.tools.shelf.item(&part_id);
             let draft =
                 placement::draft(&bp_comp.blueprint, &sdf, &desc, recipe, snap.clone(), single || !state.tools.pair);
             // A drag that started on the tray always commits on release,
@@ -1785,7 +1844,7 @@ fn handle_viewport_sculpt_and_snap(
 
     if let Some(id) = state.dragging_attachment.filter(|_| !state.tools.copy_on_move) {
         let is_limb = bp_comp.blueprint.attachments.iter().any(|a| a.id == id && a.limb_chain.is_some());
-        let allow_head = !is_limb && !head_surface_ids.contains(&id);
+        let allow_head = !is_limb && !part_host_ids.contains(&id);
         if pick_surface(!is_limb, allow_head, Some(id)).is_some() {
             *last_contact = Some(cursor);
         } else if last_contact.or(*drag_start).is_some_and(|p| p.distance(cursor) > 112. * ui_scale.max(0.68)) {
@@ -1827,13 +1886,14 @@ fn handle_viewport_sculpt_and_snap(
             if let Some(id) = moving_part.filter(|_| copying || unpair) {
                 let original = bp_comp.blueprint.attachments.iter().find(|a| a.id == id);
                 let is_limb = original.is_some_and(|a| a.limb_chain.is_some());
-                let allow_head = !is_limb && !head_surface_ids.contains(&id);
+                let allow_head = !is_limb && !part_host_ids.contains(&id);
                 let grip = pick_surface(!is_limb, allow_head, Some(id));
                 if grip.is_none() && (unpair || released) {
                     return;
                 }
                 let embed = original.map_or(0.02, |a| match a.anchor {
-                    AttachmentAnchor::SdfSurface { embed_depth, .. } => embed_depth,
+                    AttachmentAnchor::SdfSurface { embed_depth, .. }
+                    | AttachmentAnchor::PartSurface { embed_depth, .. } => embed_depth,
                     _ => 0.02,
                 });
                 match topology::commit(&mut bp_comp, &mut history, |bp| {
@@ -1843,11 +1903,12 @@ fn handle_viewport_sculpt_and_snap(
                         topology::duplicate(bp, id, false)?
                     };
                     if let Some(snap) = grip {
-                        let a = bp.attachments.iter_mut().find(|a| a.id == copy).unwrap();
-                        a.anchor = snap.anchor(&sdf, embed);
-                        if a.symmetry == SymmetryMode::BilateralX && state.selected_mirrored {
-                            topology::mirror(&mut a.anchor);
+                        let mut anchor = snap.anchor(&sdf, embed);
+                        let sym = bp.attachments.iter().find(|a| a.id == copy).unwrap().symmetry;
+                        if sym == SymmetryMode::BilateralX && state.selected_mirrored {
+                            topology::mirror_in(bp, &mut anchor);
                         }
+                        bp.attachments.iter_mut().find(|a| a.id == copy).unwrap().anchor = anchor;
                     }
                     Ok(copy)
                 }) {
@@ -1881,12 +1942,13 @@ fn handle_viewport_sculpt_and_snap(
             .attachments
             .iter()
             .any(|a| a.id == att_id && bp_comp.blueprint.design.region(a).is_some());
-        let allow_head = !is_limb_itself && !welded && !head_surface_ids.contains(&att_id);
+        let allow_head = !is_limb_itself && !welded && !part_host_ids.contains(&att_id);
         if let Some(snap) = pick_surface(!is_limb_itself && !welded, allow_head, Some(att_id)) {
             if let Some(index) = bp_comp.blueprint.attachments.iter().position(|a| a.id == att_id) {
                 let att = &bp_comp.blueprint.attachments[index];
                 let embed = match att.anchor {
-                    AttachmentAnchor::SdfSurface { embed_depth, .. } => embed_depth,
+                    AttachmentAnchor::SdfSurface { embed_depth, .. }
+                    | AttachmentAnchor::PartSurface { embed_depth, .. } => embed_depth,
                     _ => registry.catalog.get(&att.part_id).map_or(0.03, |d| d.default_embed_depth),
                 };
                 let mut anchor = snap.anchor(&sdf, embed);
@@ -1896,7 +1958,7 @@ fn handle_viewport_sculpt_and_snap(
                     }
                 }
                 if att.symmetry == SymmetryMode::BilateralX && state.selected_mirrored {
-                    topology::mirror(&mut anchor);
+                    topology::mirror_in(&bp_comp.blueprint, &mut anchor);
                 }
                 if att.anchor != anchor {
                     if drag_start.take().is_some() {
@@ -2446,17 +2508,10 @@ fn draw_studio_gizmos(
         if !is_selected && !is_hovered {
             continue;
         }
-        let points: Vec<([f32; 3], [f32; 3], bool)> = if matches!(att.anchor, AttachmentAnchor::LimbJoint { .. }) {
-            resolve_limb_joint_points(&bp_comp.blueprint, &pose, &att.anchor, att.symmetry)
-                .into_iter()
-                .map(|p| (p.position, p.normal, p.mirrored))
-                .collect()
-        } else {
-            sdf.resolve_anchor_scaled(&att.anchor, att.symmetry, att.scale)
-                .into_iter()
-                .map(|p| (p.position, p.normal, p.mirrored))
-                .collect()
-        };
+        let points: Vec<([f32; 3], [f32; 3], bool)> = resolve_attachment_points(&bp_comp.blueprint, &sdf, &pose, att)
+            .into_iter()
+            .map(|p| (p.position, p.normal, p.mirrored))
+            .collect();
 
         for (pos, _, mirrored) in points {
             let wp = world(pos);

@@ -242,7 +242,7 @@ impl Baker<'_, '_> {
     }
 }
 
-fn clearance(bp: &CreatureBlueprint, sdf: &SpineSdf) -> [Vec4; 8] {
+fn clearance(bp: &CreatureBlueprint, sdf: &SpineSdf, pose: &SolvedCreaturePose) -> [Vec4; 8] {
     let mut spheres = [Vec4::ZERO; 8];
     let mut next = spheres.iter_mut();
     for role in [PartRole::Mouth, PartRole::ChemicalSensor, PartRole::VisionOrgan] {
@@ -265,7 +265,7 @@ fn clearance(bp: &CreatureBlueprint, sdf: &SpineSdf) -> [Vec4; 8] {
                 _ => (0.052, 0.028, 0.105),
             };
             let radius = (r * att.scale.iter().sum::<f32>() / 3.).clamp(lo, hi);
-            for pt in sdf.resolve_anchor_scaled(&att.anchor, att.symmetry, att.scale) {
+            for pt in resolve_attachment_points(bp, sdf, pose, att) {
                 let Some(s) = next.next() else { return spheres };
                 *s = Vec3::from_array(pt.position).extend(radius);
             }
@@ -384,7 +384,8 @@ pub(super) fn sync_creature_blueprints(
                 .collect();
         }
         let finish = bake.surface(&bp.coat);
-        let fur = if tier.layers() > 0 { bake.shell_material(&bp.coat, clearance(bp, &sdf), instanced) } else { None };
+        let fur =
+            if tier.layers() > 0 { bake.shell_material(&bp.coat, clearance(bp, &sdf, &pose), instanced) } else { None };
         bake.install(&mut piece, body, finish, fur, tier.layers(), instanced);
         let shared = piece.skin.as_ref().filter(|_| !regions.is_empty()).cloned();
         parts.insert(PartKey::Body, piece);
@@ -402,7 +403,7 @@ pub(super) fn sync_creature_blueprints(
                     piece.skin = Some(skin.clone());
                     bake.commands.entity(piece.entity).insert((skin.bones.clone(), NoAutoAabb, skin.bounds));
                     let fur = if grows && tier.layers() > 0 {
-                        bake.shell_material(&coat, clearance(bp, &sdf), instanced)
+                        bake.shell_material(&coat, clearance(bp, &sdf, &pose), instanced)
                     } else {
                         None
                     };
@@ -444,25 +445,21 @@ pub(super) fn sync_creature_blueprints(
                 }
                 continue;
             }
-            let mounted = matches!(att.anchor, AttachmentAnchor::LimbJoint { .. });
-            let points: Vec<_> = if mounted {
-                resolve_limb_joint_points(bp, &pose, &att.anchor, att.symmetry)
-                    .into_iter()
-                    .map(|p| (p.position, p.normal, p.mirrored))
-                    .collect()
-            } else {
-                sdf.resolve_anchor_scaled(&att.anchor, att.symmetry, att.scale)
-                    .into_iter()
-                    .map(|p| (p.position, p.normal, p.mirrored))
-                    .collect()
-            };
+            let mounted = bp.is_limb_mounted(att);
+            let points: Vec<_> = resolve_attachment_points(bp, &sdf, &pose, att)
+                .into_iter()
+                .map(|p| (p.position, p.normal, p.mirrored))
+                .collect();
             let external = bake.registry.catalog.get(id).and_then(|d| d.external_asset.clone());
             for (position, normal, mirrored) in points {
                 let key = PartKey::Part(att.id, mirrored);
                 let mut piece = bake.piece(root, &mut old, key, external.is_some(), false);
                 piece.rest = attachment_transform(att, position, normal, mirrored);
                 piece.mounted = mounted;
-                piece.follow = (!mounted).then(|| sdf.sample(position));
+                piece.follow = (!mounted).then(|| {
+                    let root_p = resolve_attachment_root_position(bp, &sdf, &pose, att, mirrored).unwrap_or(position);
+                    sdf.sample(root_p)
+                });
                 if let Some(path) = &external {
                     bake.commands
                         .entity(piece.entity)

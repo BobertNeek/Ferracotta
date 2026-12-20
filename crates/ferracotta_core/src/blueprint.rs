@@ -173,6 +173,21 @@ pub enum AttachmentAnchor {
         #[serde(default)]
         parent_mirrored: bool,
     },
+    /// Anchored directly onto a rigid (non-limb) parent attachment's local mesh frame
+    /// (e.g. eyes, ears, mouths, noses, horns, or hair mounted on a sculpted head).
+    PartSurface {
+        parent_attachment_id: u32,
+        /// Surface point in the parent attachment's unscaled, un-mirrored local mesh space.
+        local_offset: [f32; 3],
+        /// Unit outward surface normal in the parent attachment's unscaled, un-mirrored local mesh space.
+        local_normal: [f32; 3],
+        /// Positive embeds slightly into the parent surface; negative floats outward.
+        #[serde(default = "default_embed_depth")]
+        embed_depth: f32,
+        /// Which side of a bilateral parent part was selected (preserved for `SymmetryMode::Single`).
+        #[serde(default)]
+        parent_mirrored: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -584,7 +599,7 @@ impl CreatureBlueprint {
                     || att.design.source.is_some()
                     || att.limb_chain.is_some()
                     || att.symmetry != SymmetryMode::Single
-                    || matches!(att.anchor, AttachmentAnchor::LimbJoint { .. }))
+                    || matches!(att.anchor, AttachmentAnchor::LimbJoint { .. } | AttachmentAnchor::PartSurface { .. }))
             {
                 return Err(BlueprintError::InvalidAttachment { id: att.id, field: "welded region" });
             }
@@ -663,6 +678,51 @@ impl CreatureBlueprint {
                     }
                     if !is_valid_dir(*radial_dir, 1.0e-4) {
                         return Err(BlueprintError::InvalidAttachment { id: att.id, field: "anchor.radial_dir" });
+                    }
+                }
+                AttachmentAnchor::PartSurface {
+                    parent_attachment_id, local_offset, local_normal, embed_depth, ..
+                } => {
+                    if att.limb_chain.is_some() {
+                        return Err(BlueprintError::InvalidAttachment { id: att.id, field: "anchor.limb_on_part" });
+                    }
+                    let Some(parent) =
+                        self.attachments.iter().find(|p| p.id == *parent_attachment_id && p.id != att.id)
+                    else {
+                        return Err(BlueprintError::InvalidAttachment {
+                            id: att.id,
+                            field: "anchor.parent_attachment_id",
+                        });
+                    };
+                    if parent.limb_chain.is_some() || self.design.region(parent).is_some() {
+                        return Err(BlueprintError::InvalidAttachment {
+                            id: att.id,
+                            field: "anchor.parent_part_surface",
+                        });
+                    }
+                    let mut seen = BTreeSet::new();
+                    seen.insert(att.id);
+                    let mut cur = parent;
+                    for _ in 0..=self.attachments.len() {
+                        if !seen.insert(cur.id) {
+                            return Err(BlueprintError::InvalidAttachment { id: att.id, field: "anchor.part_cycle" });
+                        }
+                        let Some(next_id) = Self::attachment_parent_id(cur) else {
+                            break;
+                        };
+                        let Some(next) = self.attachments.iter().find(|p| p.id == next_id) else {
+                            break;
+                        };
+                        cur = next;
+                    }
+                    if !all_finite(*local_offset) || local_offset.iter().any(|c| c.abs() > MAX_COORD_EXTENT) {
+                        return Err(BlueprintError::InvalidAttachment { id: att.id, field: "anchor.local_offset" });
+                    }
+                    if !is_valid_dir(*local_normal, 1.0e-4) {
+                        return Err(BlueprintError::InvalidAttachment { id: att.id, field: "anchor.local_normal" });
+                    }
+                    if !embed_depth.is_finite() || !(-0.25..=0.25).contains(embed_depth) {
+                        return Err(BlueprintError::InvalidAttachment { id: att.id, field: "anchor.embed_depth" });
                     }
                 }
             }
@@ -842,6 +902,23 @@ impl CreatureBlueprint {
                         hash_f32(&mut hasher, c);
                     }
                 }
+                AttachmentAnchor::PartSurface {
+                    parent_attachment_id,
+                    local_offset,
+                    local_normal,
+                    embed_depth,
+                    parent_mirrored,
+                } => {
+                    hasher.update(&[4u8, u8::from(*parent_mirrored)]);
+                    hasher.update(&parent_attachment_id.to_le_bytes());
+                    for c in *local_offset {
+                        hash_f32(&mut hasher, c);
+                    }
+                    for c in *local_normal {
+                        hash_f32(&mut hasher, c);
+                    }
+                    hash_f32(&mut hasher, *embed_depth);
+                }
             }
             match &att.limb_chain {
                 None => {
@@ -902,9 +979,57 @@ impl CreatureBlueprint {
         })
     }
 
-    /// Exact runtime instance count spawned for `att`, accounting for parent limb multiplicity
-    /// when anchored via `AttachmentAnchor::LimbJoint`.
+    /// Return the direct parent attachment ID for `LimbJoint` or `PartSurface` anchors.
+    pub fn attachment_parent_id(att: &ModularAttachment) -> Option<u32> {
+        match att.anchor {
+            AttachmentAnchor::LimbJoint { parent_attachment_id, .. }
+            | AttachmentAnchor::PartSurface { parent_attachment_id, .. } => Some(parent_attachment_id),
+            _ => None,
+        }
+    }
+
+    /// Return the transitive set of all `LimbJoint` and `PartSurface` descendant IDs of `root_id`.
+    pub fn attachment_descendants(&self, root_id: u32) -> BTreeSet<u32> {
+        let mut out = BTreeSet::new();
+        let mut stack = vec![root_id];
+        while let Some(pid) = stack.pop() {
+            for att in &self.attachments {
+                if Self::attachment_parent_id(att) == Some(pid) && out.insert(att.id) {
+                    stack.push(att.id);
+                }
+            }
+        }
+        out
+    }
+
+    /// Return true if `att` is anchored directly on a limb or on a `PartSurface` chain rooted on a limb.
+    pub fn is_limb_mounted(&self, att: &ModularAttachment) -> bool {
+        let mut cur = att;
+        for _ in 0..=self.attachments.len() {
+            match cur.anchor {
+                AttachmentAnchor::LimbJoint { .. } => return true,
+                AttachmentAnchor::PartSurface { parent_attachment_id, .. } => {
+                    let Some(next) = self.attachments.iter().find(|p| p.id == parent_attachment_id) else {
+                        return false;
+                    };
+                    cur = next;
+                }
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    /// Exact runtime instance count spawned for `att`, accounting for parent multiplicity
+    /// when anchored via `AttachmentAnchor::LimbJoint` or `AttachmentAnchor::PartSurface`.
     pub fn resolved_instance_count(&self, att: &ModularAttachment) -> usize {
+        self.resolved_instance_count_inner(att, 0)
+    }
+
+    fn resolved_instance_count_inner(&self, att: &ModularAttachment, depth: usize) -> usize {
+        if depth > MAX_ATTACHMENTS {
+            return 0;
+        }
         match &att.anchor {
             AttachmentAnchor::LimbJoint { parent_attachment_id, .. } => {
                 let Some(parent) =
@@ -917,6 +1042,21 @@ impl CreatureBlueprint {
                     SymmetryMode::Single => 1,
                     SymmetryMode::Centerline => parent_count,
                     SymmetryMode::BilateralX => 2,
+                }
+            }
+            AttachmentAnchor::PartSurface { parent_attachment_id, .. } => {
+                let Some(parent) = self.attachments.iter().find(|p| p.id == *parent_attachment_id && p.id != att.id)
+                else {
+                    return 0;
+                };
+                let parent_count = self.resolved_instance_count_inner(parent, depth + 1);
+                if parent_count == 0 {
+                    return 0;
+                }
+                match att.symmetry {
+                    SymmetryMode::Single => 1,
+                    SymmetryMode::Centerline => parent_count,
+                    SymmetryMode::BilateralX => parent_count.max(2),
                 }
             }
             _ => att.instance_count(),

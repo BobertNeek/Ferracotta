@@ -621,9 +621,10 @@ impl SpineSdf {
                     mirrored: false,
                 }
             }
-            AttachmentAnchor::LimbJoint { .. } => {
-                // LimbJoint attachments are resolved dynamically against solved IK limb bones
-                // (see `ik::resolve_limb_joint_points`). Return empty here for torso-only queries.
+            AttachmentAnchor::LimbJoint { .. } | AttachmentAnchor::PartSurface { .. } => {
+                // LimbJoint and PartSurface attachments are resolved dynamically
+                // (see `ik::resolve_attachment_points` / `ik::resolve_limb_joint_points`).
+                // Return empty here for torso-only queries.
                 return Vec::new();
             }
         };

@@ -287,17 +287,10 @@ fn portrait_at(bp: &CreatureBlueprint, size: usize, backdrop: Option<&StudioThem
             }
             continue;
         }
-        let anchors: Vec<_> = if matches!(a.anchor, AttachmentAnchor::LimbJoint { .. }) {
-            resolve_limb_joint_points(bp, &pose, &a.anchor, a.symmetry)
-                .into_iter()
-                .map(|p| (p.position, p.normal, p.mirrored))
-                .collect()
-        } else {
-            sdf.resolve_anchor_scaled(&a.anchor, a.symmetry, a.scale)
-                .into_iter()
-                .map(|p| (p.position, p.normal, p.mirrored))
-                .collect()
-        };
+        let anchors: Vec<_> = resolve_attachment_points(bp, &sdf, &pose, a)
+            .into_iter()
+            .map(|p| (p.position, p.normal, p.mirrored))
+            .collect();
         let mut m = match &a.design.source {
             Some(src) => src.bake(&[], &coat),
             None => bake_procedural_part_mesh(&a.part_id, a.role, &coat),
