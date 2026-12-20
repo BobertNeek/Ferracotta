@@ -2,6 +2,9 @@
 
 Pull requests, weird edge-case creatures, and crisp bug reports are all welcome. For bugs, tell us which starter you used, what you changed, and what broke — plus your OS, GPU (for rendering issues), and `ferracotta --version`. Only attach models or original PNG creature cards you have permission to share, since cards carry embedded meshes.
 
+Report security issues through [private reporting](SECURITY.md). Review the
+[release checks](docs/releasing.md) before changing manifests or publishing.
+
 ## Run from source
 
 Install [rustup](https://rustup.rs/) and the [platform packages for Bevy](https://github.com/bevyengine/bevy/blob/v0.20.1/docs/linux_dependencies.md). The repository selects Rust 1.100.1 with rustfmt and Clippy through `rust-toolchain.toml`. The first build compiles Bevy 0.20.1. The repository includes the art, fonts, shaders and example card.

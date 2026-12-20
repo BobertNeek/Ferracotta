@@ -1,0 +1,83 @@
+# Releasing the three Ferracotta crates
+
+Use this repository for crates.io releases. The two crates bundled with
+A-Life are private copies with registry publication disabled.
+
+## Check a candidate without publishing
+
+Prepare all three crates and their internal dependency requirements at the
+same version. Keep the migration notes, [host examples](embedding.md),
+[installation guide](../README.md) and packaged READMEs in sync.
+Compare public APIs with the crates.io sources. The 0.1.0 packages record
+[96edcbd2](https://github.com/BobertNeek/Ferracotta/commit/96edcbd2a74537022f6bbac101f79bfc8c8859ec)
+and the historical tag points to a different commit. Leave that tag intact.
+
+Run these commands on a clean commit with Python 3.11+, the pinned Rust
+toolchain, [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit)
+and the native Bevy build dependencies installed. They do not upload crates.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+python scripts/test_check_release.py
+cargo package --workspace --locked --list
+python scripts/check_release.py --test
+cargo publish --workspace --locked --dry-run
+```
+
+The check compares the unpacked sources with tracked files and verifies
+version requirements, license files and Cargo's source revision for every
+archive. It tests the archives as a separate workspace and compiles both
+Tidepool menus against the local release candidates. Missing repository-only
+fixtures must fail the test. Check the actual list for unintended artwork,
+credentials, machine paths and private data. Review unmaintained dependencies
+separately. Vulnerabilities, unsound packages and yanked versions fail CI.
+
+## Configure access
+
+Use [crates.io Trusted Publishing](https://crates.io/docs/trusted-publishing)
+for each crate. Register GitHub owner `BobertNeek`, repository `Ferracotta`,
+workflow filename `publish.yml` and environment `crates-io`. The workflow
+uses a temporary OIDC credential and does not need a repository API token.
+Keep required approval and the version-tag restriction on that environment.
+For a single maintainer, self-review must be available for the manual approval.
+Keep admin bypass disabled.
+
+Review owners, MFA and recovery access before releasing. Retire unused
+publishing tokens. Consider trusted-only mode after confirming a successful
+trusted release and a recovery path.
+
+## Authorize a release
+
+Only after approval, create a new annotated version tag such as `v0.2.0`
+on the reviewed commit on main. Never retarget a published tag. Select the
+tag in **Actions → Publish crates → Run workflow** and enter the same full tag
+as confirmation. Pushing a branch or tag alone cannot publish.
+
+The read-only job checks tag identity and main ancestry, runs CI, audits
+the archives and performs a full Cargo dry run. Review the printed SHA-256
+checksums and commit before approving the protected job. A fresh runner
+repackages and compares all checksums before requesting an OIDC token.
+The upload skips a second compilation so dependency build scripts do not
+run with that token. Cargo publishes the workspace in dependency order.
+
+If an upload is interrupted, check which versions reached the registry
+before attempting recovery. Published versions cannot be overwritten.
+Keep working releases available while investigating.
+
+## Verify after publication
+
+Wait for all three versions to appear in the registry. For version 0.2.0,
+use a clean install directory and an empty Cargo target directory. Check
+that both launchers were installed and the CLI reports the intended version.
+
+```sh
+cargo install --locked --version '=0.2.0' --root ./target/registry-check ferracotta
+./target/registry-check/bin/ferracotta --version
+python scripts/starter.py --registry
+```
+
+The starter builds the two menus against the registry with no local patches.
+Its output directory must be free of an earlier starter archive. Test Studio
+and the two menus before distributing desktop downloads. Update the source
+installation notes and link the new release only once it exists.

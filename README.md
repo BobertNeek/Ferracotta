@@ -12,7 +12,7 @@ Pull out a spine, snap on built-in parts or import your own 3D models (`.blend`,
 
 Run **Ferracotta Studio** as a standalone desktop app, export rigged glTF/GLB and Blender files, or drop **`bevy_ferracotta`** into a **Bevy 0.20.1** game as a runtime renderer or a completely reskinned, white-label character creator.
 
-[Website](https://bobertneek.github.io/Ferracotta/) · [Download Studio](https://github.com/BobertNeek/Ferracotta/releases/latest) · [Embed in a Bevy game](docs/embedding.md) · [Controls & Blender](docs/studio.md) · [CLI & Scripting](CLI.md) · [Share creatures](https://github.com/BobertNeek/Ferracotta/discussions)
+[Website](https://bobertneek.github.io/Ferracotta/) · [Download Studio](https://github.com/BobertNeek/Ferracotta/releases/latest) · [Embed in a Bevy game](docs/embedding.md) · [Controls & Blender](docs/studio.md) · [CLI & Scripting](CLI.md) · [Share creatures](https://github.com/BobertNeek/Ferracotta/discussions) · [Security](SECURITY.md)
 
 ![Ferracotta Studio animated demo: sculpting Kilnivore, ceramic glaze makeover, baby life-stage form, volumetric shell fur, live procedural IK walk, and the unbranded neutral theme](docs/demo.gif)
 
@@ -43,17 +43,20 @@ No Rust, Bevy, or Blender needed for the desktop downloads. Each package include
 
 Platform notes and checksums live in [Install Studio](docs/studio.md#install-studio).
 
-With Rust 1.100.1 and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.20.1/docs/linux_dependencies.md) installed, install the v0.1.0 release from crates.io or build the latest `main` branch (with live 3D part previews, floor grounding, and the full tray including [example creatures](examples/creatures/)):
+**0.2.0 is in preparation.** The published 0.1.0 plugin targets Bevy 0.18.
+This branch uses Bevy 0.20.1. See [Migrating to 0.2](docs/migrating-to-0.2.md)
+for API changes and versioned install commands.
+
+With Rust 1.100.1 and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.20.1/docs/linux_dependencies.md)
+installed, run the following from a checkout of the repository.
 
 ```sh
-# Released v0.1.0 (crates.io)
-cargo install --locked ferracotta
+cargo install --locked --path crates/ferracotta
 ferracotta-studio
-
-# Latest main branch (GitHub)
-cargo install --locked --git https://github.com/BobertNeek/Ferracotta ferracotta
-ferracotta
 ```
+
+To install directly from main, use
+`cargo install --locked --git https://github.com/BobertNeek/Ferracotta ferracotta`.
 
 Every editing tool works with the mouse — shortcuts are optional and listed in [Controls & Blender](docs/studio.md).
 

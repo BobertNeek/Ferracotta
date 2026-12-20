@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 readme = "README.md"
+include = [
+    "Cargo.toml", "LICENSE-*", "README.md", "src/**/*.rs", "examples/*.rs",
+    "src/editor/*_blender.py", "src/editor/fonts/FiraSans-*.ttf",
+    "src/editor/fonts/FiraSans-License.txt", "src/shaders/*.wesl",
+]
 description = "Spore-style 3D creature creator and runtime plugin for Bevy — procedural SDF meshes, fur shells, IK animation, rigged glTF, and embeddable editor"
 keywords = ["bevy", "bevy-plugin", "creature-creator", "gamedev", "procedural-animation"]
 categories = ["game-development", "graphics", "rendering", "gui"]
@@ -30,12 +35,12 @@ editor = [
 # also resolves system clipboard packages that Studio doesn't use.
 bevy_winit = { version = "0.20.1", default-features = false, features = ["x11", "wayland"], optional = true }
 blake3 = "1.8"
-ferracotta_core = { version = "0.1.0", path = "../ferracotta_core" }
+ferracotta_core = { version = "0.2.0", path = "../ferracotta_core" }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"], optional = true }
 png = "0.18"
 rfd = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
-serde_json = { version = "1", optional = true }
+serde_json = { version = "1.0.157", optional = true }
 bevy = { workspace = true, features = [
     "bevy_log",
     "bevy_core_pipeline",

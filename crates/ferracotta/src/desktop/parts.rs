@@ -691,7 +691,7 @@ mod tests {
         };
         assert!(matches!(prepare(&inspect_opts, false, &StudioTheme::default()).unwrap(), Launch::Done));
         // Also verify standalone `.fpart` export from a creature card with source meshes (`source.is_some()`).
-        let pip_card = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/creatures/Pip.png");
+        let pip_card = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/creatures/Pip.png");
         let pip_fpart = dir.join("pip_part.fpart");
         let pip_export = Options {
             input: Some(pip_card),
@@ -743,14 +743,16 @@ mod tests {
         assert!(lib_err.contains("not a directory"), "{lib_err}");
 
         // Missing parent on --export and --bundle fails preflight without creating Parts/.
-        let pip_card = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/creatures/Pip.png");
+        let pip_card = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/creatures/Pip.png");
+        assert!(pip_card.is_file(), "Pip must ship with the CLI");
+        let missing_parent = format!("Parent directory {} does not exist", dir.join("missing_parent").display());
         let missing_export = Options {
             input: Some(pip_card.clone()),
             export: Some(dir.join("missing_parent/out.png")),
             library: Some(lib_root.clone()),
             ..Default::default()
         };
-        assert!(prepare(&missing_export, false, &StudioTheme::default()).is_err());
+        assert_eq!(prepare(&missing_export, false, &StudioTheme::default()).err().unwrap(), missing_parent);
         assert!(!lib_root.join("Parts").exists());
 
         let missing_bundle = Options {
@@ -759,7 +761,7 @@ mod tests {
             library: Some(lib_root.clone()),
             ..Default::default()
         };
-        assert!(prepare(&missing_bundle, false, &StudioTheme::default()).is_err());
+        assert_eq!(prepare(&missing_bundle, false, &StudioTheme::default()).err().unwrap(), missing_parent);
         assert!(!lib_root.join("Parts").exists());
 
         // Non-empty showcase folder fails preflight before mutating library.
@@ -776,23 +778,27 @@ mod tests {
             false,
             &StudioTheme::default(),
         );
-        assert!(showcase_err.is_err());
+        assert_eq!(showcase_err.err().as_deref(), Some("Choose an empty showcase folder"));
         assert!(!lib_root.join("Parts").exists());
 
         // --sheet refuses overwrite & missing parent, and --apply on a directory fails with path.
         let existing_sheet = dir.join("exists.png");
         std::fs::write(&existing_sheet, b"old").unwrap();
-        assert!(prepare(
+        let overwrite = prepare(
             &Options {
                 starter: Some("blank".into()),
-                sheet: Some(existing_sheet),
+                sheet: Some(existing_sheet.clone()),
                 library: Some(lib_root.clone()),
                 ..Default::default()
             },
             false,
-            &StudioTheme::default()
-        )
-        .is_err());
+            &StudioTheme::default(),
+        );
+        assert_eq!(
+            overwrite.err().unwrap(),
+            format!("Choose a new destination. {} already exists", existing_sheet.display())
+        );
+        assert_eq!(std::fs::read(&existing_sheet).unwrap(), b"old");
 
         let apply_dir_err = prepare(
             &Options {

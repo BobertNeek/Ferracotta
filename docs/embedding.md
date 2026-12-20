@@ -18,7 +18,7 @@ The [complete game example](../crates/bevy_ferracotta/examples/game.rs) includes
 
 ## Add the editor to a game
 
-For Bevy 0.20.1, run this in your game's directory.
+For Bevy 0.20.1, use the Git source below while 0.2.0 is in preparation. Once published, use `cargo add bevy_ferracotta@0.2.0 --features editor`. See [Migrating to 0.2](migrating-to-0.2.md).
 
 ```sh
 cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --features editor
@@ -102,7 +102,7 @@ For a game about collecting horns, keep Build enabled and set `"part_ids": ["hor
 | `palette` | unrestricted | Offer 1 to 32 RGB swatches for the four pigment channels. This replaces free color picking, brushes and material changes. It leaves existing colors alone until the player chooses a replacement. |
 | `forms` | true | Allow changing life stages. When off, a single-form input stays single-form and an existing family's other forms are preserved. |
 | `lighting` | true | Allow cycling the studio lights. |
-| `initial_view_degrees` | Studio default | Opening camera angle measured from the front. Set it to `0` for a portrait or `90` for a side view. Players can still orbit the model. Available on `main` after 0.1.0. |
+| `initial_view_degrees` | Studio default | Opening camera angle measured from the front. Set it to `0` for a portrait or `90` for a side view. Players can still orbit the model. Added in 0.2. |
 | `layer`, `camera_order` | 31, 100 | Reserve a nonzero render layer from 1 to 31 for this scene, with a camera above the game view. |
 
 The toolbar and shortcuts share the same restrictions. A part list controls additions. The game can still supply an existing character with other parts, and Build lets the player change or duplicate what's already attached. Disable Build for a fixed silhouette. A template governs the local editing UI. For multiplayer or unlocks, validate incoming saves on the server against your game rules.
@@ -111,7 +111,7 @@ The toolbar and shortcuts share the same restrictions. A part list controls addi
 
 A folder is useful while artists iterate. To ship a game with no user-editable menu settings, keep the template in the binary. This example gives players one new fin and three paint colors. The starter keeps its original parts.
 
-Run `cargo add serde_json`, put your matching `tidepool` folder in `assets/`, and place this function in `src/main.rs` or `src/creator.rs`. Call it once after `DefaultPlugins` in place of the directory loader. Use the same `StudioSession` controls as above.
+Run `cargo add serde_json@1.0.157`, put your matching `tidepool` folder in `assets/`, and place this function in `src/main.rs` or `src/creator.rs`. Call it once after `DefaultPlugins` in place of the directory loader. Use the same `StudioSession` controls as above.
 
 ```rust
 use bevy::prelude::*;

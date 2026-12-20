@@ -1,0 +1,59 @@
+name: Publish crates
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Choose the reviewed version tag as the ref and type its full name to confirm
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crates-io-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'BobertNeek/Ferracotta' &&
+      github.ref_type == 'tag' && inputs.confirm == github.ref_name
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    environment: crates-io
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Match every archive with the unprivileged build
+        env:
+          EXPECTED: ${{ needs.verify.outputs.digest }}
+          LC_ALL: C
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ -z "$(git status --porcelain)" ]]
+          cargo package --workspace --locked --no-verify --target-dir "$RUNNER_TEMP/packages"
+          cd "$RUNNER_TEMP/packages/package"
+          actual=$(sha256sum -- *.crate | sha256sum | cut -d' ' -f1)
+          [[ "$actual" == "$EXPECTED" ]]
+      - name: Request a short-lived crates.io token
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Upload the verified workspace
+        # All compilation and the full dry run happened in the read-only job.
+        # Do not run dependency build scripts with publishing credentials.
+        run: cargo publish --workspace --locked --no-verify
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

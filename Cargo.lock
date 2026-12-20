@@ -723,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "bevy_ferracotta"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bevy",
  "bevy_winit",
@@ -2258,7 +2258,7 @@ dependencies = [
 
 [[package]]
 name = "ferracotta"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bevy",
  "bevy_ferracotta",
@@ -2271,7 +2271,7 @@ dependencies = [
 
 [[package]]
 name = "ferracotta_core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "serde",

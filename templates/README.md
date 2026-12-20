@@ -8,7 +8,7 @@ Install Rust 1.100.1 and [Bevy's build dependencies](https://github.com/bevyengi
 
 If you have a packaged starter with a lockfile, extract it and open a terminal beside `Cargo.toml`.
 
-From GitHub, copy this folder and rename `Cargo.toml.in` to `Cargo.toml`. Leave off `--locked` for the first run. The manifest pins a version of the plugin that understands the included parts and camera settings.
+From GitHub, copy this folder and rename `Cargo.toml.in` to `Cargo.toml`. Leave off `--locked` for the first run. The source template pins the editor to a tested Git revision. After 0.2.0 is published, you can replace its `git` and `rev` keys with `version = "=0.2.0"` and keep `features = ["editor"]`. A starter built with `python scripts/starter.py --registry` already uses the exact published version.
 
 ```sh
 cargo run --locked --release
@@ -33,4 +33,4 @@ This version embeds Ripple, a single fin and three paint colors. It uses a neutr
 - In `src/creator.rs`, replace the sample player marker with yours. Put a `CreatureBlueprintComponent` on the player. Call `session.edit` from your menu or keep the **E** shortcut.
 - Take the outcome once. On acceptance, the example replaces the appearance on the same player. Save the accepted blueprint alongside your game data. Validate player-supplied saves separately.
 
-The [integration guide](https://github.com/BobertNeek/Ferracotta/blob/v0.1.0/docs/embedding.md) covers part lists, replacement icons, paint restrictions and the game camera.
+The [integration guide](https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md) covers part lists, replacement icons, paint restrictions and the game camera.

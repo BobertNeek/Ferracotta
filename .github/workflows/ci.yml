@@ -2,8 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
+  workflow_call:
+    outputs:
+      digest:
+        description: SHA-256 of the verified package checksums
+        value: ${{ jobs.check.outputs.digest }}
 
 permissions:
   contents: read
@@ -12,13 +17,32 @@ jobs:
   check:
     name: Format, clippy, and tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
+    outputs:
+      digest: ${{ steps.archives.outputs.digest }}
     env:
       CARGO_TERM_COLOR: always
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
+      - name: Install cargo-audit 0.23.0
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          tool=cargo-audit-x86_64-unknown-linux-gnu-v0.23.0
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/$tool.tgz" -o audit.tgz
+          echo 'b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  audit.tgz' | sha256sum --check
+          tar -xzf audit.tgz "$tool/cargo-audit"
+          echo "$RUNNER_TEMP/$tool" >> "$GITHUB_PATH"
+      - name: Check release safeguards
+        run: python3 scripts/test_check_release.py
       - name: Linux build dependencies
         run: |
           sudo apt-get update
@@ -35,6 +59,17 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Unit and doc tests
         run: cargo test --locked --workspace --all-features
+      - name: Check sources, audit packaged lockfiles and test the exported crates
+        id: archives
+        shell: bash
+        run: |
+          args=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then args=(--tag "$GITHUB_REF_NAME"); fi
+          python3 scripts/check_release.py --test --digest "$RUNNER_TEMP/digest" "${args[@]}"
+          echo "digest=$(cat "$RUNNER_TEMP/digest")" >> "$GITHUB_OUTPUT"
+      - name: Rehearse the workspace upload without credentials
+        if: github.ref_type == 'tag'
+        run: cargo publish --workspace --locked --dry-run
       - name: Render Studio and check material pipelines
         env:
           WGPU_BACKEND: vulkan
