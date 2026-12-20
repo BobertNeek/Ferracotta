@@ -24,6 +24,8 @@ For Bevy 0.20.1, run this in your game's directory.
 cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --features editor
 ```
 
+The editor supports both X11 and Wayland. If your game disables Bevy's default features, enable any extras it uses on its own `bevy` dependency. For example, add `bevy_state` for game states, `smaa_luts` for SMAA textures, or `system_clipboard` and `wayland` for native Wayland clipboard access.
+
 Use your own folder or copy the [matching Tidepool template](../templates/tidepool) to `assets/character_creator`. Keep the plugin and template on the same revision.
 
 ```rust

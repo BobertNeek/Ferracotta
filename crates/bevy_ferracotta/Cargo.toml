@@ -12,9 +12,10 @@ categories = ["game-development", "graphics", "rendering", "gui"]
 [features]
 default = []
 window = [
-    "bevy/default_app", "bevy/std", "bevy/bevy_winit", "bevy/multi_threaded",
-    "bevy/x11", "bevy/wayland", "bevy/png",
-    "bevy/tonemapping_luts", "bevy/smaa_luts", "bevy/zstd_c",
+    "bevy/std", "bevy/async_executor", "bevy/multi_threaded",
+    "bevy/bevy_asset", "bevy/reflect_auto_register",
+    "bevy/bevy_winit", "dep:bevy_winit",
+    "bevy/png", "bevy/tonemapping_luts", "bevy/zstd_rust",
 ]
 editor = [
     "window", "dep:tiny-skia", "dep:rfd", "dep:serde", "dep:serde_json",
@@ -25,6 +26,9 @@ editor = [
 ]
 
 [dependencies]
+# Enable both window backends directly. Bevy's top-level Wayland feature
+# also resolves system clipboard packages that Studio doesn't use.
+bevy_winit = { version = "0.20.1", default-features = false, features = ["x11", "wayland"], optional = true }
 blake3 = "1.8"
 ferracotta_core = { version = "0.1.0", path = "../ferracotta_core" }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"], optional = true }
