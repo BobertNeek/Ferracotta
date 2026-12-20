@@ -1,9 +1,9 @@
 # bevy_ferracotta
 
-Drop Spore-style 3D creatures — and optionally a full in-game character creator — into an existing **Bevy 0.18** game. The default runtime plugin bakes smooth-min SDF bodies, renders PBR coats and multi-layer volumetric fur shells, and drives GPU-skinned procedural IK animation. Your game keeps ownership of movement, collisions, saves, and input.
+Drop Spore-style 3D creatures — and optionally a full in-game character creator — into an existing **Bevy 0.20.1** game. The default runtime plugin bakes smooth-min SDF bodies, renders PBR coats and multi-layer volumetric fur shells, and drives GPU-skinned procedural IK animation. Your game keeps ownership of movement, collisions, saves, and input.
 
 ```sh
-cargo add bevy_ferracotta
+cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta
 ```
 
 Add the plugin after `DefaultPlugins`. Drop it into any scene with a 3D camera and light and **Kilnivore** walks right in:

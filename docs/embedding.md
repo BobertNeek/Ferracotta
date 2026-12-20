@@ -4,7 +4,7 @@ Give your players a full 3D creature creator without handing over your camera, s
 
 ## Try the example
 
-[Download the Bevy starter](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip) for a small game you can change. Install Rust and the [Bevy build dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md). Extract the ZIP, open a terminal beside `Cargo.toml` and run `cargo run --locked --release`. The [starter guide](../templates/README.md) shows how to switch between an editable theme folder and a fixed menu.
+Follow the [Tidepool starter guide](../templates/README.md) to build a standalone game with Bevy 0.20.1. It shows how to switch between an editable theme folder and a fixed menu.
 
 If you already have the Ferracotta source tree, you can run the in-repository example from the root.
 
@@ -18,13 +18,13 @@ The [complete game example](../crates/bevy_ferracotta/examples/game.rs) includes
 
 ## Add the editor to a game
 
-For Bevy 0.18, run this in your game's directory.
+For Bevy 0.20.1, run this in your game's directory.
 
 ```sh
-cargo add bevy_ferracotta --features editor
+cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --features editor
 ```
 
-Use your own folder or copy the `tidepool` folder from [the matching release](https://github.com/BobertNeek/Ferracotta/releases) to `assets/character_creator`. The [current template](../templates/tidepool) uses new parts and a camera setting that require the plugin from the same revision. With the latest source, use `cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --features editor`.
+Use your own folder or copy the [matching Tidepool template](../templates/tidepool) to `assets/character_creator`. Keep the plugin and template on the same revision.
 
 ```rust
 use bevy::prelude::*;
