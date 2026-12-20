@@ -22,11 +22,10 @@ jobs:
       - name: Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxi-dev libxrandr-dev
+          sudo apt-get install -y libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxi-dev libxrandr-dev libvulkan1 mesa-vulkan-drivers xvfb xauth
       - name: Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup default stable
+          rustup show active-toolchain
           rustc -vV
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -36,3 +35,11 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Unit and doc tests
         run: cargo test --locked --workspace --all-features
+      - name: Render Studio and check material pipelines
+        env:
+          WGPU_BACKEND: vulkan
+          WINIT_UNIX_BACKEND: x11
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          cargo build --locked --workspace --all-features --bin ferracotta
+          timeout 300s xvfb-run -a ./target/debug/ferracotta --size 720x480 --capture target/studio.png

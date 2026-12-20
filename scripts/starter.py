@@ -24,7 +24,7 @@ def main():
         app.mkdir()
         shutil.copy2(SOURCE / "Cargo.toml.in", app / "Cargo.toml")
         shutil.copy2(SOURCE / "README.md", app / "README.md")
-        for name in ("Cargo.lock", "LICENSE-MIT", "LICENSE-APACHE"):
+        for name in ("Cargo.lock", "rust-toolchain.toml", "LICENSE-MIT", "LICENSE-APACHE"):
             shutil.copy2(ROOT / name, app / name)
         for name in ("src", "tidepool"):
             shutil.copytree(SOURCE / name, app / name)

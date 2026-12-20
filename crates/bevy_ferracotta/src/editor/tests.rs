@@ -1,4 +1,9 @@
 use super::*;
+use bevy::input::{mouse::MouseScrollUnit, touch::TouchPhase};
+
+fn wheel(window: Entity, unit: MouseScrollUnit, y: f32) -> MouseWheel {
+    MouseWheel { window, unit, y, x: 0., phase: TouchPhase::Moved }
+}
 
 #[test]
 fn lower_lip_is_selectable_but_only_the_fixed_mouth_accepts_details() {
@@ -89,7 +94,7 @@ pub(super) fn pointer_fixture() -> (App, Entity, Entity, Vec2) {
     let mut camera = Camera::default();
     camera.computed.target_info =
         Some(bevy::camera::RenderTargetInfo { physical_size: UVec2::new(1280, 760), scale_factor: 1. });
-    camera.computed.clip_from_view = Mat4::perspective_infinite_reverse_rh(0.8, 1280. / 760., 0.1);
+    camera.computed.clip_from_view = bevy::math::proj::perspective_infinite_reverse(0.8, 1280. / 760., 0.1);
     let view = GlobalTransform::from(Transform::from_xyz(0., 0.7, -3.).looking_at(Vec3::Y * 0.7, Vec3::Y));
     let bp = CreatureBlueprint::preset_biped();
     let driver = CreatureAnimationDriver::default();
@@ -367,7 +372,7 @@ fn accurate_scrolling_resizes_only_the_current_joint_and_undo_groups_a_burst() {
     let dist = w.resource::<StudioOrbitCamera>().distance;
     let event = |w: &mut World, unit, y, p| {
         pointer(w, win, p, false);
-        w.write_message(MouseWheel { unit, y, x: 0., window: win });
+        w.write_message(wheel(win, unit, y));
         w.run_system(input).unwrap();
     };
     for _ in 0..8 {
@@ -389,7 +394,6 @@ fn accurate_scrolling_resizes_only_the_current_joint_and_undo_groups_a_burst() {
 
 #[test]
 fn zoom_modifier_and_help_leave_the_creature_and_history_alone() {
-    use bevy::input::mouse::MouseScrollUnit;
     let (mut app, win, actor, joint) = pointer_fixture();
     let w = app.world_mut();
     w.resource_mut::<StudioState>().select_tool(Tool::Body);
@@ -400,7 +404,7 @@ fn zoom_modifier_and_help_leave_the_creature_and_history_alone() {
     let baseline = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
     pointer(w, win, joint, false);
     let scroll = |w: &mut World| {
-        w.write_message(MouseWheel { unit: MouseScrollUnit::Pixel, x: 0., y: 40., window: win });
+        w.write_message(wheel(win, MouseScrollUnit::Pixel, 40.));
         w.run_system(input).unwrap();
         w.resource::<StudioOrbitCamera>().distance
     };
@@ -429,7 +433,7 @@ fn move_edits_arms_legs_and_head_shape_directly_while_background_scroll_zooms() 
     let baseline = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
     pointer(w, win, Vec2::new(980., 360.), false);
     let dist = w.resource::<StudioOrbitCamera>().distance;
-    w.write_message(MouseWheel { unit: bevy::input::mouse::MouseScrollUnit::Line, y: 1., x: 0., window: win });
+    w.write_message(wheel(win, MouseScrollUnit::Line, 1.));
     w.run_system(input).unwrap();
     assert!(w.resource::<StudioOrbitCamera>().distance < dist);
     assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, baseline);
@@ -484,7 +488,7 @@ fn move_edits_arms_legs_and_head_shape_directly_while_background_scroll_zooms() 
         _ => panic!(),
     };
     pointer(w, win, head_px, false);
-    w.write_message(MouseWheel { unit: bevy::input::mouse::MouseScrollUnit::Line, y: 1., x: 0., window: win });
+    w.write_message(wheel(win, MouseScrollUnit::Line, 1.));
     w.run_system(input).unwrap();
     let after_radius = match &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.core {
         BodyCore::SdfSpine { nodes, .. } => nodes[4].radius,
@@ -652,7 +656,7 @@ fn orbit_pan_and_wheel_respect_the_hud_and_deliberate_camera_placement() {
     assert_ne!(w.resource::<StudioOrbitCamera>().target, turned.target);
     assert!(w.resource::<StudioState>().tools.manual_view);
     w.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Middle);
-    w.write_message(MouseWheel { window: win, unit: bevy::input::mouse::MouseScrollUnit::Line, x: 0., y: -1. });
+    w.write_message(wheel(win, MouseScrollUnit::Line, -1.));
     w.run_system(input).unwrap();
     assert!(w.resource::<StudioOrbitCamera>().distance > initial.distance);
     assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, original);
@@ -733,7 +737,7 @@ fn picking_a_welded_arm_uses_its_pivot_instead_of_the_body_cage() {
     w.run_schedule(PostUpdate);
     let handles: Vec<_> = w.query::<(Entity, &Mesh3d)>().iter(w).map(|(e, m)| (e, m.0.clone())).collect();
     for (e, h) in handles {
-        let aabb = w.resource::<Assets<Mesh>>().get(&h).and_then(|mesh| mesh.compute_aabb());
+        let aabb = w.resource::<Assets<Mesh>>().get(&h).and_then(MeshAabb::get_aabb);
         w.get_mut::<ViewVisibility>(e).unwrap().set_visible();
         if let Some(bounds) = aabb {
             w.entity_mut(e).insert(bounds);
@@ -793,7 +797,7 @@ fn parts_attach_onto_premade_head_flat_surfaces() {
         .map(|(e, m)| (e, m.0.clone()))
         .collect();
     for (e, h) in head_handles {
-        let aabb = w.resource::<Assets<Mesh>>().get(&h).and_then(|mesh| mesh.compute_aabb());
+        let aabb = w.resource::<Assets<Mesh>>().get(&h).and_then(MeshAabb::get_aabb);
         w.get_mut::<ViewVisibility>(e).unwrap().set_visible();
         if let Some(aabb) = aabb {
             w.entity_mut(e).insert(aabb);

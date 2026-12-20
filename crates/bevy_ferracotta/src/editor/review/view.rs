@@ -207,7 +207,7 @@ impl View {
                 }
             }
             let mut pixels = Some(pixels);
-            let reused = self.handle.as_ref().and_then(|h| images.get_mut(h)).is_some_and(|img| {
+            let reused = self.handle.as_ref().and_then(|h| images.get_mut(h)).is_some_and(|mut img| {
                 let sz = img.texture_descriptor.size;
                 if sz.width == self.size.x && sz.height == self.size.y {
                     img.data = pixels.take();

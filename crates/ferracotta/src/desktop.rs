@@ -614,6 +614,30 @@ fn run_window(mut app: App, options: Options) -> Result<AppExit, String> {
     let Options { smoke, view, pose, phase, .. } = options;
     let output = options.capture.clone();
     let showcase_out = options.showcase.clone();
+    // A window can exit successfully even when a material failed to compile.
+    // Carry permanent errors back from the render thread for automated runs.
+    let shader_error = std::sync::Arc::new(std::sync::OnceLock::new());
+    if smoke || output.is_some() || showcase_out.is_some() {
+        use bevy::render::{
+            render_resource::{CachedPipelineState, PipelineCache},
+            Render, RenderApp, RenderSystems,
+        };
+        use bevy::shader::ShaderCacheError;
+
+        let failure = shader_error.clone();
+        let check = move |cache: Res<PipelineCache>| {
+            for pipeline in cache.pipelines() {
+                if let CachedPipelineState::Err(
+                    err @ (ShaderCacheError::ProcessShaderError(_) | ShaderCacheError::CreateShaderModule(_)),
+                ) = &pipeline.state
+                {
+                    failure.get_or_init(|| err.to_string());
+                    break;
+                }
+            }
+        };
+        app.sub_app_mut(RenderApp).add_systems(Render, check.in_set(RenderSystems::Cleanup));
+    }
     if let Some(path) = options.capture {
         if let Some(yaw) = view {
             app.world_mut().resource_mut::<StudioOrbitCamera>().yaw = yaw;
@@ -680,6 +704,9 @@ fn run_window(mut app: App, options: Options) -> Result<AppExit, String> {
     }
 
     let exit = app.run();
+    if let Some(err) = shader_error.get() {
+        return Err(err.clone());
+    }
     if exit.is_success() {
         if let Some(path) = output {
             if !is_valid_png(&path) {

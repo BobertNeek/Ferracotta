@@ -3,14 +3,14 @@
 [![CI](https://github.com/BobertNeek/Ferracotta/actions/workflows/ci.yml/badge.svg)](https://github.com/BobertNeek/Ferracotta/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/ferracotta)](https://crates.io/crates/ferracotta)
 [![Release](https://img.shields.io/github/v/release/BobertNeek/Ferracotta)](https://github.com/BobertNeek/Ferracotta/releases/latest)
-[![Bevy 0.18](https://img.shields.io/badge/Bevy-0.18-232326?logo=rust)](crates/bevy_ferracotta/README.md)
+[![Bevy 0.20.1](https://img.shields.io/badge/Bevy-0.20.1-232326?logo=rust)](crates/bevy_ferracotta/README.md)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-c85a32)](LICENSE-MIT)
 
 **A free, open-source Spore-style 3D creature creator and Bevy plugin written in Rust.**
 
 Pull out a spine, snap on built-in parts or import your own 3D models (`.blend`, `.glb`, `.obj`, `.fbx`), brush on volumetric fur shells, and hit Test Drive. The IK solver figures out how to walk on whatever anatomy you just built.
 
-Run **Ferracotta Studio** as a standalone desktop app, export rigged glTF/GLB and Blender files, or drop **`bevy_ferracotta`** into a **Bevy 0.18** game as a runtime renderer or a completely reskinned, white-label character creator.
+Run **Ferracotta Studio** as a standalone desktop app, export rigged glTF/GLB and Blender files, or drop **`bevy_ferracotta`** into a **Bevy 0.20.1** game as a runtime renderer or a completely reskinned, white-label character creator.
 
 [Website](https://bobertneek.github.io/Ferracotta/) · [Download Studio](https://github.com/BobertNeek/Ferracotta/releases/latest) · [Embed in a Bevy game](docs/embedding.md) · [Controls & Blender](docs/studio.md) · [CLI & Scripting](CLI.md) · [Share creatures](https://github.com/BobertNeek/Ferracotta/discussions)
 
@@ -27,7 +27,7 @@ Spore's creature creator shipped in 2008, stays locked in a proprietary binary, 
 - **5 linked life-stage forms & the Sculptiary** — Auto-generate and hand-edit *baby, adult female, adult male, pregnant,* and *elder* variants from one blueprint, then cross-breed any two creatures in the Sculptiary.
 - **Editable PNG creature cards** — Save a whole 5-form family (including imported meshes) inside an ordinary PNG portrait. Drop the PNG back into Studio or a Bevy game and it opens live.
 - **Blender & rigged glTF/GLB exchange** — Slice whole imported models into editable body parts in **Identify parts**, export `.blend` files, or export rigged `.glb` meshes with Walk and Greet clips without installing Blender.
-- **Embeddable, brand-free Bevy 0.18 character creator** — Keep the default smoked-brick kiln look, flip to neutral in one line, or lock players into your game's own palette, icons, starter creature, and approved parts.
+- **Embeddable, brand-free Bevy 0.20.1 character creator** — Keep the default smoked-brick kiln look, flip to neutral in one line, or lock players into your game's own palette, icons, starter creature, and approved parts.
 
 ## Try Studio right now
 
@@ -43,7 +43,7 @@ No Rust, Bevy, or Blender needed for the desktop downloads. Each package include
 
 Platform notes and checksums live in [Install Studio](docs/studio.md#install-studio).
 
-With Rust and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md) installed, install the v0.1.0 release from crates.io or build the latest `main` branch (with live 3D part previews, floor grounding, and the full 105-part tray including [example creatures](examples/creatures/)):
+With Rust 1.100.1 and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.20.1/docs/linux_dependencies.md) installed, install the v0.1.0 release from crates.io or build the latest `main` branch (with live 3D part previews, floor grounding, and the full tray including [example creatures](examples/creatures/)):
 
 ```sh
 # Released v0.1.0 (crates.io)
@@ -61,12 +61,12 @@ Every editing tool works with the mouse — shortcuts are optional and listed in
 
 ## Put a character creator inside your Bevy game
 
-Test it inside a standalone **Bevy 0.18** project before touching your own code. [Download the Bevy starter](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Bevy-starter.zip), unzip it, and run `cargo run --locked --release`. Press **E** to open the editor, make an edit, and accept or cancel — your camera, lighting, and world state stay untouched. Build with `--features fixed` to compile a custom part and three locked paint swatches straight into the game binary.
+Test it inside a standalone **Bevy 0.20.1** project before touching your own code. Follow the [Tidepool starter guide](templates/README.md) to build from source. Press **E** to open the editor, make an edit, and accept or cancel — your camera, lighting, and world state stay untouched. Build with `--features fixed` to compile a custom part and three locked paint swatches straight into the game binary.
 
-To add the in-game creator to an existing Bevy 0.18 project:
+To add the in-game creator to an existing Bevy 0.20.1 project:
 
 ```sh
-cargo add bevy_ferracotta --features editor
+cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --features editor
 ```
 
 Install your template once after `DefaultPlugins`, then open a session whenever your game enters character creation:
@@ -95,7 +95,7 @@ In code, `StudioTemplate::default()` keeps the smoked-brick kiln theme, `StudioT
 If players don't sculpt inside your game — you just want to load cards, render furred/skinned creatures, and drive procedural IK animations — skip the `editor` feature:
 
 ```sh
-cargo add bevy_ferracotta
+cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta
 ```
 
 Add `FerracottaRuntimePlugin` after `DefaultPlugins`. Your game brings the 3D camera, lights, movement, and physics:
@@ -119,7 +119,7 @@ That spawns Kilnivore. Swap `default()` for `CreatureBlueprintComponent::from_fi
 | Crate | What it does |
 | --- | --- |
 | [`ferracotta`](crates/ferracotta/README.md) | Standalone **Ferracotta Studio** desktop app + `ferracotta` CLI |
-| [`bevy_ferracotta`](crates/bevy_ferracotta/README.md) | Bevy 0.18 runtime plugin (PBR coats, fur shells, GPU skinning, IK) and optional `editor` feature |
+| [`bevy_ferracotta`](crates/bevy_ferracotta/README.md) | Bevy 0.20.1 runtime plugin (PBR coats, fur shells, GPU skinning, IK) and optional `editor` feature |
 | [`ferracotta_core`](crates/ferracotta_core/README.md) | Engine-agnostic pure-Rust SDF/Surface Nets mesher, IK solver, genetics, and rigged glTF/GLB exporter |
 
 There's also a minimal [host scene example](crates/bevy_ferracotta/examples/host.rs) with camera, lights, and animation driver.
