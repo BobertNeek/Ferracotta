@@ -446,6 +446,9 @@ pub fn bake_jaw(id: &str, coat: &CoatAppearance) -> Option<BakedMesh> {
     if let Some(profile) = super::companions::Smile::for_part(id) {
         return Some(super::companions::jaw(profile, accent, shade));
     }
+    if id == "mouth-lips" {
+        return Some(super::generic::lower_lip(shade));
+    }
     if id == "mouth-underbite" {
         return Some(imp::jaw(rgb_u8_to_srgb_f32(coat.primary_rgb), shade, accent));
     }
@@ -484,7 +487,7 @@ pub fn bake_jaw(id: &str, coat: &CoatAppearance) -> Option<BakedMesh> {
     Some(jaw)
 }
 
-pub(super) fn hand(tip: V3, forward: V3, r: f32, primary: V3, secondary: V3) -> BakedMesh {
+pub(super) fn hand(tip: V3, forward: V3, r: f32, primary: V3, secondary: V3, slender: bool) -> BakedMesh {
     let side = if tip[0] < 0.0 { -1.0 } else { 1.0 };
     let (thumb, palm) = hand_axes(forward, side);
     let point = |[x, y, z]: V3| add(add(scale(thumb, x), scale(palm, y)), scale(forward, z));
@@ -513,6 +516,20 @@ pub(super) fn hand(tip: V3, forward: V3, r: f32, primary: V3, secondary: V3) -> 
         part.recompute_bounds();
         m.append(&part);
     };
+    if slender {
+        let skin = lerp3(primary, secondary, 0.25);
+        let nail = lerp3(skin, [1., 0.88, 0.72], 0.53);
+        oval([0., 0., 0.55], [1.03, 0.52, 1.20], 0., 0., skin);
+        for (x, reach) in [(-0.96, 2.38), (-0.34, 2.91), (0.32, 3.18), (0.98, 2.87)] {
+            let spread = 0.26 * x;
+            let length = (reach - 1.02) * 0.5;
+            oval([x, 0.09, reach - length], [0.245, 0.26, length], 0.12, spread, skin);
+            oval([x * (1. + 0.20 * length), -0.054, reach - 0.31], [0.14, 0.075, 0.19], 0.12, spread, nail);
+        }
+        oval([1.10, 0.17, 0.78], [0.325, 0.33, 0.85], 0.23, 0.96, skin);
+        oval([1.69, 0.36, 1.35], [0.255, 0.255, 0.54], 0.18, 0.55, skin);
+        return m;
+    }
     oval([0., 0., 0.52], [1.21, 0.80, 1.34], 0., 0., coat);
     oval([0., 0.64, 0.59], [0.68, 0.18, 0.54], 0., 0., pad);
     for (x, reach) in [(-0.87, 1.64), (-0.32, 1.87), (0.29, 1.98), (0.87, 1.78)] {
@@ -594,7 +611,7 @@ mod tests {
         for dir in [[0.25, 0.91, -0.2], [0.0, -1.0, 0.0], [0.4, -0.2, -0.88]] {
             let make = |side: f32| {
                 let axis = normalize_or([side * dir[0], dir[1], dir[2]], [0., 1., 0.]);
-                hand([side * 0.31, 0.5, 0.], axis, 0.048, [0.6; 3], [0.2; 3])
+                hand([side * 0.31, 0.5, 0.], axis, 0.048, [0.6; 3], [0.2; 3], false)
             };
             let left = mirror_baked_mesh_x(&make(-1.));
             let right = make(1.);

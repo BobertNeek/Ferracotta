@@ -408,6 +408,20 @@ pub(super) fn bake_head(id: &str, coat: &CoatAppearance) -> Option<BakedMesh> {
     let pad_tint = lerp3(primary, secondary, 0.22);
 
     let mesh = match id {
+        "head-round" | "head-long" => {
+            let (center, radii) = if id == "head-long" {
+                ([0., 0.018, 0.228], [0.168, 0.193, 0.293])
+            } else {
+                ([0., 0.018, 0.151], [0.216, 0.216, 0.216])
+            };
+            bake_sdf_head(
+                [-0.26, -0.24, -0.11],
+                [0.26, 0.28, center[2] + radii[2] + 0.04],
+                36,
+                |p| sd_ellipsoid(p, center, radii),
+                |p, _| lerp3(primary, accent, 0.28 * smooth(0.03, -0.17, p[1])),
+            )
+        }
         "head-fox" => bake_sdf_head(
             [-0.31, -0.18, -0.11],
             [0.31, 0.30, 0.54],

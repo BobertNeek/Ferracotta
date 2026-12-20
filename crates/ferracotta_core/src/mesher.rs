@@ -13,6 +13,7 @@ use crate::sdf::SpineSdf;
 
 mod anatomy;
 mod companions;
+mod generic;
 mod heads;
 mod imp;
 mod kiln;
@@ -533,7 +534,11 @@ fn sculpt_part(part_id: &str, role: PartRole, coat: &CoatAppearance) -> BakedMes
     if let Some(head) = heads::bake_head(part_id, coat) {
         return head;
     }
+    if let Some(detail) = generic::sculpt(part_id, primary, secondary, accent, iris) {
+        return detail;
+    }
     match part_id {
+        "arm-fivefinger" => anatomy::hand([0.; 3], [0., 1., 0.], 0.04, primary, secondary, true),
         "mark-pearls" => companions::pearls(primary, accent),
         "ear-brush" => companions::ear(primary, secondary, accent),
         "ear-fan" => companions::fan(primary, secondary, iris),
@@ -1567,7 +1572,7 @@ pub fn bake_limb_with_tip(
                 }
                 m
             }
-            EndEffectorKind::Hand => anatomy::hand(tip, t_fwd, r, primary, secondary),
+            EndEffectorKind::Hand => anatomy::hand(tip, t_fwd, r, primary, secondary, id == "arm-fivefinger"),
             EndEffectorKind::Hoof => {
                 // Sculpted fetlock collar matching the shin end + flat-bottomed cloven two-toe dark keratin hoof.
                 let mut m = bake_ellipsoid(

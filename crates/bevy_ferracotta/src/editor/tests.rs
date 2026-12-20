@@ -1,5 +1,20 @@
 use super::*;
 
+#[test]
+fn face_details_only_snap_to_their_matching_features() {
+    use ferracotta_core::PartRole::*;
+    for id in ["brow-arch", "lash-fan"] {
+        assert!(accepts_detail(VisionOrgan, id));
+        assert!(!accepts_detail(Mouth, id));
+    }
+    for id in ["tooth-incisor", "tooth-fang", "tongue-round", "tongue-forked"] {
+        assert!(accepts_detail(Mouth, id));
+        assert!(!accepts_detail(VisionOrgan, id));
+    }
+    assert!(!accepts_detail(VisionOrgan, "ear-bear"));
+    assert!(!accepts_detail(Mouth, "mouth-lips"));
+}
+
 #[derive(Resource)]
 struct TestLibrary(blender::Temp);
 impl Drop for TestLibrary {

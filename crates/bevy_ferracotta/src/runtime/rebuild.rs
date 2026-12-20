@@ -88,6 +88,7 @@ impl Baker<'_, '_> {
                     | "ear-pointed"
                     | "ear-floppy"
                     | "ear-round"
+                    | "ear-bear"
                     | "ear-fennec"
                     | "ear-tuft"
                     | "wing-feathered"

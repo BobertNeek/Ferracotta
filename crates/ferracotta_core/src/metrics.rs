@@ -162,8 +162,7 @@ pub fn analyze_morphology(blueprint: &CreatureBlueprint, catalog: &PartCatalog) 
 
         armor_raw += armor_w * copies as f32;
         // Only true aerodynamic wings grant airborne lift/glide (keep aquatic fins/flippers/slime separate).
-        let is_aerial_wing = matches!(att.part_id.as_str(), "wing-feathered" | "wing-bat")
-            || (att.role == PartRole::WingOrFin && !is_aquatic_fin);
+        let is_aerial_wing = att.part_id.starts_with("wing-") || (att.role == PartRole::WingOrFin && !is_aquatic_fin);
         if is_aerial_wing {
             lift_raw += lift_w * copies as f32;
         }
@@ -311,10 +310,10 @@ pub fn analyze_morphology(blueprint: &CreatureBlueprint, catalog: &PartCatalog) 
                 aquatic_propulsion_raw += 0.30 * scaled_copies;
             }
             "crest-dorsal" | "tail-plume" | "tail-brush" | "tail-scroll" | "wing-feathered" | "wing-bat"
-            | "horn-curved" | "horn-straight" | "horn-antler" | "horn-rhino" | "horn-tusk" | "horn-crown"
-            | "horn-cinder" | "ear-pointed" | "ear-fennec" | "ear-frill" | "ear-tuft" | "ear-fan" | "ear-brush"
-            | "ear-imp" | "shell-spiral" | "shell-spiked" | "shell-kiln" | "antennae-feeler" | "glow-bulb"
-            | "tuft-forelock" | "tuft-bib" | "mark-pearls" => {
+            | "wing-dragonfly" | "wing-butterfly" | "horn-curved" | "horn-straight" | "horn-antler" | "horn-rhino"
+            | "horn-tusk" | "horn-crown" | "horn-cinder" | "ear-pointed" | "ear-fennec" | "ear-frill" | "ear-tuft"
+            | "ear-fan" | "ear-brush" | "ear-imp" | "shell-spiral" | "shell-spiked" | "shell-kiln"
+            | "antennae-feeler" | "glow-bulb" | "tuft-forelock" | "tuft-bib" | "mark-pearls" => {
                 display_raw += 0.45 * scaled_copies;
             }
             _ => {}

@@ -310,9 +310,38 @@ mod tests {
     }
 
     #[test]
+    fn generic_parts_keep_their_tray_and_role_when_saved() {
+        use PartCategory::*;
+        let catalog = PartCatalog::starter_library();
+        for (id, group) in [
+            ("head-round", Head),
+            ("head-long", Head),
+            ("brow-arch", Eyes),
+            ("lash-fan", Eyes),
+            ("mouth-lips", Mouths),
+            ("tongue-round", Mouths),
+            ("tongue-forked", Mouths),
+            ("tooth-incisor", Mouths),
+            ("tooth-fang", Mouths),
+            ("arm-fivefinger", Hands),
+            ("ear-bear", Ears),
+            ("gill-external", Ears),
+            ("wing-dragonfly", Wings),
+            ("wing-butterfly", Wings),
+        ] {
+            let desc = catalog.get(id).unwrap();
+            let recipe = PartBlueprint::from_descriptor(desc).unwrap();
+            let saved: PartBlueprint = serde_json::from_slice(&serde_json::to_vec(&recipe).unwrap()).unwrap();
+            assert_eq!(saved.category(), group, "{id}");
+            assert_eq!(saved.part.role, desc.default_role, "{id}");
+            assert_eq!(saved.part.symmetry, desc.default_symmetry, "{id}");
+        }
+    }
+
+    #[test]
     fn all_starter_catalog_parts_bake_non_empty_procedural_meshes() {
         let catalog = PartCatalog::starter_library();
-        assert_eq!(catalog.len(), 96);
+        assert_eq!(catalog.len(), 110);
         for cat in STARTER_PART_CATEGORIES {
             let count = catalog.iter_category(cat).count();
             assert!(count >= 6, "category '{cat}' has only {count} starter parts");

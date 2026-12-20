@@ -1454,6 +1454,16 @@ struct SculptDrag {
     separate: bool,
 }
 
+// Small facial surfaces should only intercept a drop meant for them.
+fn accepts_detail(role: ferracotta_core::PartRole, detail: &str) -> bool {
+    use ferracotta_core::PartRole;
+    match role {
+        PartRole::Mouth => matches!(detail, "tooth-incisor" | "tooth-fang" | "tongue-round" | "tongue-forked"),
+        PartRole::VisionOrgan => matches!(detail, "lash-fan" | "brow-arch"),
+        _ => false,
+    }
+}
+
 fn is_part_surface_host(bp: &CreatureBlueprint, a: &ModularAttachment) -> bool {
     a.limb_chain.is_none()
         && (bp.design.region(a).is_some()
@@ -1658,11 +1668,19 @@ fn handle_viewport_sculpt_and_snap(
     let spine_only_sdf = (!imported).then(|| SpineSdf::from_blueprint_spine_only(&bp_comp.blueprint));
     let spine_only_hit =
         spine_only_sdf.as_ref().and_then(|s| s.raycast(local_origin.to_array(), ray_dir.to_array(), f32::INFINITY));
+    let detail = state
+        .placing_part_id
+        .as_deref()
+        .map(|key| state.tools.shelf.item(key).map_or(key, |item| item.part.part_id.as_str()))
+        .or_else(|| {
+            let id = state.dragging_attachment?;
+            bp_comp.blueprint.attachments.iter().find(|a| a.id == id).map(|a| a.part_id.as_str())
+        });
     let part_host_ids: Vec<u32> = bp_comp
         .blueprint
         .attachments
         .iter()
-        .filter(|a| is_part_surface_host(&bp_comp.blueprint, a))
+        .filter(|a| is_part_surface_host(&bp_comp.blueprint, a) || detail.is_some_and(|id| accepts_detail(a.role, id)))
         .map(|a| a.id)
         .collect();
     let head_spheres: Vec<(Vec3, f32)> = bp_comp
