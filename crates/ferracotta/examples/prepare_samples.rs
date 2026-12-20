@@ -50,6 +50,19 @@ struct Spec {
 
 fn curate(source: &BTreeMap<String, PartBlueprint>, spec: &Spec) -> Result<PartBlueprint, String> {
     let mut item = source.get(spec.stem).cloned().ok_or_else(|| format!("Missing source recipe '{}'", spec.stem))?;
+    if spec.id == "forest-ear" {
+        // The Forest ear grows diagonally out of the skull. Rotate the
+        // front-facing right ear into the side socket's frame before finding
+        // the base, keeping the hollow facing forward on the +X side.
+        let mesh = item.part.design.source.as_mut().ok_or("Missing Forest ear")?;
+        for [x, y, _] in &mut std::sync::Arc::make_mut(mesh).vertices {
+            let k = std::f32::consts::FRAC_1_SQRT_2;
+            (*x, *y) = ((*x - *y) * k, (*x + *y) * k);
+        }
+    }
+    if spec.category == PartCategory::Ears {
+        item.part.design.pigment = None;
+    }
     item.align_from_front_mesh(spec.align, spec.extent, spec.embed).map_err(|e| format!("{}: {e}", spec.stem))?;
     let mut tag = PartTag::new(spec.label, spec.category);
     if let Some(kind) = spec.kind {
@@ -83,8 +96,18 @@ fn check_closed(name: &str, mesh: &SourceMesh) -> Result<(), String> {
 fn build_forest_parts(bp: &ferracotta_core::CreatureBlueprint) -> Result<(PartBlueprint, PartBlueprint), String> {
     // Use the authored, complete shells. Cutting by face colour or region size
     // used to lose triangles assigned to the torso, cheeks and beard.
-    let region = bp.design.regions.iter().find(|r| r.part_id == "region-0-forestmask").ok_or("Missing Forest head")?;
-    let head_mesh = bp.design.extract(Some(region)).map_err(|e| e.to_string())?;
+    let mut head_mesh = bp
+        .attachments
+        .iter()
+        .find(|a| a.part_id == "model-foresthead")
+        .and_then(|a| a.design.source.as_deref())
+        .ok_or("Missing Forest head")?
+        .clone();
+    // Undo the forward-facing socket rotation before fitting the tray mesh.
+    for [x, _, z] in &mut head_mesh.vertices {
+        *x = -*x;
+        *z = -*z;
+    }
     let mane_mesh = bp
         .attachments
         .iter()
@@ -124,7 +147,8 @@ fn build_forest_parts(bp: &ferracotta_core::CreatureBlueprint) -> Result<(PartBl
     mane.set_tag(mane_tag).map_err(|e| e.to_string())?;
     mane.part.symmetry = SymmetryMode::Centerline;
 
-    for item in [&head, &mane] {
+    for item in [&mut head, &mut mane] {
+        item.part.design.pigment = None;
         check_closed(&item.name, item.part.design.source.as_deref().ok_or("Missing sculpt")?)?;
     }
     Ok((head, mane))
@@ -146,7 +170,7 @@ fn main() -> Result<(), String> {
     for name in ["Pip", "Bramble", "Ochre", "Forest"] {
         let file = format!("{name}.png");
         let mut bp = open_blueprint(&root.join(&file))?;
-        if write && matches!(name, "Pip" | "Bramble") {
+        if write {
             bp.variants = None;
             bp.auto_generate_variants();
             let refreshed = encode_card(&bp)?;
@@ -183,15 +207,15 @@ fn main() -> Result<(), String> {
     let specs = [
         Spec {
             id: "forest-ear",
-            stem: "forest-ear-l",
+            stem: "forest-ear-r",
             label: "Tufted Forest ear",
             category: PartCategory::Ears,
             kind: Some("Tufted"),
             paired: true,
             symmetry: SymmetryMode::BilateralX,
-            align: SocketAlignment::UprightEar,
+            align: SocketAlignment::SideEar,
             extent: 0.21,
-            embed: 0.044,
+            embed: 0.042,
         },
         Spec {
             id: "pip-ear",

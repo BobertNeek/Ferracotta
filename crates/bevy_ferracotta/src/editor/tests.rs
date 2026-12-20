@@ -62,6 +62,50 @@ pub(super) fn pointer(world: &mut World, window: Entity, p: Vec2, down: bool) {
     }
 }
 #[test]
+fn dropping_each_eye_on_the_other_side_reverses_the_pair_only_in_symmetry_mode() {
+    use ferracotta_core::{PartCatalog, PartRole, SdfHit};
+    let mut bp = CreatureBlueprint::preset_biped();
+    let catalog = PartCatalog::starter_library();
+    let head = topology::place(
+        &mut bp,
+        catalog.get("head-fox").unwrap(),
+        None,
+        AttachmentAnchor::Cage { u: 1., offset: [0.; 3], normal: [0., 0., -1.] },
+        SymmetryMode::Centerline,
+    )
+    .unwrap();
+    let sdf = SpineSdf::from_blueprint(&bp);
+    for desc in catalog.iter().filter(|d| d.default_role == PartRole::VisionOrgan) {
+        for single in [false, true] {
+            for x in [-0.12, 0.12] {
+                let hit = SdfHit {
+                    position: [x, 1., -0.3],
+                    normal: [x, 0., -1.],
+                    distance: 1.,
+                    spine_segment: 1,
+                    segment_t: 0.5,
+                };
+                let face = HoverSnapTarget::Part {
+                    parent_attachment_id: head,
+                    parent_mirrored: false,
+                    local_offset: [x, 0., 0.1],
+                    local_normal: [0., 0., 1.],
+                    position: hit.position,
+                    normal: hit.normal,
+                };
+                for snap in [HoverSnapTarget::Torso(hit), HoverSnapTarget::Converted(hit), face] {
+                    let d = placement::draft(&bp, &sdf, desc, None, snap, single).unwrap();
+                    let eye = d.blueprint.attachments.last().unwrap();
+                    assert_eq!(eye.design.flipped, !single && x < 0., "{}", desc.id);
+                    assert_eq!(eye.instance_count(), if single { 1 } else { 2 });
+                    assert_eq!(eye.design.flipped, d.mirrored);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn palette_release_on_body_places_exactly_one_part_and_honors_single_side() {
     let (mut app, win, actor, _) = pointer_fixture();
     let w = app.world_mut();

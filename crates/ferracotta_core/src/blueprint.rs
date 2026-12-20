@@ -281,9 +281,12 @@ impl ModularAttachment {
     /// the secondary pigment onto ears, eyelids, hands and walking limbs.
     pub fn coat(&self, base: &CoatAppearance) -> CoatAppearance {
         let mut coat = self.design.coat(base);
-        if self.design.source.is_some() && self.design.pigment.is_some() {
-            coat.pattern = CoatPattern::Solid;
+        if self.design.source.is_some() {
+            // An accessory's local coordinates do not describe the torso's belly.
             coat.belly_patch = 0.;
+            if self.design.pigment.is_some() {
+                coat.pattern = CoatPattern::Solid;
+            }
         }
         if coat.pattern == CoatPattern::Mask
             && self.design.pigment.is_none()

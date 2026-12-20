@@ -568,12 +568,66 @@ mod tests {
     use super::*;
 
     #[test]
-    fn forest_face_follows_the_welded_head_in_every_form() {
-        use ferracotta_core::{bake_regions, math, resolve_attachment_points, solve_creature_pose, SpineSdf};
+    fn biped_cards_walk_and_strip_back_to_a_bare_spine() {
+        use ferracotta_core::{solve_creature_pose, topology};
+        for name in ["ochre", "forest"] {
+            let source = samples().open(name).unwrap();
+            for form in CreatureFormId::ALL {
+                let mut bp = source.generate_form(form);
+                bp.validate().unwrap();
+                let step = |time| {
+                    let pose = solve_creature_pose(&bp, AnimationActivity::Moving, time, 1., 0.);
+                    let limbs = |role| pose.limbs.iter().filter(move |l| l.role == role);
+                    assert_eq!(limbs(PartRole::ManipulatorLimb).count(), 2);
+                    let feet: Vec<_> =
+                        limbs(PartRole::LocomotionLimb).map(|leg| leg.joints.last().unwrap()[1]).collect();
+                    assert_eq!(feet.len(), 2);
+                    feet[0] - feet[1]
+                };
+                let quarter = std::f32::consts::FRAC_PI_2 / 7.2;
+                assert!(step(quarter) > 0.02 && step(3. * quarter) < -0.02, "{name} {form:?}");
+                while let Some(a) = bp.attachments.last() {
+                    let id = a.id;
+                    topology::delete(&mut bp, id);
+                }
+                bp.validate().unwrap();
+                assert!(bp.design.source.is_none() && bp.design.regions.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn forest_recipes_take_the_wearers_coat_and_keep_the_ear_base_in_the_socket() {
+        let library = samples();
+        let parts = library.parts().unwrap();
+        for key in ["sample-forest-ear", "sample-forest-head", "sample-forest-mane"] {
+            let part = &parts[key].part;
+            let mesh = part.design.source.as_ref().unwrap();
+            let mut coat = CreatureBlueprint::preset_biped().coat;
+            coat.primary_rgb = [30, 195, 82];
+            let actual = part.coat(&coat);
+            assert_eq!(actual.primary_rgb, coat.primary_rgb);
+            assert_eq!(actual.belly_patch, 0.);
+            assert!(mesh.colors.iter().all(|[r, g, b]| r == g && g == b));
+        }
+        let ear = &parts["sample-forest-ear"].part;
+        let AttachmentAnchor::SdfSurface { embed_depth, .. } = ear.anchor else { panic!() };
+        let vertices = &ear.design.source.as_ref().unwrap().vertices;
+        let base: Vec<_> = vertices.iter().filter(|v| v[2] <= embed_depth).collect();
+        assert!(base.len() > vertices.len() / 10);
+        for axis in [0, 1] {
+            let center = base.iter().map(|p| p[axis]).sum::<f32>() / base.len() as f32;
+            assert!(center.abs() < 0.01, "ear base off center by {center}");
+        }
+    }
+
+    #[test]
+    fn forest_face_follows_the_detachable_head_in_every_form() {
+        use ferracotta_core::{math, resolve_attachment_points, solve_creature_pose, SpineSdf};
         let source = samples().open("forest").unwrap();
         for form in CreatureFormId::ALL {
             let mut bp = source.generate_form(form);
-            let head = bp.attachments.iter().find(|a| a.part_id == "region-0-forestmask").unwrap().id;
+            let head = bp.attachments.iter().find(|a| a.part_id == "model-foresthead").unwrap().id;
             let children = bp.attachment_descendants(head);
             assert_eq!(children.len(), 6, "eyes, ears, brow and mane");
             let measure = |doc: &CreatureBlueprint| {
@@ -585,8 +639,8 @@ mod tests {
                     .filter(|a| children.contains(&a.id))
                     .map(|a| resolve_attachment_points(doc, &sdf, &pose, a)[0].position)
                     .collect::<Vec<_>>();
-                let face = bake_regions(doc).unwrap().into_iter().find(|p| p.id == Some(head)).unwrap();
-                positions.push(face.mesh.positions[0]);
+                let face = doc.attachments.iter().find(|a| a.id == head).unwrap();
+                positions.push(resolve_attachment_points(doc, &sdf, &pose, face)[0].position);
                 positions
             };
             let before = measure(&bp);

@@ -4,8 +4,8 @@
 use super::*;
 use crate::math::dot;
 
-const SIDES: usize = 14;
-const STEPS: usize = 8;
+const SIDES: usize = 18;
+const STEPS: usize = 10;
 
 fn profile(id: &str, tip: EndEffectorKind, i: usize, u: f32, t: f32) -> (f32, f32) {
     let arch = (t * PI).sin().max(0.);
@@ -87,13 +87,7 @@ pub(super) fn shaft(
         let bow = add(scale(sub(tangent(i), dirs[i]), 1. - t), scale(sub(dirs[i], tangent(i + 1)), t));
         let mut center = add(
             lerp3(joints[i], joints[i + 1], t),
-            scale(
-                bow,
-                t * (1. - t)
-                    * seg.length
-                    * size
-                    * if matches!(id, "tail-scroll" | "tail-brush" | "tail-tide") { 1.08 } else { 0.58 },
-            ),
+            scale(bow, t * (1. - t) * seg.length * size * if id.starts_with("tail-") { 1.08 } else { 0.58 }),
         );
         if id == "tail-brush" && i + 1 == count {
             center[1] += 0.19 * seg.length * size * (t * PI).sin();
@@ -116,6 +110,11 @@ pub(super) fn shaft(
         let mut color = lerp3(primary, secondary, tint);
         if id == "tail-plume" {
             color = lerp3(color, accent, ((u - 0.645) / 0.15).clamp(0., 1.));
+        } else if id == "tail-scroll" {
+            let band = ((u * TAU * 3. + 0.6).cos() * 0.5 + 0.5).powi(3);
+            color = lerp3(color, secondary, 0.38 * band);
+        } else if id == "tail-whip" {
+            color = lerp3(color, secondary, 0.74 * u.powi(2));
         }
         let v = if i + 1 == count && matches!(chain.end_effector, EndEffectorKind::Hand | EndEffectorKind::Paw) {
             -0.9 * t * t
