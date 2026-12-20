@@ -20,6 +20,7 @@ and the native Bevy build dependencies installed. They do not upload crates.
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 python scripts/test_check_release.py
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --all-features --no-deps
 cargo package --workspace --locked --list
 python scripts/check_release.py --test
 cargo publish --workspace --locked --dry-run

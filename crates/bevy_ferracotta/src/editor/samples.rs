@@ -63,7 +63,7 @@ impl StudioSamples {
 
     /// Append loose parts without inventing a starter creature. The JSON
     /// object maps stable IDs to the contents of validated .fpart files.
-    /// The tray and programmatic edits address each one as sample-<id>.
+    /// The tray and programmatic edits address each one as `sample-<id>`.
     pub fn with_part_pack(self, pack: &'static [u8]) -> Self {
         Self { pack: Some(pack), recipes: default(), ..self }
     }
