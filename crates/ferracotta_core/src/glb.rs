@@ -331,7 +331,20 @@ pub fn export_glb(bp: &CreatureBlueprint) -> Result<Vec<u8>, String> {
     let mut part_pivots = std::collections::HashMap::<(u32, bool), usize>::new();
     let mut remaining: Vec<&ModularAttachment> =
         bp.attachments.iter().filter(|a| a.limb_chain.is_none() && bp.design.region(a).is_none()).collect();
+    // Welded regions are already emitted with the body. Use their pivot
+    // as the common origin for all children instead of each child's nearest bone.
     let mut emitted = std::collections::BTreeSet::new();
+    for region in bp.attachments.iter().filter(|a| bp.design.region(a).is_some()) {
+        if let Some(p) = sdf.resolve_anchor(&region.anchor, region.symmetry).first() {
+            let pivot = scene.joint(
+                format!("{}-{}.R", region.part_id, region.id),
+                p.position,
+                Some(spine[nearest(&sdf, p.position)]),
+            );
+            part_pivots.insert((region.id, false), pivot);
+            emitted.insert(region.id);
+        }
+    }
     let mut ordered = Vec::with_capacity(remaining.len());
     while !remaining.is_empty() {
         let before = remaining.len();
@@ -374,7 +387,7 @@ pub fn export_glb(bp: &CreatureBlueprint) -> Result<Vec<u8>, String> {
                     .map(|pt| {
                         let parent = part_pivots
                             .get(&(parent_attachment_id, pt.mirrored))
-                            .or_else(|| part_pivots.get(&(parent_attachment_id, false)))
+                            .or_else(|| part_pivots.get(&(parent_attachment_id, !pt.mirrored)))
                             .copied()
                             .unwrap_or_else(|| spine[nearest(&sdf, pt.position)]);
                         (pt.position, pt.normal, pt.mirrored, parent)

@@ -87,7 +87,7 @@ pub fn crossover_and_mutate(
     let valid_limbs: std::collections::BTreeSet<u32> =
         attachments.iter().filter(|a| a.limb_chain.is_some()).map(|a| a.id).collect();
     let valid_part_hosts: std::collections::BTreeSet<u32> =
-        attachments.iter().filter(|a| a.limb_chain.is_none() && design.region(a).is_none()).map(|a| a.id).collect();
+        attachments.iter().filter(|a| a.limb_chain.is_none()).map(|a| a.id).collect();
     let is_rigged = matches!(core, BodyCore::RiggedBase { .. });
     let fallback_anchor = |dir: [f32; 3]| {
         if is_rigged {

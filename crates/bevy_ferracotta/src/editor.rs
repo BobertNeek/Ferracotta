@@ -1456,8 +1456,8 @@ struct SculptDrag {
 
 fn is_part_surface_host(bp: &CreatureBlueprint, a: &ModularAttachment) -> bool {
     a.limb_chain.is_none()
-        && bp.design.region(a).is_none()
-        && (a.part_id.starts_with("head-")
+        && (bp.design.region(a).is_some()
+            || a.part_id.starts_with("head-")
             || a.part_id.starts_with("wing-")
             || a.part_id.starts_with("shell-")
             || a.design.tag.as_ref().is_some_and(|t| {
@@ -1701,10 +1701,18 @@ fn handle_viewport_sculpt_and_snap(
                     let parent_att = bp_comp.blueprint.attachments.iter().find(|a| a.id == piece.attachment_id)?;
                     let p = (inverse_rot * (hit.point - visual.translation)) / visual.scale;
                     let n_creature = (inverse_rot * hit.normal).normalize_or(Vec3::Y);
-                    let mut loc_off = piece_gtf.affine().inverse().transform_point3(hit.point);
-                    let (_, piece_world_rot, _) = piece_gtf.to_scale_rotation_translation();
-                    let n_unrot = piece_world_rot.inverse() * hit.normal.normalize_or(Vec3::Y);
-                    let mut loc_nrm = (n_unrot * Vec3::from_array(parent_att.scale)).normalize_or(Vec3::Z);
+                    let scale = Vec3::from_array(parent_att.scale);
+                    let (mut loc_off, n_unrot) = if let Some(q) =
+                        ferracotta_core::regions::region_rotation(&bp_comp.blueprint, &sdf, parent_att)
+                    {
+                        let pivot = sdf.resolve_anchor(&parent_att.anchor, SymmetryMode::Single).first()?.position;
+                        let inv = Quat::from_array(q).inverse();
+                        (inv * (p - Vec3::from_array(pivot)) / scale, inv * n_creature)
+                    } else {
+                        let (_, rot, _) = piece_gtf.to_scale_rotation_translation();
+                        (piece_gtf.affine().inverse().transform_point3(hit.point), rot.inverse() * hit.normal)
+                    };
+                    let mut loc_nrm = (n_unrot * scale).normalize_or(Vec3::Z);
                     if piece.mirrored {
                         loc_off.x = -loc_off.x;
                         loc_nrm.x = -loc_nrm.x;
@@ -1726,7 +1734,7 @@ fn handle_viewport_sculpt_and_snap(
             None
         };
         let surface = match (torso, host_hit) {
-            (Some(t), Some((hd, h))) if hd < t.distance => Some((hd, h)),
+            (Some(t), Some((hd, h))) if hd <= t.distance => Some((hd, h)),
             (Some(t), _) => {
                 Some((t.distance, if imported { HoverSnapTarget::Converted(t) } else { HoverSnapTarget::Torso(t) }))
             }
@@ -1886,7 +1894,7 @@ fn handle_viewport_sculpt_and_snap(
             if let Some(id) = moving_part.filter(|_| copying || unpair) {
                 let original = bp_comp.blueprint.attachments.iter().find(|a| a.id == id);
                 let is_limb = original.is_some_and(|a| a.limb_chain.is_some());
-                let allow_head = !is_limb && !part_host_ids.contains(&id);
+                let allow_head = !is_limb && original.is_some_and(|a| !a.part_id.starts_with("head-"));
                 let grip = pick_surface(!is_limb, allow_head, Some(id));
                 if grip.is_none() && (unpair || released) {
                     return;
@@ -1942,7 +1950,9 @@ fn handle_viewport_sculpt_and_snap(
             .attachments
             .iter()
             .any(|a| a.id == att_id && bp_comp.blueprint.design.region(a).is_some());
-        let allow_head = !is_limb_itself && !welded && !part_host_ids.contains(&att_id);
+        let allow_head = !is_limb_itself
+            && !welded
+            && !bp_comp.blueprint.attachments.iter().any(|a| a.id == att_id && a.part_id.starts_with("head-"));
         if let Some(snap) = pick_surface(!is_limb_itself && !welded, allow_head, Some(att_id)) {
             if let Some(index) = bp_comp.blueprint.attachments.iter().position(|a| a.id == att_id) {
                 let att = &bp_comp.blueprint.attachments[index];

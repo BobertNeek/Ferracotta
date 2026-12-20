@@ -84,6 +84,8 @@ Compare [Ochre and Forest](../examples/creatures/) with Pip and Bramble. The fir
 
 ### Keep and exchange meshes
 
+Opening, dropping or exporting a PNG card or JSON family leaves its embedded meshes in the document. Use **Ctrl + P** to save a selection. Reviewed model imports still add reusable shapes.
+
 My Parts keeps each new shape as a self-contained `.fpart` recipe. Removing or undoing a placement leaves the library intact. Identical recipes share one shelf entry. An explicit classification on reimport updates the matching entry. Use the tray’s save button (**Ctrl + P**) to keep a reshaped version. When a saved shape is identical to a bundled one, the category shows it once and **My Parts** keeps the saved entry. A game can also [send indexed triangles directly to review](../crates/bevy_ferracotta/README.md#review-meshes-from-a-host).
 
 The active form exports as a new skeleton with weighted meshes, vertex colors and sampled Walk and Greet clips. Blender opens the project in bind pose. To play a clip, select the armature and choose the action in Blender's Action Editor. GLB export also works from the engine-independent crate.

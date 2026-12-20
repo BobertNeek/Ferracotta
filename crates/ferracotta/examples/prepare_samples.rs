@@ -4,7 +4,7 @@
 use bevy_ferracotta::editor::{creature_parts, decode_card, encode_card, open_blueprint, open_part};
 use ferracotta_core::{PartBlueprint, PartCategory, PartTag, SocketAlignment, SourceMesh, SymmetryMode};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, HashMap},
     fs,
     path::Path,
 };
@@ -61,113 +61,37 @@ fn curate(source: &BTreeMap<String, PartBlueprint>, spec: &Spec) -> Result<PartB
     Ok(item)
 }
 
+// Material seams duplicate vertices. Check geometry, not vertex indices, and
+// require every oriented edge to have exactly one opposite winding.
+fn check_closed(name: &str, mesh: &SourceMesh) -> Result<(), String> {
+    let mut edges = HashMap::new();
+    for tri in &mesh.triangles {
+        let [a, b, c] = tri.map(|i| mesh.vertices[i as usize].map(|v| (v + 0.).to_bits()));
+        for (u, v) in [(a, b), (b, c), (c, a)] {
+            if u == v || edges.insert((u, v), ()).is_some() {
+                return Err(format!("{name}: degenerate or duplicate edge"));
+            }
+        }
+    }
+    let missing = edges.keys().filter(|&&(u, v)| !edges.contains_key(&(v, u))).count();
+    if missing != 0 {
+        return Err(format!("{name}: {missing} open edges"));
+    }
+    Ok(())
+}
+
 fn build_forest_parts(bp: &ferracotta_core::CreatureBlueprint) -> Result<(PartBlueprint, PartBlueprint), String> {
-    let src = bp.design.source.as_ref().ok_or("Forest card is missing its source mesh")?;
-    // Gather the head, crown, mantle and muzzle regions from Forest.png (read-only).
-    let mut all_tris = Vec::new();
-    for name in ["region-0-forestmask", "region-1-forestcrown", "region-2-forestmantle", "region-4-forestmuzzle"] {
-        let r = bp.design.regions.iter().find(|r| r.part_id == name).ok_or_else(|| format!("Missing {name}"))?;
-        let start = r.first as usize;
-        let end = start.checked_add(r.count as usize).ok_or("Region range overflow")?;
-        let slice = src.triangles.get(start..end).ok_or("Region range out of bounds")?;
-        all_tris.extend_from_slice(slice);
-    }
-
-    // Weld vertices rounded to 1e-4 solely to detect connected components across region seams.
-    let mut pos_map: HashMap<[i32; 3], usize> = HashMap::new();
-    let mut vert_to_weld: HashMap<u32, usize> = HashMap::new();
-    for &[a, b, c] in &all_tris {
-        for v in [a, b, c] {
-            if let std::collections::hash_map::Entry::Vacant(e) = vert_to_weld.entry(v) {
-                let p = src.vertices[v as usize];
-                let key = [
-                    (p[0] * 10_000.0).round() as i32,
-                    (p[1] * 10_000.0).round() as i32,
-                    (p[2] * 10_000.0).round() as i32,
-                ];
-                let next = pos_map.len();
-                let w = *pos_map.entry(key).or_insert(next);
-                e.insert(w);
-            }
-        }
-    }
-    let mut parent: Vec<usize> = (0..pos_map.len()).collect();
-    fn find(parent: &mut [usize], mut x: usize) -> usize {
-        while parent[x] != x {
-            parent[x] = parent[parent[x]];
-            x = parent[x];
-        }
-        x
-    }
-    for &[a, b, c] in &all_tris {
-        let ra = find(&mut parent, vert_to_weld[&a]);
-        let rb = find(&mut parent, vert_to_weld[&b]);
-        let rc = find(&mut parent, vert_to_weld[&c]);
-        if ra != rb {
-            parent[rb] = ra;
-        }
-        if ra != rc {
-            parent[rc] = ra;
-        }
-    }
-    let mut comps: BTreeMap<usize, Vec<[u32; 3]>> = BTreeMap::new();
-    for &t in &all_tris {
-        let r = find(&mut parent, vert_to_weld[&t[0]]);
-        comps.entry(r).or_default().push(t);
-    }
-
-    let extract = |tris: &[[u32; 3]]| -> SourceMesh {
-        let mut map: HashMap<u32, u32> = HashMap::new();
-        let mut vertices = Vec::new();
-        let mut colors = Vec::new();
-        let mut triangles = Vec::with_capacity(tris.len());
-        for &[a, b, c] in tris {
-            let tri = [a, b, c].map(|v| {
-                if let Some(&idx) = map.get(&v) {
-                    idx
-                } else {
-                    let idx = vertices.len() as u32;
-                    map.insert(v, idx);
-                    vertices.push(src.vertices[v as usize]);
-                    colors.push(src.colors[v as usize]);
-                    idx
-                }
-            });
-            triangles.push(tri);
-        }
-        let mut m = SourceMesh { vertices, triangles, colors, rest: Vec::new(), contacts: Vec::new() };
-        m.fit_contacts();
-        m
-    };
-
-    let mut head_tris = Vec::new();
-    let mut mane_tris = Vec::new();
-    for list in comps.into_values() {
-        let n = list.len();
-        if n >= 400 {
-            head_tris.extend(list);
-        } else if (60..=400).contains(&n) {
-            let mut sum_rg = 0.0f32;
-            let mut sum_rb = 0.0f32;
-            for &[a, b, c] in &list {
-                let col = src.colors[a as usize];
-                let _ = (b, c);
-                sum_rg += f32::from(col[0]) - f32::from(col[1]);
-                sum_rb += f32::from(col[0]) - f32::from(col[2]);
-            }
-            let avg_rg = sum_rg / n as f32;
-            let avg_rb = sum_rb / n as f32;
-            if avg_rb > 12.0 && avg_rg <= 25.0 {
-                mane_tris.extend(list);
-            }
-        }
-    }
-    if head_tris.is_empty() || mane_tris.is_empty() {
-        return Err("Failed to separate Forest head and hair/beard locks".into());
-    }
-
-    let head_mesh = extract(&head_tris);
-    let mane_mesh = extract(&mane_tris);
+    // Use the authored, complete shells. Cutting by face colour or region size
+    // used to lose triangles assigned to the torso, cheeks and beard.
+    let region = bp.design.regions.iter().find(|r| r.part_id == "region-0-forestmask").ok_or("Missing Forest head")?;
+    let head_mesh = bp.design.extract(Some(region)).map_err(|e| e.to_string())?;
+    let mane_mesh = bp
+        .attachments
+        .iter()
+        .find(|a| a.part_id == "model-1-forestmane")
+        .and_then(|a| a.design.source.as_deref())
+        .ok_or("Missing Forest mane")?
+        .clone();
     let extent = |m: &SourceMesh| {
         let mut lo = [f32::INFINITY; 3];
         let mut hi = [f32::NEG_INFINITY; 3];
@@ -200,6 +124,9 @@ fn build_forest_parts(bp: &ferracotta_core::CreatureBlueprint) -> Result<(PartBl
     mane.set_tag(mane_tag).map_err(|e| e.to_string())?;
     mane.part.symmetry = SymmetryMode::Centerline;
 
+    for item in [&head, &mane] {
+        check_closed(&item.name, item.part.design.source.as_deref().ok_or("Missing sculpt")?)?;
+    }
     Ok((head, mane))
 }
 
@@ -213,7 +140,7 @@ fn main() -> Result<(), String> {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let root = repo.join("examples/creatures");
     let target = repo.join("crates/ferracotta/assets/creatures");
-    let mut files = BTreeSet::new();
+
     let mut extracted = BTreeMap::new();
     let mut forest_bp = None;
     for name in ["Pip", "Bramble", "Ochre", "Forest"] {
@@ -243,10 +170,9 @@ fn main() -> Result<(), String> {
         }
         for item in parts {
             let stem = item.name.to_lowercase().replace(' ', "-");
-            if !stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') || !files.insert(stem.clone()) {
+            if extracted.insert(stem.clone(), item).is_some() {
                 return Err(format!("Expected a unique part name for {stem}"));
             }
-            extracted.insert(stem, item);
         }
     }
 
@@ -359,6 +285,19 @@ fn main() -> Result<(), String> {
     let (forest_head, forest_mane) = build_forest_parts(forest_bp.as_ref().ok_or("Missing Forest blueprint")?)?;
     pack.insert("forest-head".to_owned(), forest_head);
     pack.insert("forest-mane".to_owned(), forest_mane);
+    let dir = root.join("Parts");
+    for (id, item) in &pack {
+        let bytes = serde_json::to_vec(item).map_err(|e| e.to_string())?;
+        publish(&dir.join(format!("{id}.fpart")), &bytes, write)?;
+    }
+    for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if path.extension().is_some_and(|s| s == "fpart")
+            && !path.file_stem().and_then(|s| s.to_str()).is_some_and(|id| pack.contains_key(id))
+        {
+            return Err(format!("Unexpected uncurated part {}", path.display()));
+        }
+    }
     let sail = open_part(&repo.join("templates/tidepool/Parts/sail.fpart"))?;
     pack.insert("tidepool-sail".to_owned(), sail);
 

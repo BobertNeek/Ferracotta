@@ -363,7 +363,9 @@ fn resolve_attachment_points_inner(
                     pe[1] = -pe[1];
                     pe[2] = -pe[2];
                 }
-                let q_p = quat_mul(parent.frame_quat(ppt.normal), quat_from_euler_xyz(pe));
+                let q_p = sdf
+                    .and_then(|s| crate::regions::region_rotation(blueprint, s, parent))
+                    .unwrap_or_else(|| quat_mul(parent.frame_quat(ppt.normal), quat_from_euler_xyz(pe)));
                 let surface = add(ppt.position, quat_rotate(q_p, mul_elem(loc_off, parent.scale)));
                 let world_n = normalize_or(quat_rotate(q_p, mul_elem(loc_nrm, inv_s)), ppt.normal);
                 let pos = sub(surface, scale(world_n, embed));

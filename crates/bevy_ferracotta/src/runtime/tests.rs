@@ -17,6 +17,65 @@ fn app() -> App {
 }
 
 #[test]
+fn ornaments_follow_both_flapping_wings_in_parent_space() {
+    use ferracotta_core::{topology, AttachmentAnchor, SymmetryMode};
+    let catalog = PartCatalog::starter_library();
+    let mut bp = CreatureBlueprint::preset_blank();
+    let wing = topology::place(
+        &mut bp,
+        catalog.get("wing-bat").unwrap(),
+        None,
+        AttachmentAnchor::SdfSurface { spine_segment: 0, t: 0.6, radial_dir: [1., 0.2, 0.], embed_depth: 0.02 },
+        SymmetryMode::BilateralX,
+    )
+    .unwrap();
+    let mut parent = wing;
+    for _ in 0..2 {
+        parent = topology::place(
+            &mut bp,
+            catalog.get("horn-curved").unwrap(),
+            None,
+            AttachmentAnchor::PartSurface {
+                parent_attachment_id: parent,
+                local_offset: [0.19, 0.1, 0.04],
+                local_normal: [0., 0., 1.],
+                embed_depth: 0.01,
+                parent_mirrored: false,
+            },
+            SymmetryMode::BilateralX,
+        )
+        .unwrap();
+    }
+    bp.attachments.reverse();
+    let mut app = app();
+    let actor = app
+        .world_mut()
+        .spawn((
+            CreatureBlueprintComponent::new(bp),
+            RenderTier::Near,
+            CreatureAnimationDriver { paused: true, ..default() },
+        ))
+        .id();
+    let sample = |app: &App, side| {
+        let w = app.world();
+        let rig = w.get::<CreatureVisualRig>(actor).unwrap();
+        let get = |id| *w.get::<Transform>(rig.parts[&PartKey::Part(id, side)].entity).unwrap();
+        let (a, b) = (get(wing), get(parent));
+        (a.rotation, a.rotation.inverse() * (b.translation - a.translation), a.rotation.inverse() * b.rotation)
+    };
+    app.update();
+    let before = [false, true].map(|side| sample(&app, side));
+    app.world_mut().get_mut::<CreatureAnimationDriver>(actor).unwrap().time_sec = 0.45;
+    app.update();
+    for (side, (rot, offset, orientation)) in [false, true].into_iter().zip(before) {
+        let (next, p, q) = sample(&app, side);
+        assert!(rot.angle_between(next) > 0.07);
+        assert!(p.distance(offset) < 1e-5);
+        assert!(q.dot(orientation).abs() > 0.99999);
+    }
+}
+
+#[test]
 fn shared_limb_handles_survive_motion_and_pause_without_owning_host_children() {
     let mut app = app();
     let actor = app

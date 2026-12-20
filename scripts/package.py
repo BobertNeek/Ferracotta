@@ -126,9 +126,14 @@ def check(folder, exe, tmp):
     available = cli("--list-parts")["parts"]
     catalog = {row["id"] for row in available if row["source"] == "catalog"}
     samples = {row["id"] for row in available if row["source"] == "sample"}
+    parts_dir = tmp / "Library" / "Parts"
+    previous = set(parts_dir.glob("*.fpart"))
     for name in ("Ochre", "Forest", "Pip", "Bramble"):
         creature = cli(f"creatures/{name}.png", "--inspect")
         selected = cli("--starter", name.lower(), "--inspect")
+        cli(f"creatures/{name}.png", "--export", tmp / f"{name}.json")
+        if set(parts_dir.glob("*.fpart")) != previous:
+            raise RuntimeError(f"Exporting {name} populated My Parts")
         if selected["digest"] != creature["digest"]:
             raise RuntimeError(f"The bundled {name} differs from its editable card")
         if creature["name"] != name or not creature["attachments"]:
@@ -139,14 +144,15 @@ def check(folder, exe, tmp):
     parts = sorted((folder / "creatures" / "Parts").glob("*.fpart"))
     tidepool = sorted((folder / "tidepool" / "Parts").glob("*.fpart"))
     expected = {"sample-" + part.stem for part in parts}
-    expected.update("sample-tidepool-" + part.stem for part in tidepool)
-    if len(parts) < 48 or len(tidepool) < 6 or samples != expected:
-        raise RuntimeError("The Studio tray must include every example and template part")
+    expected.add("sample-tidepool-sail")
+    if len(parts) != 10 or len(tidepool) < 6 or samples != expected:
+        raise RuntimeError("The Studio tray must match the curated download and the Tidepool sail")
     for part in tidepool:
         trial = cli("--starter", "blank", "--attach", part, "--dry-run")
-        embedded = cli("--starter", "blank", "--attach", "sample-tidepool-" + part.stem, "--dry-run")
-        if embedded["digest"] != trial["digest"]:
-            raise RuntimeError(f"The bundled Tidepool {part.stem} differs from its .fpart")
+        if part.stem == "sail":
+            embedded = cli("--starter", "blank", "--attach", "sample-tidepool-sail", "--dry-run")
+            if embedded["digest"] != trial["digest"]:
+                raise RuntimeError("The bundled Tidepool sail differs from its .fpart")
     for part in parts:
         trial = cli("--starter", "blank", "--attach", part, "--dry-run")
         attachment, = trial["attachments"]
@@ -155,7 +161,7 @@ def check(folder, exe, tmp):
             raise RuntimeError(f"The bundled {part.stem} differs from its .fpart")
         if not attachment["vertices"] and attachment["part"] not in catalog:
             raise RuntimeError(f"Missing geometry in {part.name}")
-        if attachment["tag"]["label"].lower().replace(" ", "-") != part.stem:
+        if attachment["tag"]["label"] != json.loads(part.read_text(encoding="utf-8"))["name"]:
             raise RuntimeError(f"Could not place {part.name}")
     print("Verified bundled cards, edits, PNG, JSON, GLB and custom parts", card["digest"])
 

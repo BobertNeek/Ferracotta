@@ -72,26 +72,37 @@ pub fn unpair(bp: &mut CreatureBlueprint, id: u32, mirrored: bool) -> Change<u32
     if bp.attachments[i].symmetry != SymmetryMode::BilateralX {
         return Err("Select a mirror pair");
     }
-    let paired_children = bp
-        .attachments
-        .iter()
-        .filter(|a| a.symmetry != SymmetryMode::Single && CreatureBlueprint::attachment_parent_id(a) == Some(id))
-        .count();
-    if bp.attachments.len() + 1 + paired_children > MAX_ATTACHMENTS {
-        return Err(if paired_children > 0 {
+    // A single-sided child ends the split. Its own descendants stay together.
+    // Count the entire paired subtree before changing any IDs.
+    let mut split = vec![id];
+    let mut cursor = 0;
+    while cursor < split.len() {
+        let parent = split[cursor];
+        for a in &bp.attachments {
+            if CreatureBlueprint::attachment_parent_id(a) == Some(parent) && a.symmetry != SymmetryMode::Single {
+                if split.contains(&a.id) {
+                    return Err("Invalid attachment cycle");
+                }
+                split.push(a.id);
+            }
+        }
+        cursor += 1;
+    }
+    if bp.attachments.len() + split.len() > MAX_ATTACHMENTS {
+        return Err(if split.len() > 1 {
             "Separating the ornaments would exceed 32 parts"
         } else {
             "Separating the pair would exceed 32 parts"
         });
     }
+    let original_count = bp.attachments.len();
     let next = bp.next_attachment_id();
     let mut right = bp.attachments[i].clone();
     right.id = next;
     right.symmetry = SymmetryMode::Single;
     bp.attachments[i].symmetry = SymmetryMode::Single;
     if let AttachmentAnchor::LimbJoint { parent_attachment_id, parent_mirrored, radial_dir, .. } = &mut right.anchor {
-        let pair =
-            bp.attachments.iter().any(|p| p.id == *parent_attachment_id && p.symmetry == SymmetryMode::BilateralX);
+        let pair = bp.attachments.iter().any(|p| p.id == *parent_attachment_id && bp.resolved_instance_count(p) == 2);
         if let AttachmentAnchor::LimbJoint { parent_mirrored, .. } = &mut bp.attachments[i].anchor {
             *parent_mirrored = false;
         }
@@ -108,8 +119,7 @@ pub fn unpair(bp: &mut CreatureBlueprint, id: u32, mirrored: bool) -> Change<u32
         ..
     } = &mut right.anchor
     {
-        let pair =
-            bp.attachments.iter().any(|p| p.id == *parent_attachment_id && p.symmetry == SymmetryMode::BilateralX);
+        let pair = bp.attachments.iter().any(|p| p.id == *parent_attachment_id && bp.resolved_instance_count(p) == 2);
         if let AttachmentAnchor::PartSurface { parent_mirrored, .. } = &mut bp.attachments[i].anchor {
             *parent_mirrored = false;
         }
@@ -124,61 +134,54 @@ pub fn unpair(bp: &mut CreatureBlueprint, id: u32, mirrored: bool) -> Change<u32
         reflect_part(&mut right);
     }
     bp.attachments.push(right);
-    let count = bp.attachments.len();
-    for idx in 0..count {
-        let mut child = bp.attachments[idx].clone();
-        let (parent_id, is_paired_child, was_mirrored) = match &mut child.anchor {
-            AttachmentAnchor::LimbJoint { parent_attachment_id, parent_mirrored, radial_dir, .. }
-                if *parent_attachment_id == id =>
-            {
-                let paired = child.symmetry != SymmetryMode::Single;
-                let pm = *parent_mirrored;
-                if paired || pm {
-                    *parent_attachment_id = next;
-                    *parent_mirrored = false;
-                    radial_dir[0] *= -1.;
-                }
-                (Some(id), paired, pm)
+    let mut copies = std::collections::BTreeMap::from([(id, next)]);
+    for parent in split {
+        let other = copies[&parent];
+        for idx in 0..original_count {
+            if CreatureBlueprint::attachment_parent_id(&bp.attachments[idx]) != Some(parent) {
+                continue;
             }
-            AttachmentAnchor::PartSurface {
-                parent_attachment_id, parent_mirrored, local_offset, local_normal, ..
-            } if *parent_attachment_id == id => {
-                let paired = child.symmetry != SymmetryMode::Single;
-                let pm = *parent_mirrored;
-                if paired || pm {
-                    *parent_attachment_id = next;
-                    *parent_mirrored = false;
+            let mut child = bp.attachments[idx].clone();
+            let paired = child.symmetry != SymmetryMode::Single;
+            let (pid, side) = match &mut child.anchor {
+                AttachmentAnchor::LimbJoint { parent_attachment_id, parent_mirrored, radial_dir, .. } => {
+                    radial_dir[0] *= -1.;
+                    (parent_attachment_id, parent_mirrored)
+                }
+                AttachmentAnchor::PartSurface {
+                    parent_attachment_id,
+                    parent_mirrored,
+                    local_offset,
+                    local_normal,
+                    ..
+                } => {
                     local_offset[0] *= -1.;
                     local_normal[0] *= -1.;
+                    (parent_attachment_id, parent_mirrored)
                 }
-                (Some(id), paired, pm)
+                _ => unreachable!(),
+            };
+            if !paired && !*side {
+                continue;
             }
-            _ => (None, false, false),
-        };
-        if parent_id != Some(id) {
-            continue;
-        }
-        if !is_paired_child && !was_mirrored {
-            continue;
-        }
-        reflect_part(&mut child);
-        child.symmetry = SymmetryMode::Single;
-        if is_paired_child {
-            if bp.attachments.len() >= MAX_ATTACHMENTS {
-                return Err("Separating the ornaments would exceed 32 parts");
-            }
-            bp.attachments[idx].symmetry = SymmetryMode::Single;
-            match &mut bp.attachments[idx].anchor {
-                AttachmentAnchor::LimbJoint { parent_mirrored, .. }
-                | AttachmentAnchor::PartSurface { parent_mirrored, .. } => {
-                    *parent_mirrored = false;
+            *pid = other;
+            *side = false;
+            reflect_part(&mut child);
+            if paired {
+                bp.attachments[idx].symmetry = SymmetryMode::Single;
+                match &mut bp.attachments[idx].anchor {
+                    AttachmentAnchor::LimbJoint { parent_mirrored, .. }
+                    | AttachmentAnchor::PartSurface { parent_mirrored, .. } => *parent_mirrored = false,
+                    _ => unreachable!(),
                 }
-                _ => {}
+                let new_id = bp.next_attachment_id();
+                copies.insert(child.id, new_id);
+                child.symmetry = SymmetryMode::Single;
+                child.id = new_id;
+                bp.attachments.push(child);
+            } else {
+                bp.attachments[idx] = child;
             }
-            child.id = bp.next_attachment_id();
-            bp.attachments.push(child);
-        } else {
-            bp.attachments[idx] = child;
         }
     }
     Ok(if mirrored { next } else { id })
@@ -494,6 +497,50 @@ mod tests {
             parent_mirrored: false,
         }
     }
+    #[test]
+    fn unpair_splits_nested_ornaments_even_if_stored_before_their_parents() {
+        use crate::PartCatalog;
+        let catalog = PartCatalog::starter_library();
+        let mut bp = CreatureBlueprint::preset_biped();
+        let wing =
+            place(&mut bp, catalog.get("wing-bat").unwrap(), None, mount(4, 0), SymmetryMode::BilateralX).unwrap();
+        let eye = place(
+            &mut bp,
+            catalog.get("eye-dewdrop").unwrap(),
+            None,
+            AttachmentAnchor::PartSurface {
+                parent_attachment_id: wing,
+                local_offset: [0.10, 0.05, 0.04],
+                local_normal: [0., 0., 1.],
+                embed_depth: 0.01,
+                parent_mirrored: false,
+            },
+            SymmetryMode::BilateralX,
+        )
+        .unwrap();
+        bp.attachments.reverse();
+        bp.validate().unwrap();
+        let mut full = bp.clone();
+        while full.attachments.len() < MAX_ATTACHMENTS - 2 {
+            let mut extra = full.attachments.iter().find(|a| a.id == eye).unwrap().clone();
+            extra.id = full.next_attachment_id();
+            extra.symmetry = SymmetryMode::Single;
+            full.attachments.push(extra);
+        }
+        let before = full.clone();
+        assert!(unpair(&mut full, 4, true).is_err());
+        assert_eq!(full, before);
+        let other = unpair(&mut bp, 4, true).unwrap();
+        bp.validate().unwrap();
+        assert_eq!(bp.attachment_descendants(4), std::collections::BTreeSet::from([wing, eye]));
+        assert_eq!(bp.attachment_descendants(other).len(), 2);
+        delete(&mut bp, 4);
+        bp.validate().unwrap();
+        let survivors = bp.attachment_descendants(other);
+        let gem = bp.attachments.iter().find(|a| survivors.contains(&a.id) && a.part_id == "eye-dewdrop").unwrap();
+        assert_eq!(bp.resolved_instance_count(gem), 1);
+    }
+
     #[test]
     fn split_transfer_and_duplicate_keep_children_valid() {
         let mut bp = CreatureBlueprint::preset_biped();

@@ -591,6 +591,75 @@ fn zooming_out_to_frame_a_large_model_still_allows_placement_on_its_body() {
 }
 
 #[test]
+fn picking_a_welded_arm_uses_its_pivot_instead_of_the_body_cage() {
+    use bevy::{
+        camera::{
+            primitives::MeshAabb,
+            visibility::{SetViewVisibility, ViewVisibility},
+        },
+        mesh::skinning::SkinnedMeshInverseBindposes,
+    };
+    let (mut app, win, actor, _) = pointer_fixture();
+    app.add_plugins(TransformPlugin)
+        .init_asset::<SkinnedMeshInverseBindposes>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<Image>()
+        .init_resource::<Time>();
+    let w = app.world_mut();
+    let mut bp = CreatureBlueprint::preset_blank();
+    let sdf = SpineSdf::from_blueprint(&bp);
+    let pivot = [0.1, 0.7, -0.2];
+    bp.design.source = Some(Arc::new(ferracotta_core::SourceMesh {
+        vertices: vec![
+            [-0.4, 0.3, 0.],
+            [0., 1.1, 0.],
+            [0.4, 0.3, 0.],
+            [-0.3, 0.4, -0.2],
+            [0.1, 1.1, -0.2],
+            [0.5, 0.4, -0.2],
+        ],
+        triangles: vec![[0, 1, 2], [3, 4, 5]],
+        colors: vec![],
+        contacts: vec![],
+        rest: sdf.nodes().to_vec(),
+    }));
+    bp.design.regions.push(ferracotta_core::SurfaceRegion { part_id: "region-arm".into(), first: 1, count: 1, pivot });
+    let mut arm = CreatureBlueprint::preset_biped().attachments.remove(0);
+    arm.part_id = "region-arm".into();
+    arm.symmetry = SymmetryMode::Single;
+    arm.scale = [1.2, 0.9, 1.];
+    arm.rotation_xyz = [0., 0., 0.2];
+    arm.anchor = sdf.cage_anchor(pivot, [0., 0., 1.]);
+    let id = arm.id;
+    bp.attachments.push(arm);
+    bp.validate().unwrap();
+    *w.get_mut::<CreatureBlueprintComponent>(actor).unwrap() = CreatureBlueprintComponent::new(bp);
+    w.run_schedule(PreStartup);
+    w.run_schedule(PostUpdate);
+    w.run_schedule(PostUpdate);
+    let handles: Vec<_> = w.query::<(Entity, &Mesh3d)>().iter(w).map(|(e, m)| (e, m.0.clone())).collect();
+    for (e, h) in handles {
+        let aabb = w.resource::<Assets<Mesh>>().get(&h).and_then(|mesh| mesh.compute_aabb());
+        w.get_mut::<ViewVisibility>(e).unwrap().set_visible();
+        if let Some(bounds) = aabb {
+            w.entity_mut(e).insert(bounds);
+        }
+    }
+    let pick = w.register_system(handle_viewport_sculpt_and_snap);
+    w.resource_mut::<StudioState>().placing_part_id = Some("eye-dewdrop".into());
+    for held in [false, true, false] {
+        pointer(w, win, Vec2::new(640., 380.), held);
+        w.run_system(pick).unwrap();
+    }
+    let bp = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
+    assert_eq!(bp.attachments.len(), 2);
+    assert!(
+        matches!(bp.attachments[1].anchor,AttachmentAnchor::PartSurface{parent_attachment_id,..} if parent_attachment_id==id)
+    );
+    bp.validate().unwrap();
+}
+
+#[test]
 fn parts_attach_onto_premade_head_flat_surfaces() {
     use bevy::{
         camera::{
