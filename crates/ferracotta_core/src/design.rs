@@ -89,6 +89,26 @@ impl AttachmentFrame {
     }
 }
 
+/// Relative to the wrist or ankle, independent of the limb's pose and length.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct TipTransform {
+    pub scale: f32,
+    pub pitch: f32,
+    pub yaw: f32,
+}
+
+impl Default for TipTransform {
+    fn default() -> Self {
+        Self { scale: 1., pitch: 0., yaw: 0. }
+    }
+}
+
+impl TipTransform {
+    pub fn rotation(self, mirrored: bool) -> [f32; 4] {
+        crate::math::quat_from_euler_xyz([self.pitch, if mirrored { -self.yaw } else { self.yaw }, 0.])
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PartDesign {
@@ -103,6 +123,8 @@ pub struct PartDesign {
     /// style even when both tips use the same kind of grip.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tip_profile: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tip_transform: Option<TipTransform>,
     /// Surface tangent-frame convention for this attachment.
     #[serde(default, skip_serializing_if = "AttachmentFrame::is_standard")]
     pub frame: AttachmentFrame,

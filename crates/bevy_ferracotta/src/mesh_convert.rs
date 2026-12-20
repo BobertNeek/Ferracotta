@@ -8,7 +8,7 @@ use bevy::{
     prelude::*,
 };
 use ferracotta_core::{
-    bake_sdf_surface_nets, evaluate_coat_color, mesher::bake_fixed_part, mesher::bake_limb_with_tip,
+    bake_sdf_surface_nets, evaluate_coat_color, mesher::bake_attached_limb, mesher::bake_fixed_part,
     mirror_baked_mesh_x, BakedMesh, CoatAppearance, CreatureBlueprint, LimbChain, MeshConfig, PartDesign, PartRole,
     SourceMesh, SpineSdf,
 };
@@ -391,15 +391,22 @@ impl CreatureMeshCache {
         part: &ferracotta_core::ModularAttachment,
         chain: &LimbChain,
         joints: &[[f32; 3]],
-        scale: f32,
+        mirrored: bool,
         coat: &CoatAppearance,
         meshes: &mut Assets<Mesh>,
     ) -> Handle<Mesh> {
         let id = &part.part_id;
+        let scale = part.scale.iter().sum::<f32>() / 3.;
         let tip = part.design.tip_profile.as_deref().unwrap_or(id);
         // The full design carries tip_profile, which decides iris tinting.
         let mut digest = part_key(id, part.role, coat, false, &part.design);
         digest.update(tip.as_bytes());
+        if let Some(t) = part.design.tip_transform {
+            digest.update(&[mirrored as u8]);
+            for v in [t.scale, t.pitch, t.yaw] {
+                digest.update(&v.to_le_bytes());
+            }
+        }
         digest.update(&[chain.end_effector as u8]);
         digest.update(&scale.to_le_bytes());
         for p in joints.iter().flatten() {
@@ -414,8 +421,7 @@ impl CreatureMeshCache {
         if let Some(m) = self.limbs.get(&key) {
             return m.clone();
         }
-        let mut baked = bake_limb_with_tip(id, tip, joints, chain, scale, coat);
-        ferracotta_core::mesher::bind_grip(&mut baked, joints, chain, scale);
+        let (baked, _) = bake_attached_limb(part, chain, joints, mirrored, scale, coat);
         self.limb_bakes += 1;
         let handle = meshes.add(baked_skin_to_mesh(&baked));
         remember(&mut self.limbs, key, handle.clone(), 384);
@@ -478,8 +484,8 @@ mod tests {
         let tail = bp.attachments.iter_mut().find(|a| a.part_id == "tail-tide").expect("ripple tail").clone();
         let chain = tail.limb_chain.as_ref().unwrap();
         let joints = vec![[0.0, 0.3, 0.2], [0.0, 0.3, 0.4], [0.0, 0.3, 0.6], [0.0, 0.3, 0.8], [0.0, 0.3, 1.0]];
-        let la = cache.limb(&tail, chain, &joints, 1.0, &coat_a, &mut meshes);
-        let lb = cache.limb(&tail, chain, &joints, 1.0, &coat_b, &mut meshes);
+        let la = cache.limb(&tail, chain, &joints, false, &coat_a, &mut meshes);
+        let lb = cache.limb(&tail, chain, &joints, false, &coat_b, &mut meshes);
         assert_ne!(la, lb, "tail-tide cached limb must invalidate when iris_rgb changes");
     }
 
@@ -495,8 +501,8 @@ mod tests {
         let joints = vec![[0.0, 0.3, 0.2], [0.0, 0.3, 0.4], [0.0, 0.3, 0.6], [0.0, 0.3, 0.8], [0.0, 0.3, 1.0]];
         let coat_a = CoatAppearance { iris_rgb: [240, 80, 20], ..bp.coat };
         let coat_b = CoatAppearance { iris_rgb: [20, 220, 180], ..bp.coat };
-        let la = cache.limb(&tail, &chain, &joints, 1.0, &coat_a, &mut meshes);
-        let lb = cache.limb(&tail, &chain, &joints, 1.0, &coat_b, &mut meshes);
+        let la = cache.limb(&tail, &chain, &joints, false, &coat_a, &mut meshes);
+        let lb = cache.limb(&tail, &chain, &joints, false, &coat_b, &mut meshes);
         assert_ne!(la, lb, "a tail-tide tip profile must invalidate when iris_rgb changes");
     }
 

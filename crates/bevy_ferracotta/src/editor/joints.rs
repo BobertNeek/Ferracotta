@@ -330,7 +330,7 @@ impl Handles<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::tests::{pointer, pointer_fixture};
+    use crate::editor::tests::{pointer, pointer_fixture, wheel};
 
     fn handle_at(w: &mut World, actor: Entity, role: PartRole, joint: usize, side: bool) -> (u32, Vec2) {
         let bp = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
@@ -416,7 +416,9 @@ mod tests {
     fn drop_near_a_mirrored_ankle_replaces_one_tip_when_symmetry_is_off() {
         let (mut app, win, actor, _) = pointer_fixture();
         let w = app.world_mut();
-        let sys = w.register_system(handle_viewport_sculpt_and_snap);
+        w.init_resource::<Messages<MouseMotion>>();
+        w.init_resource::<Messages<MouseWheel>>();
+        let sys = w.register_system(placement::adjust.pipe(handle_viewport_sculpt_and_snap));
         let (id, p) = handle_at(w, actor, PartRole::LocomotionLimb, 2, true);
         let before = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
         let mut state = w.resource_mut::<StudioState>();
@@ -430,12 +432,24 @@ mod tests {
             parent_attachment_id, parent_mirrored:true, ..
         }) if parent_attachment_id==id));
         assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, before);
+        w.resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Middle);
+        w.write_message(MouseMotion { delta: Vec2::new(20., -10.) });
+        w.write_message(wheel(win, bevy::input::mouse::MouseScrollUnit::Line, 3.));
+        w.run_system(sys).unwrap();
+        w.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Middle);
         let preview = w.resource::<StudioState>().tools.placement.as_ref().unwrap().0.clone();
         pointer(w, win, near, false);
         w.run_system(sys).unwrap();
         let edited = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
         assert_eq!(edited, preview.as_ref());
         edited.validate().unwrap();
+        let leg = edited.attachments.iter().find(|p| p.design.tip_transform.is_some()).unwrap();
+        let original = before.attachments.iter().find(|p| p.id == id).unwrap();
+        assert_eq!(leg.scale, original.scale);
+        assert_eq!(leg.rotation_xyz, original.rotation_xyz);
+        let tip = leg.design.tip_transform.unwrap();
+        assert!((tip.scale - 0.3f32.exp()).abs() < 1e-5);
+        assert!((tip.yaw - 0.2).abs() < 1e-5 && (tip.pitch + 0.1).abs() < 1e-5);
         assert_eq!(
             edited
                 .attachments

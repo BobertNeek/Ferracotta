@@ -1,7 +1,7 @@
 use super::*;
 use bevy::input::{mouse::MouseScrollUnit, touch::TouchPhase};
 
-fn wheel(window: Entity, unit: MouseScrollUnit, y: f32) -> MouseWheel {
+pub(super) fn wheel(window: Entity, unit: MouseScrollUnit, y: f32) -> MouseWheel {
     MouseWheel { window, unit, y, x: 0., phase: TouchPhase::Moved }
 }
 
@@ -149,7 +149,7 @@ fn dropping_each_eye_on_the_other_side_reverses_the_pair_only_in_symmetry_mode()
                     normal: hit.normal,
                 };
                 for snap in [HoverSnapTarget::Torso(hit), HoverSnapTarget::Converted(hit), face] {
-                    let d = placement::draft(&bp, &sdf, desc, None, snap, single).unwrap();
+                    let d = placement::draft(&bp, &sdf, desc, None, snap, single, default()).unwrap();
                     let eye = d.blueprint.attachments.last().unwrap();
                     assert_eq!(eye.design.flipped, !single && x < 0., "{}", desc.id);
                     assert_eq!(eye.instance_count(), if single { 1 } else { 2 });
@@ -551,8 +551,10 @@ fn previews_show_the_final_part_without_saving_stale_or_cancelled_edits() {
     use crate::runtime::PlacementPreview;
     for (part, pair) in [("ear-fennec", true), ("leg-stout", true), ("eye-round", false)] {
         let (mut app, win, actor, _) = pointer_fixture();
+        app.add_message::<bevy::input::keyboard::KeyboardInput>();
         let w = app.world_mut();
         let before = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+        let keys = w.register_system(handle_keyboard_shortcuts);
         let viewport = w.register_system(handle_viewport_sculpt_and_snap);
         let render = w.register_system(placement::present);
         let move_to = |w: &mut World, p: Vec2, left: bool| {
@@ -578,12 +580,17 @@ fn previews_show_the_final_part_without_saving_stale_or_cancelled_edits() {
         w.resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
         w.run_system(viewport).unwrap();
         w.run_system(render).unwrap();
+        assert_eq!(w.get::<PlacementPreview>(actor).unwrap().0, preview);
+        w.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Right);
+        w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Escape);
+        w.run_system(keys).unwrap();
+        w.resource_mut::<ButtonInput<KeyCode>>().reset(KeyCode::Escape);
+        w.run_system(render).unwrap();
         assert!(w.get::<PlacementPreview>(actor).is_none());
         assert!(w.resource::<StudioState>().placing_part_id.is_none());
         assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, before);
         assert!(w.resource::<StudioHistory>().undo_stack.is_empty());
         assert!(!w.resource::<StudioState>().save_path.with_file_name("Parts").exists());
-        w.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Right);
         start(w);
         move_to(w, p, false);
         move_to(w, p, true);
@@ -591,6 +598,88 @@ fn previews_show_the_final_part_without_saving_stale_or_cancelled_edits() {
         assert_eq!(&w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, preview.as_ref());
         assert_eq!(w.resource::<StudioHistory>().undo_stack.len(), 1);
         assert!(w.resource::<StudioState>().save_path.with_file_name("Parts").is_dir());
+    }
+}
+
+#[test]
+fn placement_wheel_and_middle_drag_edit_only_the_preview_and_right_drag_orbits() {
+    use crate::runtime::PlacementPreview;
+    for drag in [false, true] {
+        let (mut app, win, actor, _) = pointer_fixture();
+        let w = app.world_mut();
+        w.init_resource::<Time<Real>>();
+        w.init_resource::<Messages<MouseMotion>>();
+        w.init_resource::<Messages<MouseWheel>>();
+        let input = w.register_system(
+            placement::adjust
+                .pipe(handle_viewport_sculpt_and_snap)
+                .pipe(update_orbit_camera_and_wheel_sculpt)
+                .pipe(placement::present),
+        );
+        let original = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+        let camera = *w.resource::<StudioOrbitCamera>();
+        let mut state = w.resource_mut::<StudioState>();
+        state.placing_part_id = Some("ear-fennec".into());
+        state.tools.palette_start = drag.then_some(Vec2::splat(75.));
+        let p = Vec2::new(665., 260.);
+        pointer(w, win, p, drag);
+        w.run_system(input).unwrap();
+        let first = w.get::<PlacementPreview>(actor).unwrap().0.clone();
+        let initial = first.attachments.last().unwrap();
+        // Cross empty space while turning. The ear must stay put through release.
+        let end = Vec2::new(945., 370.);
+        pointer(w, win, end, drag);
+        w.resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Middle);
+        w.write_message(MouseMotion { delta: Vec2::new(35., -24.) });
+        w.write_message(wheel(win, MouseScrollUnit::Pixel, 20.));
+        w.write_message(wheel(win, MouseScrollUnit::Line, 2.));
+        w.run_system(input).unwrap();
+        let adjusted = w.get::<PlacementPreview>(actor).unwrap().0.clone();
+        let part = adjusted.attachments.last().unwrap();
+        assert_eq!(part.anchor, initial.anchor);
+        assert!((part.rotation_xyz[0] + 0.24).abs() < 1e-5);
+        assert!((part.rotation_xyz[1].abs() - 0.35).abs() < 1e-5);
+        for i in 0..3 {
+            assert!((part.scale[i] / initial.scale[i] - 0.25f32.exp()).abs() < 1e-5);
+        }
+        assert_eq!(w.resource::<StudioOrbitCamera>().target, camera.target);
+        assert_eq!(w.resource::<StudioOrbitCamera>().yaw, camera.yaw);
+        w.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Middle);
+        w.run_system(input).unwrap();
+        assert_eq!(w.get::<PlacementPreview>(actor).unwrap().0, adjusted);
+        w.resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
+        w.write_message(MouseMotion { delta: Vec2::new(-18., 12.) });
+        w.run_system(input).unwrap();
+        assert_ne!(w.resource::<StudioOrbitCamera>().yaw, camera.yaw);
+        assert_ne!(w.resource::<StudioOrbitCamera>().pitch, camera.pitch);
+        assert_eq!(w.get::<PlacementPreview>(actor).unwrap().0, adjusted);
+        assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, original);
+        assert!(w.resource::<StudioHistory>().undo_stack.is_empty());
+        w.resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Right);
+        pointer(w, win, end, !drag);
+        w.run_system(input).unwrap();
+        let placed = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+        assert_eq!(&placed, adjusted.as_ref());
+        assert_eq!(w.resource::<StudioOrbitCamera>().distance, camera.distance);
+        assert_eq!(w.resource::<StudioHistory>().undo_stack.len(), 1);
+        let restored = w.resource_mut::<StudioHistory>().undo(placed).unwrap();
+        assert_eq!(restored, original);
+        w.get_mut::<CreatureBlueprintComponent>(actor).unwrap().blueprint = restored;
+        // A fresh placement starts at the catalog size and orientation.
+        pointer(w, win, p, false);
+        w.run_system(input).unwrap();
+        w.resource_mut::<StudioState>().placing_part_id = Some("ear-fennec".into());
+        w.run_system(input).unwrap();
+        let fresh = w.get::<PlacementPreview>(actor).unwrap().0.attachments.last().unwrap();
+        assert_eq!(fresh.scale, initial.scale);
+        assert_eq!(fresh.rotation_xyz, initial.rotation_xyz);
+        // The last scroll step may arrive on the same frame as the left click.
+        w.write_message(wheel(win, MouseScrollUnit::Line, -1.));
+        pointer(w, win, p, true);
+        w.run_system(input).unwrap();
+        let last = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.attachments.last().unwrap();
+        assert!((last.scale[0] / initial.scale[0] - (-0.1f32).exp()).abs() < 1e-5);
+        assert_eq!(w.resource::<StudioOrbitCamera>().distance, camera.distance);
     }
 }
 

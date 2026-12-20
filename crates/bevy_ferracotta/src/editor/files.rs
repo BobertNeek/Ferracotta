@@ -538,9 +538,10 @@ pub(super) fn update(
                     state.active_part_category = library::CATEGORY.into();
                     state.tools.shelf.refresh = false;
                     state.placing_part_id = place.then_some(key);
+                    state.tools.adjustment = None;
                     state.tools.notice = Some(
                         if place {
-                            "In My Parts • Click a surface to place, or right-click to cancel"
+                            "In My Parts • Click a surface to place or press Esc to cancel"
                         } else {
                             "Saved to My Parts • Drag the tile to reuse"
                         }

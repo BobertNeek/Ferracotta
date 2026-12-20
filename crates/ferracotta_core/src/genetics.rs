@@ -448,6 +448,7 @@ fn blend_attachment(
         }
         if a.part_id != b.part_id || orig_effector != Some(chain.end_effector) {
             out.design.tip_profile = None;
+            out.design.tip_transform = None;
         }
         out.limb_chain = Some(chain);
     }

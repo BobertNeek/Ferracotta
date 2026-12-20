@@ -423,7 +423,7 @@ pub(super) fn sync_creature_blueprints(
             if let Some(chain) = &att.limb_chain {
                 let scale = att.scale.iter().sum::<f32>() / 3.;
                 for limb in pose.limbs.iter().filter(|l| l.attachment_id == att.id) {
-                    let mesh = bake.cache.limb(att, chain, &limb.joints, scale, &coat, &mut bake.meshes);
+                    let mesh = bake.cache.limb(att, chain, &limb.joints, limb.mirrored, &coat, &mut bake.meshes);
                     let key = PartKey::Part(att.id, limb.mirrored);
                     let mut piece = bake.piece(root, &mut old, key, false, true);
                     bake.bind(
@@ -433,6 +433,10 @@ pub(super) fn sync_creature_blueprints(
                     );
                     if let Some(skin) = &mut piece.skin {
                         skin.radius = chain.segments.last().map_or(0., |s| s.end_radius * scale);
+                        if let Some(tip) = att.design.tip_transform {
+                            skin.radius *= tip.scale;
+                            skin.tip_rotation = Quat::from_array(tip.rotation(limb.mirrored));
+                        }
                         skin.flat_foot = att.role == PartRole::LocomotionLimb
                             && matches!(
                                 chain.end_effector,

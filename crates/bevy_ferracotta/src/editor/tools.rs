@@ -94,6 +94,7 @@ pub(super) struct Tools {
     pub manual_view: bool,
     pub light: usize,
     pub palette_start: Option<Vec2>,
+    pub adjustment: Option<placement::Adjustment>,
     pub placement: Option<(Arc<CreatureBlueprint>, f32)>,
     pub section: Option<topology::Section>,
     pub drag: Option<gizmo::Drag>,
@@ -153,6 +154,7 @@ impl Default for Tools {
             manual_view: false,
             light: 0,
             palette_start: None,
+            adjustment: None,
             placement: None,
             section: None,
             copy_on_move: false,
@@ -367,6 +369,9 @@ pub(super) fn apply(
                 }
                 a.rotation_xyz[1] *= -1.;
                 a.rotation_xyz[2] *= -1.;
+                if let Some(tip) = &mut a.design.tip_transform {
+                    tip.yaw *= -1.;
+                }
             }
             if bp.blueprint != before {
                 history.push(before);

@@ -18,7 +18,7 @@ This guide follows the current source. The original 0.1.0 download has a fixed c
 ## First creature
 
 1. Start with **Kilnivore** or click the framed face at the top to open the **Sculptiary**. The six featured creatures share the front shelf. The spine at the far left starts a blank body. The cube below it shows the older body plans.
-2. Open the category above the tray and choose **Ears**. Drag an ear over the head to see it in place. With the mirror on, you’ll see both ears. Release to keep them or right-click to cancel. Scroll over an ear to resize it.
+2. Open the category above the tray and choose **Ears**. Drag an ear over the head to see it in place. With the mirror on, you’ll see both ears. Scroll to resize them and hold the middle button while moving the mouse to turn them. Release the left button to keep them or press Esc to cancel.
 3. Click the curved arrows on the right to **Rotate**. Drag a colored ring or click an arrow to turn the ear 15°. The undo arrow at the top takes you back one step.
 4. Click the **brush** at the top to paint. Try **Fur** or **Terracotta**. To paint a patch, choose the small brush on the right, then a color, and drag across the body.
 5. Click the **running creature** for Test Drive. Choose the mountain, then click the ground to walk. Click the **hand** at the top to return to Build.
@@ -32,10 +32,11 @@ You can use the mouse for every editing tool. Use the keyboard to type names or 
 
 | Task | Controls |
 | --- | --- |
-| Orbit, pan, zoom | Right drag to orbit and middle drag to pan. Zoom with the lower right −/+ buttons or scroll over empty space. Ctrl + wheel always zooms. The frame button (F) fits the creature. |
+| Orbit, pan, zoom | Right drag to orbit, even while carrying a part. When your hands are empty, middle drag to pan or scroll over empty space to zoom. Ctrl + wheel zooms over the creature outside placement. The lower right −/+ buttons zoom and F fits the creature. |
 | Switch modes | The hand (1), brush (2) and running creature (3) along the top switch between Build, Paint and Test Drive. Hover any control to see its name. Click ? for help. |
 | Find a part | Each category includes the built-in parts, pieces from the examples and your saved shapes. Choose the grid icon for **All parts** to browse everything. Scroll over the tray or click the arrows below it to change pages. |
-| Add a part | Drag a thumbnail onto the creature, or click it and move the pointer over the surface. The preview follows the pointer. Release or click to place. Right-click cancels. |
+| Add a part | Drag a thumbnail onto the creature, or click it and move the pointer over the surface. Release the left button or left-click to place. Esc cancels. |
+| Adjust a part before placing | Scroll to resize. Hold the wheel button and move left or right to turn the part, up or down to tilt it. The preview stays on its contact point while you turn the part or orbit the creature. |
 | Move parts and limbs | Choose the four arrows on the right. Drag ears, eyes, arms, legs or the head spine directly. Choose Body (B) for full spine and vertebra controls. |
 | Reshape the body | Select the spine on the right (B). Pull an end arrow to extend, drag a vertebra to shape it, or drag the torso between nodes to lift it. Use +/− to insert or remove a vertebra. Enable free dragging to move off the center plane (Shift). |
 | Reuse parts | Click the stack to see only **My Parts**. Pick any category to return to the full collection. The arrow into the tray (Ctrl + P) saves the selection, or the sculpted body with nothing selected. |
@@ -68,7 +69,7 @@ A JSON blueprint or **original PNG card** preserves all five forms and embedded 
 
 Drop a trusted `.blend`, `.glb`, `.gltf`, `.obj` or `.fbx` on Studio, or press **Ctrl + I**. Studio runs local Blender in the background with automatic script execution disabled. Set `BLENDER_BIN` to the Blender executable if discovery fails. Use one visible character, facing Blender −Y with Z up. Hide other objects. Names, vertex groups and materials help the importer suggest useful selections.
 
-* **One part** (P) combines the visible pieces into one reusable object. Set a label, category and type, or type your own. Choose whether future placements should be mirrored. Confirm, then click the creature to place it. Right-click cancels placement while keeping the part.
+* **One part** (P) combines the visible pieces into one reusable object. Set a label, category and type, or type your own. Choose whether future placements should be mirrored. Confirm, then click the creature to place it. Esc cancels placement while keeping the part.
 * **Whole creature** (Enter) opens **Identify parts**. Select a suggested region in the list or on the model. **N** adds a new selection. Assign triangles with **B**, erase back to the body with **E**, and return to picking with **V**. The brush affects visible faces by default. **T** toggles painting through the mesh. Use brackets or Shift + wheel for brush size. Right drag rotates, middle drag pans, the wheel zooms and **F** resets the view.
 * Use **Ctrl + Z** and **Ctrl + Y** to revise the selections. Leave some triangles on the body. Each new selection needs faces and enough interior vertices to move. Escape dismisses a text field or menu first, then cancels the review. Confirming saves a creature card, adds reusable shapes to My Parts and replaces the current subject in one undo step. Cancelling review leaves the library alone.
 

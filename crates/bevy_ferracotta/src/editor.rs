@@ -128,6 +128,7 @@ impl Plugin for FerracottaEditorPlugin {
                         tools::advance,
                         drive::update,
                         paint::paint,
+                        placement::adjust,
                         handle_viewport_sculpt_and_snap,
                         update_orbit_camera_and_wheel_sculpt,
                         joints::hold_pose,
@@ -1018,9 +1019,11 @@ fn apply_studio_action(
             state.tools.extras = false;
             state.selected_node = None;
             state.placing_part_id = Some(part_id.clone());
+            state.tools.adjustment = None;
+            state.hover_snap = None;
             state.selected_attachment = None;
             state.status_message = format!(
-                "Place '{part_id}' on the body. Accessories also snap to limbs. Hold A for one side. Right-click cancels."
+                "Place '{part_id}' • Wheel to resize • Middle drag to rotate • Right drag to orbit • A for one side • Esc to cancel"
             );
         }
         StudioAction::InflateNode(delta) => {
@@ -1179,6 +1182,7 @@ fn apply_studio_action(
                 if let Some(att) = bp_comp.blueprint.attachments.iter_mut().find(|a| a.id == att_id) {
                     if let Some(chain) = &mut att.limb_chain {
                         att.design.tip_profile = None;
+                        att.design.tip_transform = None;
                         chain.end_effector = match chain.end_effector {
                             EndEffectorKind::Paw => EndEffectorKind::Hand,
                             EndEffectorKind::Hand => EndEffectorKind::Hoof,
@@ -1372,7 +1376,9 @@ fn update_orbit_camera_and_wheel_sculpt(
         orbit.pitch = (orbit.pitch + delta.y * 0.007).clamp(-0.65, 1.25);
     }
 
-    if mouse_buttons.pressed(MouseButton::Middle) && !over_ui && delta != Vec2::ZERO {
+    // Keep ownership through the drop frame, even after picking cleared the part ID.
+    let placing = state.tools.adjustment.is_some();
+    if !placing && mouse_buttons.pressed(MouseButton::Middle) && !over_ui && delta != Vec2::ZERO {
         state.tools.manual_view = true;
         let right = Vec3::new(orbit.yaw.cos(), 0.0, -orbit.yaw.sin());
         let dist = orbit.distance;
@@ -1386,12 +1392,11 @@ fn update_orbit_camera_and_wheel_sculpt(
         orbit.distance = (orbit.distance * (-zoom * 0.1).exp()).clamp(1.1, framing::MAX_DISTANCE);
         history.wheel = None;
     }
-    if scroll.abs() > 1.0e-4 && !over_ui {
+    if !placing && scroll.abs() > 1.0e-4 && !over_ui {
         // Pick before applying a wheel event so a quick move off the body
         // zooms the camera instead of resizing the previous frame's part.
         let resize = state.active_tab == StudioTab::Sculpt
             && !state.tools.hidden
-            && state.placing_part_id.is_none()
             && !state.left(&mouse_buttons).held
             && !shortcut(&keys)
             && !orbiting;
@@ -1510,14 +1515,7 @@ fn handle_viewport_sculpt_and_snap(
     };
 
     state.tools.placement = None;
-    if state.placing_part_id.is_some() {
-        state.hover_snap = None;
-        if mouse_buttons.just_pressed(MouseButton::Right) {
-            state.placing_part_id = None;
-            state.cancel_gesture();
-            return;
-        }
-    }
+    let previous_snap = state.hover_snap.take();
     let SculptDrag { drag_start, last_contact, separate } = &mut *gesture;
     let pointer::Left { press, held, released } = state.left(&mouse_buttons);
     if !held && !released || press {
@@ -1808,7 +1806,9 @@ fn handle_viewport_sculpt_and_snap(
                 .is_some_and(|t| t.category == PartCategory::Head && t.kind == "Head");
         let allow_head = desc.default_limb_chain.is_none() && !is_whole_head;
         let handles = joints::Handles { camera, view: cam_gtf, visual: &visual, pose: &pose };
-        let mut chosen = handles.snap(&desc, cursor).or_else(|| {
+        let adjustment = state.tools.adjustment.unwrap_or_default();
+        let pinned = previous_snap.filter(|_| adjustment.pinned());
+        let mut chosen = pinned.or_else(|| handles.snap(&desc, cursor)).or_else(|| {
             pick_surface(desc.default_limb_chain.is_none() || topology::tip_for(&desc).is_some(), allow_head, None)
         });
         if desc.default_limb_chain.is_some() {
@@ -1826,8 +1826,15 @@ fn handle_viewport_sculpt_and_snap(
             }
         }
         if let Some(snap) = chosen {
-            let draft =
-                placement::draft(&bp_comp.blueprint, &sdf, &desc, recipe, snap.clone(), single || !state.tools.pair);
+            let draft = placement::draft(
+                &bp_comp.blueprint,
+                &sdf,
+                &desc,
+                recipe,
+                snap.clone(),
+                single || !state.tools.pair,
+                adjustment,
+            );
             // A drag that started on the tray always commits on release,
             // even if its first sampled position is already on a socket.
             let place_now = palette_drop || (press && state.tools.palette_start.is_none());

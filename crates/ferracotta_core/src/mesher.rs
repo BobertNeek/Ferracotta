@@ -1481,6 +1481,34 @@ pub fn bake_profiled_limb(
     bake_limb_with_tip(id, id, joints, chain, radius_scale, coat)
 }
 
+/// Bind the fingers before adjusting the tip, so its own scale and tilt
+/// move the knuckles with the hand and leave the shaft untouched.
+pub fn bake_attached_limb(
+    part: &crate::ModularAttachment,
+    chain: &LimbChain,
+    joints: &[[f32; 3]],
+    mirrored: bool,
+    size: f32,
+    coat: &CoatAppearance,
+) -> (BakedMesh, Option<[[f32; 3]; 2]>) {
+    let profile = part.design.tip_profile.as_deref().unwrap_or(&part.part_id);
+    let mut mesh = bake_limb_with_tip(&part.part_id, profile, joints, chain, size, coat);
+    let mut pivots = bind_grip(&mut mesh, joints, chain, size);
+    if let (Some(tip), Some(&origin)) = (part.design.tip_transform, joints.last()) {
+        let q = tip.rotation(mirrored);
+        let adjust = |p| add(origin, scale(crate::math::quat_rotate(q, sub(p, origin)), tip.scale));
+        for ((p, n), indices) in mesh.positions.iter_mut().zip(&mut mesh.normals).zip(&mesh.joint_indices) {
+            if indices[0] as usize == joints.len() - 1 && *p != origin {
+                *p = adjust(*p);
+                *n = crate::math::quat_rotate(q, *n);
+            }
+        }
+        mesh.recompute_bounds();
+        pivots = pivots.map(|pair| pair.map(adjust));
+    }
+    (mesh, pivots)
+}
+
 /// Bake an assembled limb with an independently selected hand, foot or tail tip.
 pub fn bake_limb_with_tip(
     id: &str,

@@ -610,6 +610,14 @@ impl CreatureBlueprint {
             if att.design.tip_profile.as_ref().is_some_and(|id| att.limb_chain.is_none() || !is_valid_identifier(id)) {
                 return Err(BlueprintError::InvalidAttachment { id: att.id, field: "design.tip_profile" });
             }
+            if att.design.tip_transform.is_some_and(|tip| {
+                att.limb_chain.is_none()
+                    || !(MIN_SCALE..=MAX_SCALE).contains(&tip.scale)
+                    || !tip.pitch.is_finite()
+                    || !tip.yaw.is_finite()
+            }) {
+                return Err(BlueprintError::InvalidAttachment { id: att.id, field: "design.tip_transform" });
+            }
             if !is_valid_identifier(&att.part_id) {
                 return Err(BlueprintError::InvalidAttachment { id: att.id, field: "part_id" });
             }
@@ -833,6 +841,12 @@ impl CreatureBlueprint {
                 tag.hash(&mut hasher);
             }
             if !att.design.is_empty() {
+                if let Some(tip) = att.design.tip_transform {
+                    hasher.update(b"tip_transform");
+                    for v in [tip.scale, tip.pitch, tip.yaw] {
+                        hash_f32(&mut hasher, v);
+                    }
+                }
                 if let Some(id) = &att.design.tip_profile {
                     hasher.update(b"tip_profile");
                     hasher.update(&(id.len() as u32).to_le_bytes());

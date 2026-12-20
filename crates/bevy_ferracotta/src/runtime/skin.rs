@@ -20,6 +20,7 @@ pub(super) struct Skin {
     tip: Option<EndEffectorKind>,
     pub flat_foot: bool,
     pub radius: f32,
+    pub tip_rotation: Quat,
 }
 
 impl Skin {
@@ -59,7 +60,16 @@ impl Skin {
             Aabb::from_min_max(lo - Vec3::splat(2.6), hi + Vec3::splat(2.6))
         };
         commands.entity(parent).insert((bones.clone(), NoAutoAabb, bounds));
-        Self { bones, bounds, rest: points, tip, sockets: Vec::new(), flat_foot: false, radius: 0. }
+        Self {
+            bones,
+            bounds,
+            rest: points,
+            tip,
+            sockets: Vec::new(),
+            flat_foot: false,
+            radius: 0.,
+            tip_rotation: Quat::IDENTITY,
+        }
     }
 
     pub fn spine(&self, pose: &SolvedCreaturePose, transforms: &mut Query<&mut Transform>) {
@@ -129,7 +139,8 @@ impl Skin {
             let wrist = self.rest[n - 1];
             let dir = (wrist - self.rest[n - 2]).normalize_or(Vec3::NEG_Y);
             let side = if wrist.x < 0. { -1. } else { 1. };
-            let axis = palm_frame(dir, side) * Vec3::X * side;
+            let axis = self.tip_rotation * (palm_frame(dir, side) * Vec3::X) * side;
+            let dir = self.tip_rotation * dir;
             let hold = if driver.activity == AnimationActivity::Interacting { 0.72 } else { 0. };
             let grip = driver.grip.clamp(0., 1.).max(hold);
             let mut rotation = last;

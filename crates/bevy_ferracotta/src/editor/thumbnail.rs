@@ -224,8 +224,11 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
             PartRole::ManipulatorLimb => Quat::from_euler(EulerRot::XYZ, -0.32, 3.89, -0.16),
             _ => Quat::from_euler(EulerRot::XYZ, -0.3, 2.37, 0.38),
         };
-        let profile = custom.and_then(|a| a.design.tip_profile.as_deref()).unwrap_or(&desc.id);
-        (bake_limb_with_tip(&desc.id, profile, &joints, chain, 1., &coat), view)
+        let limb = match custom {
+            Some(a) => ferracotta_core::mesher::bake_attached_limb(a, chain, &joints, false, 1., &coat).0,
+            None => bake_limb_with_tip(&desc.id, &desc.id, &joints, chain, 1., &coat),
+        };
+        (limb, view)
     } else {
         let view = match desc.default_role {
             _ if matches!(desc.id.as_str(), "foot-flipper" | "foot-talon" | "foot-pad" | "foot-webbed") => {
@@ -343,11 +346,11 @@ fn portrait_at(bp: &CreatureBlueprint, size: usize, backdrop: Option<&StudioThem
         let coat = a.coat(&bp.coat);
         if let Some(chain) = &a.limb_chain {
             for limb in pose.limbs.iter().filter(|l| l.attachment_id == a.id) {
-                let mesh = bake_limb_with_tip(
-                    &a.part_id,
-                    a.design.tip_profile.as_deref().unwrap_or(&a.part_id),
-                    &limb.joints,
+                let (mesh, _) = ferracotta_core::mesher::bake_attached_limb(
+                    a,
                     chain,
+                    &limb.joints,
+                    limb.mirrored,
                     a.scale.iter().sum::<f32>() / 3.,
                     &coat,
                 );

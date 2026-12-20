@@ -17,7 +17,9 @@ Scroll over the tray or click the arrows below it to turn the page.
 Click the stack to see your own parts. Pick any category to return.
 
 Hand (1)    Build. Drag a piece over the body to see it in place.
-            Release to keep it or right-click to cancel.
+            Scroll to resize. Hold the wheel button and move the mouse
+            to turn or tilt the piece. Right drag to orbit the creature.
+            Release the left button to keep the piece or press Esc to cancel.
             Move (and Shape) directly edit accessories, arms, legs and the
             head spine. Body (B) exposes full spine and vertebra controls.
             Drag a shoulder or hip to relocate a limb, a gold joint to
@@ -30,8 +32,8 @@ Brush (2)   Paint. Pick a surface for the whole coat. To paint a patch,
 Runner (3)  Test Drive. Choose the mountain and click a destination.
             Use the buttons to sprint, jump and pause.
 
-Right drag to orbit, middle drag to pan. Scroll over a part to resize.
-Zoom with the lower right buttons or scroll over empty space.
+Outside placement, middle drag to pan. Scroll over a part to resize
+or over empty space to zoom. The lower right buttons also zoom.
 
 Saving & exporting
 

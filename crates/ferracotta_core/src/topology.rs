@@ -52,6 +52,9 @@ pub fn delete(bp: &mut CreatureBlueprint, id: u32) {
 }
 
 fn reflect_part(part: &mut ModularAttachment) {
+    if let Some(tip) = &mut part.design.tip_transform {
+        tip.yaw *= -1.;
+    }
     part.rotation_xyz[1] *= -1.;
     part.rotation_xyz[2] *= -1.;
     if let Some(limb) = &mut part.limb_chain {
@@ -301,6 +304,7 @@ pub fn transplant(bp: &mut CreatureBlueprint, id: u32, index: usize, drop: Attac
         dest.segments.append(&mut chain.segments);
         let tip_id = part.design.tip_profile.as_ref().unwrap_or(&part.part_id);
         target.design.tip_profile = (target.part_id != *tip_id).then(|| tip_id.clone());
+        target.design.tip_transform = part.design.tip_transform;
         dest.end_effector = old_tip;
         (other, offset)
     } else {
@@ -333,6 +337,7 @@ pub fn transplant(bp: &mut CreatureBlueprint, id: u32, index: usize, drop: Attac
     } else if let Some(source) = bp.attachments.iter_mut().find(|a| a.id == id) {
         source.design.joint_directions.truncate(index);
         source.design.tip_profile = None;
+        source.design.tip_transform = None;
         let chain = source.limb_chain.as_mut().ok_or("Choose a limb")?;
         chain.segments.truncate(index);
         chain.end_effector = EndEffectorKind::Tip;
@@ -446,6 +451,7 @@ pub fn place(
                 let target = bp.attachments.iter_mut().find(|a| a.id == id).ok_or("Select a limb")?;
                 let profile = recipe.map_or(&desc.id, |a| a.design.tip_profile.as_ref().unwrap_or(&a.part_id));
                 target.design.tip_profile = (target.part_id != *profile).then(|| profile.clone());
+                target.design.tip_transform = recipe.and_then(|a| a.design.tip_transform);
                 target.limb_chain.as_mut().ok_or("Select a limb")?.end_effector = tip;
                 return Ok(id);
             }
@@ -638,6 +644,37 @@ mod tests {
             crate::mesher::bake_limb_with_tip(&p.part_id, tip, &joints, chain, 1., &bp.coat)
         };
         assert_ne!(bake(&old).positions, bake(now).positions);
+    }
+
+    #[test]
+    fn placed_hand_transform_moves_the_grip_without_changing_the_arm() {
+        let mut bp = CreatureBlueprint::preset_kilnivore();
+        let key = bp.visual_digest();
+        let arm = bp.attachments.iter_mut().find(|a| a.part_id == "arm-stubclaw").unwrap();
+        let joints = [[0.2, 0.5, 0.], [0.26, 0.36, 0.], [0.32, 0.2, 0.]];
+        let bake = |p: &ModularAttachment, mirrored| {
+            crate::mesher::bake_attached_limb(p, p.limb_chain.as_ref().unwrap(), &joints, mirrored, 1., &bp.coat)
+        };
+        let (before, pivots) = bake(arm, false);
+        let edit = crate::design::TipTransform { scale: 1.5, pitch: -0.3, yaw: 0.45 };
+        arm.design.tip_transform = Some(edit);
+        let wrist = joints[2];
+        for mirrored in [false, true] {
+            let (after, grip) = bake(arm, mirrored);
+            let move_point = |p| {
+                let delta = math::quat_rotate(edit.rotation(mirrored), math::sub(p, wrist));
+                math::add(wrist, math::scale(delta, edit.scale))
+            };
+            assert_eq!(grip.unwrap(), pivots.unwrap().map(move_point));
+            assert_ne!(after.positions, before.positions);
+            for ((&a, &b), bone) in before.positions.iter().zip(&after.positions).zip(&before.joint_indices) {
+                assert_eq!(b, if bone[0] == 2 { move_point(a) } else { a });
+            }
+        }
+        bp.validate().unwrap();
+        assert_ne!(bp.visual_digest(), key);
+        let saved = serde_json::to_vec(&bp).unwrap();
+        assert_eq!(serde_json::from_slice::<CreatureBlueprint>(&saved).unwrap(), bp);
     }
 
     #[test]
