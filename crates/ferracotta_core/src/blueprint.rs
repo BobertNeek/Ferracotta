@@ -313,6 +313,7 @@ impl ModularAttachment {
             || matches!(
                 self.part_id.as_str(),
                 "fin-sunset"
+                    | "gill-external"
                     | "fin-dorsal"
                     | "crest-dorsal"
                     | "shell-plate"

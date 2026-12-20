@@ -310,6 +310,17 @@ mod tests {
     }
 
     #[test]
+    fn external_gill_fans_vertically_on_either_cheek() {
+        let catalog = PartCatalog::starter_library();
+        let gill = PartBlueprint::from_descriptor(catalog.get("gill-external").unwrap()).unwrap().part;
+        for side in [-1., 1.] {
+            let q = gill.frame_quat([side, 0., 0.]);
+            let span = math::quat_rotate(q, [1., 0., 0.]);
+            assert!(span[1].abs() > 0.99);
+        }
+    }
+
+    #[test]
     fn generic_parts_keep_their_tray_and_role_when_saved() {
         use PartCategory::*;
         let catalog = PartCatalog::starter_library();
