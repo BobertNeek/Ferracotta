@@ -88,6 +88,7 @@ impl Baker<'_, '_> {
                     | "ear-pointed"
                     | "ear-floppy"
                     | "ear-round"
+                    | "ear-bear"
                     | "ear-fennec"
                     | "ear-tuft"
                     | "wing-feathered"
@@ -152,6 +153,9 @@ impl Baker<'_, '_> {
             }
             PartKey::Part(attachment_id, mirrored) | PartKey::Jaw(attachment_id, mirrored) => {
                 e.insert(CreatureAttachmentMesh { attachment_id, mirrored });
+                if matches!(key, PartKey::Jaw(..)) {
+                    e.insert(CreatureJawMesh);
+                }
             }
         }
         Piece {

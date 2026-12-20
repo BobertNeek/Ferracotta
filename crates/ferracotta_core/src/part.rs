@@ -359,7 +359,12 @@ impl PartBlueprint {
         if part == "mesh" {
             return crate::PartTag::guess(&self.name).category;
         }
-        crate::PartTag::guess(part.split('-').next().unwrap_or(part)).category
+        match part.as_str() {
+            "brow-arch" | "lash-fan" => crate::PartCategory::Eyes,
+            "gill-external" => crate::PartCategory::Ears,
+            "arm-fivefinger" => crate::PartCategory::Hands,
+            _ => crate::PartTag::guess(part.split('-').next().unwrap_or(part)).category,
+        }
     }
 
     pub fn descriptor(&self, key: &str) -> PartDescriptor {
