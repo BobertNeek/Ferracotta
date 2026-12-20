@@ -694,7 +694,7 @@ impl CreatureBlueprint {
                             field: "anchor.parent_attachment_id",
                         });
                     };
-                    if parent.limb_chain.is_some() || self.design.region(parent).is_some() {
+                    if parent.limb_chain.is_some() {
                         return Err(BlueprintError::InvalidAttachment {
                             id: att.id,
                             field: "anchor.parent_part_surface",
@@ -1074,6 +1074,20 @@ impl CreatureBlueprint {
         Ok(bp)
     }
 
+    // Welded parents grow with the fitted body. Their own scale only records
+    // local edits, so scale the child socket with the cage exactly once.
+    fn resize_fitted_sockets(&mut self, factor: f32) {
+        let regions: BTreeSet<_> =
+            self.attachments.iter().filter(|a| self.design.region(a).is_some()).map(|a| a.id).collect();
+        for part in &mut self.attachments {
+            if let AttachmentAnchor::PartSurface { parent_attachment_id, local_offset, .. } = &mut part.anchor {
+                if regions.contains(parent_attachment_id) {
+                    *local_offset = local_offset.map(|x| (x * factor).clamp(-MAX_COORD_EXTENT, MAX_COORD_EXTENT));
+                }
+            }
+        }
+    }
+
     /// Generate an editable variant of the base adult.
     pub fn generate_form(&self, form: CreatureFormId) -> Self {
         let mut out = self.clone();
@@ -1112,6 +1126,7 @@ impl CreatureBlueprint {
                     }
                 }
                 out.design.refit_paint(rest, nodes);
+                out.resize_fitted_sockets(size);
                 return out;
             }
         }
@@ -1339,6 +1354,7 @@ impl CreatureBlueprint {
                     }
                 }
                 out.design.refit_paint(rest, nodes);
+                out.resize_fitted_sockets(inv);
                 return out;
             }
         }

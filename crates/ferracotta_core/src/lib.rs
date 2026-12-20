@@ -1052,7 +1052,7 @@ mod tests {
             assert!(m.positions.iter().all(|p| p.iter().all(|v| v.is_finite())), "{id} has non-finite pos");
             let mut aligned = 0usize;
             let mut total = 0usize;
-            for tri in m.indices.chunks_exact(3) {
+            for tri in m.indices.as_chunks::<3>().0 {
                 let (a, b, c) =
                     (m.positions[tri[0] as usize], m.positions[tri[1] as usize], m.positions[tri[2] as usize]);
                 let fn_raw = math::cross(math::sub(b, a), math::sub(c, a));

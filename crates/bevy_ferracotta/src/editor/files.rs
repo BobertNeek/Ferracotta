@@ -302,7 +302,7 @@ fn open_input(
         return Ok(Outcome::Review(Box::new(blender::ImportDraft::read(path, mode)?), parent));
     }
     let bp = Box::new(read(path)?);
-    library::collect(base, &bp)?;
+    // Opening a document must not re-import its embedded meshes into My Parts.
     Ok(Outcome::Open(bp, parent))
 }
 
@@ -678,6 +678,24 @@ pub(super) fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn opening_file_cards_and_json_never_archives_embedded_meshes() {
+        let dir = blender::Temp::new().unwrap();
+        let base = dir.0.join("creature.json");
+        let mut bp = CreatureBlueprint::preset_blank();
+        let item = ferracotta_core::PartBlueprint::from_body(&bp).unwrap();
+        let a = item.part;
+        bp.attachments.push(a);
+        for name in ["renamed.png", "saved.json"] {
+            let path = dir.0.join(name);
+            write(&bp, &path).unwrap();
+            let result = open_input(&path, &base, None, FileAction::Open, &bp, None).unwrap();
+            assert!(matches!(result, Outcome::Open(doc,None) if *doc == bp));
+            assert!(!dir.0.join("Parts").exists());
+            fs::remove_file(path).unwrap();
+        }
+    }
+
     #[test]
     fn dropped_edit_is_one_undo_and_cannot_overwrite_an_intervening_change() {
         use bevy::ecs::system::RunSystemOnce;

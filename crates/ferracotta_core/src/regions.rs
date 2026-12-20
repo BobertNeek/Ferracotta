@@ -114,6 +114,22 @@ impl BodyDesign {
     }
 }
 
+/// Rotation about a welded selection's pivot. Its triangles are already
+/// in creature space, so there is no separate mesh entity transform to use.
+pub fn region_rotation(bp: &CreatureBlueprint, sdf: &SpineSdf, part: &ModularAttachment) -> Option<[f32; 4]> {
+    let region = bp.design.region(part)?;
+    let src = bp.design.source.as_ref()?;
+    let rest = SpineSdf::new(src.rest.clone(), 0.04);
+    let anchor = rest.cage_anchor(region.pivot, [0., 0., 1.]);
+    let from = sdf.resolve_anchor(&anchor, SymmetryMode::Single).first().copied()?;
+    let to = sdf.resolve_anchor(&part.anchor, SymmetryMode::Single).first().copied()?;
+    Some(pivot_rotation(from.normal, to.normal, part.rotation_xyz))
+}
+
+fn pivot_rotation(from: [f32; 3], to: [f32; 3], angles: [f32; 3]) -> [f32; 4] {
+    quat_mul(quat_from_rotation_arc(from, to), quat_from_euler_xyz(angles))
+}
+
 /// A skinned submesh with its paint masks. None denotes the body.
 pub struct SurfacePiece {
     pub id: Option<u32>,
@@ -283,7 +299,7 @@ fn evaluate(bp: &CreatureBlueprint) -> Option<Surface> {
         {
             continue;
         }
-        let q = quat_mul(quat_from_rotation_arc(from.normal, to.normal), quat_from_euler_xyz(a.rotation_xyz));
+        let q = pivot_rotation(from.normal, to.normal, a.rotation_xyz);
         let (lo, hi) = vertices[g]
             .iter()
             .map(|&i| mesh.positions[i][2] - from.position[2])

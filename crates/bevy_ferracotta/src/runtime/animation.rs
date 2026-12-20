@@ -136,18 +136,7 @@ pub(super) fn animate_creatures(
             }
             let (PartKey::Part(id, mirrored) | PartKey::Jaw(id, mirrored)) = *key else { continue };
             let Some(att) = bp.attachments.iter().find(|a| a.id == id) else { continue };
-            let mut tf = piece.rest;
-            if piece.mounted {
-                if let Some(pt) = resolve_mounted_points(bp, &pose, att).iter().find(|p| p.mirrored == mirrored) {
-                    tf = attachment_transform(att, pt.position, pt.normal, mirrored);
-                }
-            } else if let Some(sample) = piece.follow {
-                for (i, w) in sample.joint_indices.into_iter().zip(sample.joint_weights) {
-                    if let (Some(pos), Some(rest)) = (pose.spine_positions.get(i as usize), rig.spine.get(i as usize)) {
-                        tf.translation += (Vec3::from_array(*pos) - *rest) * w;
-                    }
-                }
-            }
+            let mut tf = base_pose(piece, bp, &pose, &rig.spine, att, mirrored);
             expression(&mut tf, att.role, mirrored, &driver);
             if matches!(key, PartKey::Jaw(..)) {
                 let t = driver.time_sec;
@@ -166,6 +155,29 @@ pub(super) fn animate_creatures(
                 };
                 apply_jaw_hinge(&mut tf, &att.part_id, jaw);
             }
+            // Pieces share the visual root. Compose each ancestor's animation
+            // around its posed socket, inside out, independent of map iteration order.
+            // The base pose already includes limb IK and breathing.
+            let mut child = att;
+            let mut side = mirrored;
+            while let ferracotta_core::AttachmentAnchor::PartSurface { parent_attachment_id, .. } = child.anchor {
+                let Some(parent) = bp.attachments.iter().find(|a| a.id == parent_attachment_id) else { break };
+                let Some(parent_piece) = rig.parts.get(&PartKey::Part(parent.id, side)).or_else(|| {
+                    side = !side;
+                    rig.parts.get(&PartKey::Part(parent.id, side))
+                }) else {
+                    break;
+                }; // welded parents already follow the skin
+                let base = base_pose(parent_piece, bp, &pose, &rig.spine, parent, side);
+                let mut animated = base;
+                expression(&mut animated, parent.role, side, &driver);
+                if animated != base {
+                    let delta = animated.rotation * base.rotation.inverse();
+                    tf.translation = animated.translation + delta * (tf.translation - base.translation);
+                    tf.rotation = delta * tf.rotation;
+                }
+                child = parent;
+            }
             if let Ok(mut actual) = transforms.get_mut(piece.entity) {
                 actual.set_if_neq(tf);
             }
@@ -174,6 +186,29 @@ pub(super) fn animate_creatures(
         rig.last_driver = Some(driver.clone());
         rig.had_ground = ground.is_some();
     }
+}
+
+fn base_pose(
+    piece: &Piece,
+    bp: &CreatureBlueprint,
+    pose: &SolvedCreaturePose,
+    spine: &[Vec3],
+    att: &ferracotta_core::ModularAttachment,
+    mirrored: bool,
+) -> Transform {
+    let mut tf = piece.rest;
+    if piece.mounted {
+        if let Some(pt) = resolve_mounted_points(bp, pose, att).iter().find(|p| p.mirrored == mirrored) {
+            tf = attachment_transform(att, pt.position, pt.normal, mirrored);
+        }
+    } else if let Some(sample) = piece.follow {
+        for (i, w) in sample.joint_indices.into_iter().zip(sample.joint_weights) {
+            if let (Some(pos), Some(rest)) = (pose.spine_positions.get(i as usize), spine.get(i as usize)) {
+                tf.translation += (Vec3::from_array(*pos) - *rest) * w;
+            }
+        }
+    }
+    tf
 }
 
 fn apply_jaw_hinge(tf: &mut Transform, part_id: &str, jaw: f32) {

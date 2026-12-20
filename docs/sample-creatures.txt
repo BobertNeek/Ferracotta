@@ -1,6 +1,6 @@
 Ferracotta sample creatures
 
-The main branch build includes these four cards and 48 parts. Open the
+The main branch build includes these four cards and 10 curated parts. Open the
 Sculptiary or drop a PNG from Library/Sculptiary into Studio. Keep the
 original PNG when you share it. A resized image loses the editable model.
 
@@ -10,7 +10,7 @@ To browse all four together, open a terminal here and run
 
 Click the gallery icon (G) to pick a creature. This keeps your samples and edits in the
 Library folder. Drag a .fpart file from Parts onto a creature to try it.
-Studio keeps imported shapes in My Parts.
+Opening a card leaves My Parts alone. Use Ctrl + P to keep a selection.
 
 Ochre and Forest keep the imported shapes and poses. Pip and Bramble
 use pieces of those sculpts on bodies that can walk and wave. Try 3 for

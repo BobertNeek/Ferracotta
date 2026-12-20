@@ -2,7 +2,7 @@
 
 **Pip** and **Bramble** have articulated arms and legs. Open **Ochre** or **Forest** to see the imported sculpts that supplied some of their parts.
 
-[Download all four cards and 48 parts](https://bobertneek.github.io/Ferracotta/Ferracotta-Examples.zip) or use the individual card links below. Use Ferracotta from the [main branch](https://github.com/BobertNeek/Ferracotta#try-studio-right-now) for these examples. The 0.1.0 release predates the eyes, paws and other parts used on the walking bodies.
+[Download all four cards and 10 curated parts](https://bobertneek.github.io/Ferracotta/Ferracotta-Examples.zip) or use the individual card links below. Use Ferracotta from the [main branch](https://github.com/BobertNeek/Ferracotta#try-studio-right-now) for these examples. The 0.1.0 release predates the eyes, paws and other parts used on the walking bodies.
 
 To open the collection without mixing it into your own library, unzip the download and run this from the **Creatures** folder. Press **G** to switch between the four cards. You can also drop any PNG from `Library/Sculptiary` onto Studio.
 
@@ -15,7 +15,7 @@ ferracotta --library Library --open Library/Sculptiary/Pip.png
 | [![Ochre with a raised hand](https://raw.githubusercontent.com/BobertNeek/Ferracotta/main/docs/ochre.png)](Ochre.png) | [![Pip with a golden tuft and a lifted tail](https://raw.githubusercontent.com/BobertNeek/Ferracotta/main/docs/pip.png)](Pip.png) |
 | [Ochre.png](Ochre.png) has 11 separate pieces. Try adjusting a brow or the fingers on the raised hand. | [Pip.png](Pip.png) combines Ochre’s ears, crest and tail with the Whisker smile and Relaxed paws. Try a wave in Test Drive. |
 | [![Forest with a mane and a broad tail](https://raw.githubusercontent.com/BobertNeek/Ferracotta/main/docs/forest.png)](Forest.png) | [![Bramble with a rust-colored mask and a ringed tail](https://raw.githubusercontent.com/BobertNeek/Ferracotta/main/docs/bramble.png)](Bramble.png) |
-| [Forest.png](Forest.png) has five separate pieces and 13 regions cut from a shared skin. Resize a paw to see how the wrist stays joined. | [Bramble.png](Bramble.png) uses Forest’s ears, crown, neck ruff and plume. The coat and tail markings are new. |
+| [Forest.png](Forest.png) has six attached pieces and 10 regions on a shared skin. Moving the head carries the eyes, ears, brow and combined hair and beard. Resize a paw to see how the wrist stays joined. | [Bramble.png](Bramble.png) uses Forest’s ears, crown, neck ruff and plume. The coat and tail markings are new. |
 
 ## Try a part
 
@@ -27,7 +27,7 @@ From the source checkout’s `examples/creatures` folder, you can inspect a card
 
 ```sh
 ferracotta --open Forest.png --inspect
-ferracotta --starter blank --attach Parts/ochre-ear-l.fpart --export ears.png
+ferracotta --starter blank --attach Parts/pip-ear.fpart --export ears.png
 ```
 
 ## What came across from Blender

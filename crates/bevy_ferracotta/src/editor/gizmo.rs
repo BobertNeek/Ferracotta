@@ -422,7 +422,8 @@ impl Drag {
         };
         let (mut x_step, mut y_step) =
             drag_steps(camera, view, visual, Vec3::from_array(d), cursor).unwrap_or_default();
-        if matches!(kind, Handle::Free(_, true)) {
+        if matches!(kind, Handle::Free(id, true) if !bp.attachments.iter().any(|a| a.id == id && matches!(a.anchor, AttachmentAnchor::PartSurface{..})))
+        {
             // The blueprint stores the original side. Convert a movement
             // of its reflection back into that side's local coordinates.
             x_step.x = -x_step.x;
@@ -564,10 +565,15 @@ impl Drag {
                         pe[1] = -pe[1];
                         pe[2] = -pe[2];
                     }
-                    let q_p = math::quat_mul(parent.frame_quat(ppt.normal), math::quat_from_euler_xyz(pe));
+                    let q_p = ferracotta_core::regions::region_rotation(&next, &sdf, parent).unwrap_or_else(|| {
+                        math::quat_mul(parent.frame_quat(ppt.normal), math::quat_from_euler_xyz(pe))
+                    });
                     let q_inv = [-q_p[0], -q_p[1], -q_p[2], q_p[3]];
                     let world_delta = self.x_step * movement.x + self.y_step * movement.y;
-                    let local_delta = math::quat_rotate(q_inv, world_delta.to_array());
+                    let mut local_delta = math::quat_rotate(q_inv, world_delta.to_array());
+                    if mirrored {
+                        local_delta[0] *= -1.;
+                    }
                     for k in 0..3 {
                         let s = parent.scale[k].max(1e-4);
                         local_offset[k] = (local_offset[k] + local_delta[k] / s).clamp(-3.8, 3.8);

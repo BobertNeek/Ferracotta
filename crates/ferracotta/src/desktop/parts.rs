@@ -516,14 +516,6 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         if let Some((draft, plan)) = &proposal {
             lib.commit_import(draft, plan)?;
         }
-        if source.is_some()
-            && !deferred
-            && (!model || scripted)
-            && (!part_out || scripted)
-            && (scripted || options.export.is_some() || options.bundle.is_some() || options.mode.is_some())
-        {
-            lib.collect(&bp)?;
-        }
         for item in &keep {
             ids.push(lib.keep(item)?);
         }
@@ -576,6 +568,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn forest_face_follows_the_welded_head_in_every_form() {
+        use ferracotta_core::{bake_regions, math, resolve_attachment_points, solve_creature_pose, SpineSdf};
+        let source = samples().open("forest").unwrap();
+        for form in CreatureFormId::ALL {
+            let mut bp = source.generate_form(form);
+            let head = bp.attachments.iter().find(|a| a.part_id == "region-0-forestmask").unwrap().id;
+            let children = bp.attachment_descendants(head);
+            assert_eq!(children.len(), 6, "eyes, ears, brow and mane");
+            let measure = |doc: &CreatureBlueprint| {
+                let sdf = SpineSdf::from_blueprint(doc);
+                let pose = solve_creature_pose(doc, AnimationActivity::Idle, 0., 0., 0.);
+                let mut positions = doc
+                    .attachments
+                    .iter()
+                    .filter(|a| children.contains(&a.id))
+                    .map(|a| resolve_attachment_points(doc, &sdf, &pose, a)[0].position)
+                    .collect::<Vec<_>>();
+                let face = bake_regions(doc).unwrap().into_iter().find(|p| p.id == Some(head)).unwrap();
+                positions.push(face.mesh.positions[0]);
+                positions
+            };
+            let before = measure(&bp);
+            let mask = bp.attachments.iter_mut().find(|a| a.id == head).unwrap();
+            let AttachmentAnchor::Cage { offset, .. } = &mut mask.anchor else { panic!("missing pivot") };
+            offset[1] -= 0.33;
+            let after = measure(&bp);
+            let delta = math::sub(after[6], before[6]);
+            assert!(math::len(delta) > 0.03);
+            for (p, q) in before.into_iter().zip(after) {
+                assert!(math::distance(math::sub(q, p), delta) < 1e-5, "{form:?} face detached");
+            }
+            bp.validate().unwrap();
+            let restored = CreatureBlueprint::from_json(&serde_json::to_string(&bp).unwrap()).unwrap();
+            assert_eq!(restored.digest(), bp.digest());
+        }
+    }
+
+    #[test]
     fn standalone_fpart_export_and_inspect_report_frame_and_embed() {
         let dir = std::env::temp_dir().join(format!(
             "fc-parts-test-{}-{}",
@@ -620,6 +650,15 @@ mod tests {
         assert!(pip_fpart.is_file());
         assert!(!lib_root.join("Parts").exists(), "card --export .fpart must not populate Parts/");
 
+        let family_path = dir.join("pip.json");
+        let copy = Options {
+            input: pip_export.input.clone(),
+            export: Some(family_path),
+            library: Some(lib_root.clone()),
+            ..Default::default()
+        };
+        assert!(matches!(prepare(&copy, false, &StudioTheme::default()).unwrap(), Launch::Done));
+        assert!(!lib_root.join("Parts").exists(), "exporting a card must not archive raw parts");
         // Creature inspect JSON also includes `frame` on every attachment.
         let bp = ferracotta_core::CreatureBlueprint::preset_kilnivore();
         let report = inspect(&bp, ferracotta_core::CreatureFormId::AdultFemale);
