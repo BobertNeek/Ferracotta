@@ -313,6 +313,7 @@ impl ModularAttachment {
             || matches!(
                 self.part_id.as_str(),
                 "fin-sunset"
+                    | "gill-external"
                     | "fin-dorsal"
                     | "crest-dorsal"
                     | "shell-plate"
@@ -1953,6 +1954,15 @@ fn baby_part_scale_mult(att: &ModularAttachment) -> f32 {
         PartRole::ArmorOrOrnament if att.part_id.starts_with("head-") => 0.90,
         PartRole::ArmorOrOrnament if att.design.source.is_some() => 0.79,
         PartRole::ArmorOrOrnament if matches!(att.part_id.as_str(), "shell-kiln" | "tuft-bib") => 0.74,
+        PartRole::ArmorOrOrnament if matches!(att.part_id.as_str(), "lash-fan" | "brow-arch") => 1.12,
+        PartRole::ArmorOrOrnament
+            if matches!(
+                att.part_id.as_str(),
+                "tooth-incisor" | "tooth-fang" | "tongue-round" | "tongue-forked" | "gill-external"
+            ) =>
+        {
+            0.78
+        }
         PartRole::ArmorOrOrnament => 0.42,
         PartRole::Tail => 0.68,
         PartRole::Mouth if matches!(att.part_id.as_str(), "mouth-kit" | "mouth-whisker" | "mouth-skipper") => 0.90,

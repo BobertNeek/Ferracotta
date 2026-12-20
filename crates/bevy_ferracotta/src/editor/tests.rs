@@ -1,5 +1,55 @@
 use super::*;
 
+#[test]
+fn lower_lip_is_selectable_but_only_the_fixed_mouth_accepts_details() {
+    let mut app = crate::runtime::runtime_test_app();
+    let mut bp = CreatureBlueprint::preset_blank();
+    let catalog = ferracotta_core::PartCatalog::starter_library();
+    let id = ferracotta_core::topology::place(
+        &mut bp,
+        catalog.get("mouth-lips").unwrap(),
+        None,
+        ferracotta_core::AttachmentAnchor::SdfSurface {
+            spine_segment: 0,
+            t: 0.5,
+            radial_dir: [0., 0., -1.],
+            embed_depth: 0.01,
+        },
+        SymmetryMode::Centerline,
+    )
+    .unwrap();
+    app.world_mut().spawn((
+        crate::runtime::RenderTier::Near,
+        CreatureBlueprintComponent::new(bp),
+        CreatureAnimationDriver::default(),
+    ));
+    app.update();
+    let world = app.world_mut();
+    let mut selectable = world.query::<(Entity, &CreatureAttachmentMesh)>();
+    let mut snap = world.query_filtered::<Entity, SnapSurface>();
+    let pieces: Vec<_> = selectable.iter(world).filter(|(_, a)| a.attachment_id == id).map(|(e, _)| e).collect();
+    assert_eq!(pieces.len(), 2);
+    assert_eq!(snap.iter(world).count(), 1);
+    for e in pieces {
+        assert_eq!(snap.get(world, e).is_ok(), world.get::<crate::runtime::CreatureJawMesh>(e).is_none());
+    }
+}
+
+#[test]
+fn face_details_only_snap_to_their_matching_features() {
+    use ferracotta_core::PartRole::*;
+    for id in ["brow-arch", "lash-fan"] {
+        assert!(accepts_detail(VisionOrgan, id));
+        assert!(!accepts_detail(Mouth, id));
+    }
+    for id in ["tooth-incisor", "tooth-fang", "tongue-round", "tongue-forked"] {
+        assert!(accepts_detail(Mouth, id));
+        assert!(!accepts_detail(VisionOrgan, id));
+    }
+    assert!(!accepts_detail(VisionOrgan, "ear-bear"));
+    assert!(!accepts_detail(Mouth, "mouth-lips"));
+}
+
 #[derive(Resource)]
 struct TestLibrary(blender::Temp);
 impl Drop for TestLibrary {

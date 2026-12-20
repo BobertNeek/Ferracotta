@@ -180,7 +180,13 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
     let base = COAT_THEMES[0].coat;
     let coat = custom.map_or(base, |part| part.coat(&base));
     let mut preview = Preview::default();
-    let (mut m, view) = if let Some(chain) = &desc.default_limb_chain {
+    let (mut m, view) = if custom.is_none() && desc.id == "arm-fivefinger" {
+        // Show the individual fingers at tray size. Placement still uses the full arm chain.
+        (
+            bake_procedural_part_mesh(&desc.id, desc.default_role, &coat),
+            Quat::from_euler(EulerRot::XYZ, 0.17, -0.89, 0.08),
+        )
+    } else if let Some(chain) = &desc.default_limb_chain {
         let mut at = Vec3::new(0.16, 0., 0.);
         let mut joints = vec![at.to_array()];
         for (i, seg) in chain.segments.iter().enumerate() {
@@ -231,6 +237,16 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
             _ if desc.id.starts_with("foot-") => {
                 Quat::from_euler(EulerRot::XYZ, 0.74, -0.57, -0.09) * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)
             }
+            _ if matches!(
+                desc.id.as_str(),
+                "brow-arch" | "lash-fan" | "mouth-lips" | "tooth-incisor" | "tooth-fang"
+            ) =>
+            {
+                Quat::from_euler(EulerRot::XYZ, 0.12, -0.29, 0.)
+            }
+            _ if desc.id.starts_with("tongue-") => Quat::from_euler(EulerRot::XYZ, 0.54, -0.85, 0.),
+            _ if desc.id == "gill-external" => Quat::from_rotation_x(-1.38),
+            _ if desc.id == "head-long" => Quat::from_euler(EulerRot::XYZ, 0.31, -1.29, 0.),
             _ if desc.id.starts_with("head-") => Quat::from_euler(EulerRot::XYZ, 0.14, -0.52, 0.),
             PartRole::ArmorOrOrnament
                 if matches!(desc.id.as_str(), "shell-plate" | "shell-spiked" | "armor-shoulder") =>
@@ -256,7 +272,9 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
             PartRole::WingOrFin if matches!(desc.id.as_str(), "fin-sunset" | "fin-dorsal") => {
                 Quat::from_euler(EulerRot::XYZ, 0.14, -1.28, 0.) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
             }
-            PartRole::WingOrFin if matches!(desc.id.as_str(), "wing-bat" | "wing-feathered") => {
+            PartRole::WingOrFin
+                if matches!(desc.id.as_str(), "wing-bat" | "wing-feathered" | "wing-dragonfly" | "wing-butterfly") =>
+            {
                 Quat::from_euler(EulerRot::XYZ, 0.25, -0.35, 0.15) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
             }
             PartRole::VisionOrgan if desc.id == "eye-stalk" => Quat::from_euler(EulerRot::XYZ, -0.55, -0.56, 0.),
