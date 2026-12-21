@@ -1,6 +1,6 @@
 //! A silent, repeatable rendering workload. Run with --release for performance comparisons.
 //! Set FERRACOTTA_FRAMES to adjust the sample count and FERRACOTTA_COUNT to isolate one population.
-//! FERRACOTTA_TIER=studio|near|mid|far pins mesh density and fur. The default uses camera distance.
+//! FERRACOTTA_TIER=auto|studio|interactive|near|mid|far selects mesh density and fur. Auto uses camera distance.
 //! FERRACOTTA_LAYERS=entities uses Bevy's standard draw path as an instancing control.
 use bevy::{
     app::AppExit,
@@ -33,6 +33,7 @@ struct Run {
     gpu: [Vec<f64>; 4],
     starter: CreatureBlueprint,
     tier: RenderTier,
+    layers: &'static str,
 }
 
 fn positive(name: &str, value: &str) -> Result<usize, String> {
@@ -66,7 +67,16 @@ fn main() -> Result<(), String> {
         Ok("auto") | Err(std::env::VarError::NotPresent) => RenderTier::Auto,
         _ => return Err("FERRACOTTA_TIER must be auto, studio, interactive, near, mid or far".into()),
     };
-    let id = std::env::var("FERRACOTTA_STARTER").unwrap_or_else(|_| "kilnivore".into());
+    let layers = match std::env::var("FERRACOTTA_LAYERS").as_deref() {
+        Ok("entities") => "entities",
+        Ok("instanced") | Err(std::env::VarError::NotPresent) => "instanced",
+        _ => return Err("FERRACOTTA_LAYERS must be instanced or entities".into()),
+    };
+    let id = match std::env::var("FERRACOTTA_STARTER") {
+        Ok(id) => id,
+        Err(std::env::VarError::NotPresent) => "kilnivore".into(),
+        Err(_) => return Err("FERRACOTTA_STARTER must be a valid starter name".into()),
+    };
     let starter = CreatureBlueprint::starter(&id).ok_or_else(|| format!("Unknown starter {id}"))?;
     let mut app = App::new();
     app.add_plugins(
@@ -96,6 +106,7 @@ fn main() -> Result<(), String> {
         gpu: default(),
         starter,
         tier,
+        layers,
     })
     .add_systems(Startup, setup)
     .add_systems(Last, sample);
@@ -107,9 +118,9 @@ fn main() -> Result<(), String> {
 
 const WARMUP: usize = 24;
 
-fn setup(mut commands: Commands) {
+fn setup(mut commands: Commands, run: Res<Run>) {
     let mut camera = commands.spawn((Camera3d::default(), Transform::default()));
-    if std::env::var("FERRACOTTA_LAYERS").as_deref() != Ok("entities") {
+    if run.layers == "instanced" {
         camera.insert(NoIndirectDrawing);
     }
     commands.spawn((
@@ -117,7 +128,7 @@ fn setup(mut commands: Commands) {
         Transform::from_xyz(-2., 4., -3.).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     println!(
-        "creatures,mode,frame_median_ms,frame_p95_ms,meshes,shell_entities,mesh_changes_per_frame,mesh_allocator_bytes,opaque_gpu_ms,transparent_gpu_ms,opaque_fragments,transparent_fragments,requested_creatures,requested_frames,sampled_frames"
+        "creatures,mode,frame_median_ms,frame_p95_ms,meshes,shell_entities,mesh_changes_per_frame,mesh_allocator_bytes,opaque_gpu_ms,transparent_gpu_ms,opaque_fragments,transparent_fragments,requested_creatures,requested_frames,sampled_frames,layers,requested_tier"
     );
 }
 
@@ -234,7 +245,7 @@ fn sample(
         .and_then(|d| d.value())
         .unwrap_or(f64::NAN);
     println!(
-        "{},{},{:.3},{:.3},{},{},{:.2},{:.0},{opaque:.3},{transparent:.3},{opaque_fs:.0},{transparent_fs:.0},{},{},{}",
+        "{},{},{:.3},{:.3},{},{},{:.2},{:.0},{opaque:.3},{transparent:.3},{opaque_fs:.0},{transparent_fs:.0},{},{},{},{},{:?}",
         actual,
         if paused { "paused" } else { "moving" },
         percentile(&mut run.elapsed, 0.5),
@@ -245,7 +256,9 @@ fn sample(
         bytes,
         count,
         run.frames,
-        run.elapsed.len()
+        run.elapsed.len(),
+        run.layers,
+        run.tier
     );
     run.frame = 0;
     run.index += 1;
