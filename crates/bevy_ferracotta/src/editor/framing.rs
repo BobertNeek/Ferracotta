@@ -3,10 +3,16 @@
 use super::*;
 use bevy::mesh::{skinning::SkinnedMesh, VertexAttributeValues};
 
-// The tray ends at 292 and the widest tool strip starts at width - 166.
-// Leave equal padding on both sides of that clear area in every tool mode.
-pub(super) const CENTER_SHIFT: f32 = (292. - 166.) / 2.;
-const SIDE_MARGIN: f32 = (292. + 166.) / 2. + 10.;
+// Keep the optical center and the fitting planes in sync with the two trays.
+// A restricted game palette uses the original narrow tray.
+pub(super) fn trays(state: &StudioState) -> (f32, f32) {
+    if state.active_tab == StudioTab::Paint && state.tools.shelf.game.as_ref().is_none_or(|m| m.rules.palette.is_none())
+    {
+        (308., 323.)
+    } else {
+        (292., 166.)
+    }
+}
 
 struct Frame {
     lo: Vec3,
@@ -18,8 +24,9 @@ struct Frame {
 }
 
 impl Frame {
-    fn new(window: Vec2, hidden: bool) -> Self {
-        let margin = if hidden { window * 0.07 } else { Vec2::new(SIDE_MARGIN, 102.) * ui::scale(window) };
+    fn new(window: Vec2, hidden: bool, (left, right): (f32, f32)) -> Self {
+        let margin =
+            if hidden { window * 0.07 } else { Vec2::new((left + right) * 0.5 + 10., 102.) * ui::scale(window) };
         let room = (window * 0.5 - margin).max(window * 0.13);
         let focal = window.y * 0.5 / std::f32::consts::FRAC_PI_8.tan();
         Self { lo: Vec3::INFINITY, hi: Vec3::NEG_INFINITY, edges: Vec4::NEG_INFINITY, factor: focal / room }
@@ -61,6 +68,7 @@ type Surface<'a> = (&'a Mesh3d, &'a ChildOf, &'a GlobalTransform, Option<&'a Ski
 struct Fit {
     pending: bool,
     viewport: Vec2,
+    paint: bool,
 }
 
 #[derive(SystemParam)]
@@ -81,15 +89,19 @@ pub(super) fn frame_subject(
     let (Ok(window), Ok((rig, bp))) = (window.single(), subject.single()) else { return };
     let resized = fit.viewport != window.size();
     fit.viewport = window.size();
+    let painting = state.active_tab == StudioTab::Paint;
+    let switched = painting != fit.paint;
+    fit.paint = painting;
     // Give a newly lengthened limb room without shifting the picking ray
     // under a held handle. A deliberate pan or zoom lasts until Frame/Open.
     if !state.tools.frame {
-        if state.tools.manual_view || state.active_tab != StudioTab::Sculpt || state.tools.hidden {
-            // Recheck the fit for the restored tray once the HUD or Sculpt returns.
+        if state.tools.manual_view || state.active_tab == StudioTab::TestDrive || state.tools.hidden {
+            // Recheck the fit when the editor trays return.
             fit.pending = !state.tools.manual_view;
             return;
         }
-        fit.pending |= bp.is_changed() || resized;
+        // A brush stroke rebuilds the mesh repeatedly. Keep the view fixed while painting.
+        fit.pending |= switched || resized || (!painting && bp.is_changed());
         if !fit.pending
             || state.tools.placement.is_some()
             || state.dragging_limb_joint.is_some()
@@ -109,7 +121,7 @@ pub(super) fn frame_subject(
     let view = *orbit;
     let basis = Transform::from_translation(orbit_camera_position(&view)).looking_at(view.target, Vec3::Y).rotation;
     let inv = basis.inverse();
-    let mut frame = Frame::new(window.size(), state.tools.hidden);
+    let mut frame = Frame::new(window.size(), state.tools.hidden, trays(&state));
     for (handle, parent, global, skin) in &pieces {
         if parent.parent() != rig.root {
             continue;
@@ -167,14 +179,14 @@ fn degenerate_viewports_and_empty_surfaces_are_not_framed() {
     assert!(!usable(Vec2::new(1280., f32::INFINITY)));
     assert!(!usable(Vec2::new(0., 760.)));
     assert!(usable(Vec2::new(1280., 760.)));
-    assert!(Frame::new(Vec2::new(1280., 760.), false).finish(Quat::IDENTITY).is_none());
+    assert!(Frame::new(Vec2::new(1280., 760.), false, (292., 166.)).finish(Quat::IDENTITY).is_none());
 }
 
 #[test]
 fn wide_and_near_features_stay_in_the_clear_viewport() {
     let points = [Vec3::new(-3., 0.8, 1.), Vec3::new(2., 0.8, -0.8), Vec3::new(0., 2.6, 0.7), Vec3::ZERO];
     for size in [Vec2::new(1280., 760.), Vec2::new(540., 810.), Vec2::new(960., 540.)] {
-        let mut f = Frame::new(size, false);
+        let mut f = Frame::new(size, false, (308., 323.));
         for p in points {
             f.include(p);
         }

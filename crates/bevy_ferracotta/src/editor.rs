@@ -1432,7 +1432,8 @@ fn update_orbit_camera_and_wheel_sculpt(
         let right = Vec3::new(orbit.yaw.cos(), 0., -orbit.yaw.sin());
         // Use the same optical center even when a secondary tool strip
         // appears. The selected handle should not move when switching tools.
-        let pixels = if state.tools.hidden { 0. } else { framing::CENTER_SHIFT };
+        let (left_panel, right_panel) = framing::trays(&state);
+        let pixels = if state.tools.hidden { 0. } else { (left_panel - right_panel) * 0.5 };
         let pan = right * pixels * ui::scale(window.size()) * orbit.distance * 2. * std::f32::consts::FRAC_PI_8.tan()
             / window.height().max(1.);
         tf.translation = orbit_camera_position(&orbit) - pan;
