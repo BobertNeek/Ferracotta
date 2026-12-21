@@ -147,6 +147,8 @@ An `.fpart` without `--part-id` captures the body. Standalone `--export name.fpa
 
 For model import, install Blender locally or set `BLENDER_BIN` to its executable. Only open models you trust. The proposal keeps the source digest, mode, ordered groups and one group index per triangle. Group zero is the body of a creature. Each group needs faces and a label, category, type and pairing preference. Preserve the digest and face order when editing a proposal. Ferracotta checks it against the evaluated mesh. Regenerate it when the source changes. `--plan-out` only writes the proposal. `--review` opens a window where a person can select and reassign faces before confirming.
 
+When `--as part` or a saved plan selects a single part, use `--review --capture preview.png` to see it before saving. A confirmed part import adds it to **Parts**, even if you also export a `.fpart` file. Use `--inspect` to skip the library write. `--render`, `--diagnose` and `--session` require a creature.
+
 ## Pick an output
 
 | Option | Result |

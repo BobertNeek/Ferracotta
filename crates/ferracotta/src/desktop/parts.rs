@@ -416,20 +416,9 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
     if let Some(p) = &options.showcase {
         check_showcase_preflight(p)?;
     }
-    let outputs = [
-        options.export.as_ref(),
-        options.sheet.as_ref(),
-        options.capture.as_ref(),
-        options.bundle.as_ref(),
-        options.showcase.as_ref(),
-        options.render.as_ref(),
-    ];
+    let output = options.outputs().next();
     if let Some(p) = options.input.as_deref().filter(|p| suffix(p) == "fpart" && options.inspect) {
-        if outputs.iter().any(|p| p.is_some())
-            || options.apply.is_some()
-            || !options.add.is_empty()
-            || options.form.is_some()
-        {
+        if output.is_some() || options.apply.is_some() || !options.add.is_empty() || options.form.is_some() {
             return Err("Use --attach FILE.fpart with a creature to edit or export it".into());
         }
         let item = bevy_ferracotta::open_part(p)?;
@@ -447,8 +436,7 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         );
         return Ok(Launch::Done);
     }
-    let headless =
-        options.smoke || options.inspect || options.showcase.is_some() || outputs.iter().any(|p| p.is_some());
+    let headless = options.smoke || options.inspect || output.is_some();
     let scripted = options.apply.is_some() || !options.add.is_empty();
     let input = options.input.as_deref();
     let deferred = !headless
@@ -460,7 +448,7 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         && options.plan_out.is_none();
     let source = input.filter(|_| !deferred);
     let model = source.is_some_and(is_model);
-    let part_out = options.export.as_deref().is_some_and(|p| suffix(p) == "fpart");
+    let part_out = options.exports_part();
     let model_part = model
         && (options.mode.as_deref() == Some("part")
             || part_out && options.part_id.is_none() && options.mode.is_none() && !scripted);
@@ -476,16 +464,6 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
     }
     use bevy_ferracotta::editor::blender::Imported;
     if let Some((draft, plan)) = proposal.as_ref().filter(|(_, p)| p.mode == ferracotta_core::ImportMode::Part) {
-        if options.export.is_some() && !part_out
-            || scripted
-            || options.sheet.is_some()
-            || options.bundle.is_some()
-            || options.capture.is_some()
-            || options.part_id.is_some()
-            || options.showcase.is_some()
-        {
-            return Err("A single part can be saved to .fpart or opened with --review".into());
-        }
         let persist_lib = !options.dry && !options.inspect;
         let Imported::Part(item) = (if persist_lib { lib.commit_import(draft, plan)? } else { draft.resolve(plan)? })
         else {
@@ -581,7 +559,7 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         report["aliases"] = json!(aliases);
         report["stored_parts"] = json!(ids);
         report["dry_run"] = json!(options.dry);
-        if let Some(path) = outputs.iter().find_map(|p| *p) {
+        if let Some(path) = output {
             report["output"] = json!(path.to_string_lossy());
         }
         Some(report)

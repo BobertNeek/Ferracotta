@@ -44,6 +44,22 @@ pub(super) fn validate(o: &Options, outputs: usize) -> Result<(), String> {
     Ok(())
 }
 
+pub(super) fn validate_part(o: &Options) -> Result<(), String> {
+    // Review has its own validation and permits a capture of the review window.
+    if !o.review
+        && (o.outputs().count() > usize::from(o.exports_part())
+            || o.apply.is_some()
+            || !o.add.is_empty()
+            || o.part_id.is_some()
+            || o.form.is_some()
+            || o.diagnose
+            || o.session)
+    {
+        return Err("This action requires a creature. For a single part, use --export NAME.fpart or --review".into());
+    }
+    Ok(())
+}
+
 pub(super) fn prepare(path: &Path, as_part: bool, o: &Options) -> Result<Proposal, String> {
     let from_file: Option<ImportPlan> = o
         .plan_in
@@ -67,6 +83,10 @@ pub(super) fn prepare(path: &Path, as_part: bool, o: &Options) -> Result<Proposa
         })
         .transpose()?;
     let part = as_part || (o.mode.is_none() && from_file.as_ref().is_some_and(|p| p.mode == ImportMode::Part));
+    // A saved plan can select part mode even when the command omitted --as.
+    if part {
+        validate_part(o)?;
+    }
     let draft = ImportDraft::read(path, if part { ImportMode::Part } else { ImportMode::Creature })?;
     let mut plan = from_file.unwrap_or_else(|| draft.plan().clone());
     plan.check(draft.plan())?;
@@ -175,6 +195,17 @@ mod tests {
         write_plan(&plan_path, &plan).unwrap();
         assert!(plan_path.is_file());
         assert!(write_plan(&plan_path, &plan).is_err());
+
+        // Reject creature actions from a part plan before even trying to read the model.
+        for action in [
+            Options { render: Some(dir.join("preview.png")), ..Default::default() },
+            Options { diagnose: true, ..Default::default() },
+            Options { session: true, ..Default::default() },
+        ] {
+            let options = Options { plan_in: Some(plan_path.clone()), ..action };
+            let err = prepare(&dir.join("missing.blend"), false, &options).err().unwrap();
+            assert!(err.contains("requires a creature"), "{err}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

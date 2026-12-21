@@ -207,6 +207,14 @@ struct Options {
 }
 
 impl Options {
+    fn outputs(&self) -> impl Iterator<Item = &PathBuf> {
+        [&self.export, &self.sheet, &self.capture, &self.bundle, &self.showcase, &self.render].into_iter().flatten()
+    }
+
+    fn exports_part(&self) -> bool {
+        self.export.as_deref().is_some_and(|p| parts::suffix(p) == "fpart")
+    }
+
     fn camera(&self) -> ViewOptions {
         let defaults = ViewOptions::default();
         ViewOptions {
@@ -413,8 +421,7 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
         options.camera().validate()?;
     }
     if options.diagnose || options.session {
-        if options.mode.as_deref() == Some("part")
-            || options.plan_out.is_some()
+        if options.plan_out.is_some()
             || options.review
             || options.capture.is_some()
             || options.showcase.is_some()
@@ -436,11 +443,7 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
         }
         options.inspect = true;
     }
-    let outputs =
-        [&options.capture, &options.showcase, &options.export, &options.sheet, &options.bundle, &options.render]
-            .iter()
-            .filter(|p| p.is_some())
-            .count();
+    let outputs = options.outputs().count();
     if options.dry && outputs != 0 {
         return Err("A dry run does not write output files".into());
     }
@@ -496,7 +499,6 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
             || options.plan_out.is_some()
             || options.list
             || options.schema
-            || options.mode.as_deref() == Some("part")
             || options.showcase.is_some()
             || (outputs == 0 && !options.inspect && options.add.is_empty()))
     {
@@ -526,18 +528,11 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
     if let Some(path) = options.sheet.as_ref() {
         parts::validate_output_name(path, false)?;
     }
-    let part_output = options.export.as_ref().is_some_and(|p| parts::suffix(p) == "fpart");
-    if options.part_id.is_some() && !part_output {
+    if options.part_id.is_some() && !options.exports_part() {
         return Err("Use --part-id with --export NAME.fpart".into());
     }
-    if !options.review
-        && options.mode.as_deref() == Some("part")
-        && (outputs > 0 && !part_output
-            || !options.add.is_empty()
-            || options.apply.is_some()
-            || options.part_id.is_some())
-    {
-        return Err("A model imported as a part can be exported to .fpart".into());
+    if options.mode.as_deref() == Some("part") {
+        import::validate_part(&options)?;
     }
     if outputs > 1 {
         return Err("Choose one output per run".into());
@@ -1284,9 +1279,12 @@ mod tests {
             &["--render", "a.png", "--mirrored"],
             &["--render", "a.png", "--elevation", "91"],
             &["--render", "a.png", "--sheet", "b.png"],
+            &["--open", "ear.blend", "--as", "part", "--render", "preview.png"],
         ] {
             assert!(args(bad).is_err(), "{bad:?}");
         }
+        assert!(args(&["ear.blend", "--as", "part", "--review", "--capture", "preview.png"]).is_ok());
+        assert!(args(&["ear.blend", "--as", "part", "--export", "ear.fpart"]).is_ok());
         let opts = args(&["my fox.blend", "--export", "fox.json"]).unwrap();
         assert_eq!(opts.input, Some(PathBuf::from("my fox.blend")));
         assert_eq!(opts.export, Some(PathBuf::from("fox.json")));
