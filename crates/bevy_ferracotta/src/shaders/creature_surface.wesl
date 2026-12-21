@@ -101,7 +101,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 }
     let speckle = smoothstep(0.04, 0.56, detail.r);
     let ao_mod = mix(mix(0.76, 1.14, detail.r), 0.26 + 0.42 * speckle + 0.70 * detail.r, clay);
-    pbr.material.base_color = vec4<f32>(pigment * mix(ao_mod, 1.07, enamel), pbr.material.base_color.a);
+    // Bark fissures trap light. Keep the outer flakes close to the chosen pigment.
+    let bark = mix(select(0., 1., base_id == 8), select(0., 1., id == 8), coverage);
+    let bark_ao = 0.16 + 0.50 * smoothstep(0.08, 0.54, detail.r) + 0.60 * detail.r;
+    let shade = mix(ao_mod, bark_ao, bark);
+    pbr.material.base_color = vec4<f32>(pigment * mix(shade, 1.07, enamel), pbr.material.base_color.a);
 
     // Modulate roughness with per-texel micro-roughness.
     pbr.material.perceptual_roughness = clamp(

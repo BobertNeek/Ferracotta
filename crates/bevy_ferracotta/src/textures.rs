@@ -216,7 +216,7 @@ pub(crate) fn styled_surface(
             SurfaceTexture::Chitin => (0.16, 0.22, 3.2, 0.42, 0.06, 0.68),
             SurfaceTexture::Feathery => (0.62, 0.02, 4.5, 0.36, 0.48, 0.14),
             SurfaceTexture::Pebbled => (0.72, 0.02, 4.4, 0.52, 0.12, 0.0),
-            SurfaceTexture::Bark => (0.86, 0.0, 3.8, 0.64, 0.08, 0.0),
+            SurfaceTexture::Bark => (0.84, 0.0, 1.48, 0.44, 0.0, 0.0),
             SurfaceTexture::Terracotta => (0.674, 0.0, 1.25, 0.178, -0.84, 0.0),
             SurfaceTexture::Metal => (0.31, 0.94, 2.5, 0.19, 0., 0.03),
             SurfaceTexture::Crystal => (0.09, 0.35, 3.6, 0.62, 0.04, 0.85),
@@ -374,6 +374,65 @@ fn cellular_distance(u: f32, v: f32, cols: i32, rows: i32, seed: u32, faceted: b
     best.sqrt().clamp(0.0, 1.0)
 }
 
+// Elongated plates with irregular, branching boundaries. The gap between
+// the two closest seeds closes at a fissure, including across tile edges.
+fn bark_plate(u: f32, v: f32) -> (f32, f32) {
+    const COLS: i32 = 15;
+    const ROWS: i32 = 4;
+    let (x, y) = (u * COLS as f32, v * ROWS as f32);
+    let mut nearest = f32::INFINITY;
+    let mut second = f32::INFINITY;
+    let mut tone = 0.;
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let i = x.floor() as i32 + dx;
+            let j = y.floor() as i32 + dy;
+            let seed = |salt| hash2_periodic(i, j.rem_euclid(ROWS), COLS, salt);
+            let px = x - i as f32 - 0.12 - 0.76 * seed(331);
+            let py = y - j as f32 - 0.12 - 0.76 * seed(337);
+            let d = px * px + py * py;
+            if d < nearest {
+                second = nearest;
+                nearest = d;
+                tone = seed(347);
+            } else {
+                second = second.min(d);
+            }
+        }
+    }
+    (second.sqrt() - nearest.sqrt(), tone)
+}
+
+fn bark_detail(u: f32, v: f32) -> (f32, f32) {
+    // Bend the grain with the plates. Smaller distortions break up straight
+    // edges while preserving the direction of the fibers inside each plate.
+    let bend = tileable_noise(u, v, 5, 353) - 0.5;
+    let splinter = tileable_noise(u * 2., v, 17, 359) - 0.5;
+    let mut x = u + 0.067 * bend + 0.018 * splinter + 0.007 * tileable_noise(u, v, 53, 367);
+    let y = v + 0.08 * tileable_noise(u, v, 8, 373) + 0.016 * tileable_noise(u, v, 32, 379);
+    // Flow around old branches. Use the shortest wrapped offset so the
+    // grain and the growth rings continue over the edge of the tile.
+    let mut radius = 2.0f32;
+    for (cx, cy, width, tilt) in [(0.24, 0.58, 0.052, 0.22), (0.77, 0.13, 0.067, -0.14)] {
+        let dy = (v - cy + 0.5).rem_euclid(1.) - 0.5;
+        let dx = (u - cx + 0.5).rem_euclid(1.) - 0.5 + tilt * dy + 0.012 * splinter;
+        let r = (dx * dx + 0.29 * dy * dy).sqrt() / width;
+        radius = radius.min(r);
+        x -= dx * (1.65 - r).clamp(0., 0.85);
+    }
+    let (gap, tone) = bark_plate(x, y);
+    let grain = tileable_noise(x * 6., y, 11, 383);
+    let split = (0.43 - grain).max(0.) * (1. - splinter);
+    let raised = (gap * 6.2).min(1.);
+    let lip = (1. - (gap - 0.16).abs() * 10.).max(0.);
+    let face = 0.29 + 0.23 * tone + 0.40 * grain + 0.21 * splinter - 0.52 * split;
+    let plate = 0.08 + raised * face + 0.12 * lip;
+    let rings = 0.52 - 0.29 * (radius * 13. + 0.9 * bend).cos() + 0.14 * splinter;
+    let knot = rings * (radius * 4.5).min(1.);
+    let height = (plate + (knot - plate) * ((1.16 - radius) * 4.).clamp(0., 1.)).clamp(0., 1.);
+    (height, 0.91 - 0.29 * height + 0.08 * splinter)
+}
+
 /// Generate a seamless RGBA8 micro-detail map:
 /// `R = height/AO`, `G = roughness`, `B = normal_x`, `A = normal_y`.
 fn generate_surface_detail_image(surface: SurfaceTexture, size: usize) -> Image {
@@ -466,15 +525,7 @@ fn generate_surface_detail_image(surface: SurfaceTexture, size: usize) -> Image 
                     let r = (0.14 - h * 0.08).clamp(0.03, 0.25);
                     (h, r)
                 }
-                SurfaceTexture::Bark => {
-                    // Deep vertical fibrous bark furrows.
-                    let warp = tileable_noise(u, v, 6, 331) * 0.35;
-                    let furrow = ((u * 14.0 * TAU + warp * TAU).sin() * 0.5 + 0.5).powf(0.65);
-                    let grain = tileable_noise(u * 3.0, v, 18, 349);
-                    let h = (furrow * 0.72 + grain * 0.28).clamp(0.0, 1.0);
-                    let r = (0.94 - h * 0.18).clamp(0.62, 0.98);
-                    (h, r)
-                }
+                SurfaceTexture::Bark => bark_detail(u, v),
                 SurfaceTexture::Crystal => {
                     // Sharp Voronoi crystalline facets with specular gleam.
                     let w = cellular_distance(u, v, 10, 10, 401, true);
@@ -671,6 +722,28 @@ mod tests {
             }
             assert!(seam <= interior + 16, "{name} channel {c}: seam step {seam} exceeds interior {interior}");
         }
+    }
+
+    #[test]
+    fn bark_has_cross_cracks_and_uneven_plate_widths() {
+        let size = 192;
+        let map = generate_surface_detail_image(SurfaceTexture::Bark, size);
+        let pixels = map.data.unwrap();
+        let in_crack = |x, y| pixels[(y * size + x) * 4] < 80;
+        // Count entrances to dark fissures along each row and column.
+        // A repeating ribbed texture gives every row the same count.
+        let crossings = |vertical| {
+            (0..size)
+                .map(|line| {
+                    let dark = |i| if vertical { in_crack(line, i) } else { in_crack(i, line) };
+                    (0..size).filter(|&i| !dark(i) && dark((i + 1) % size)).count()
+                })
+                .collect::<Vec<_>>()
+        };
+        let rows = crossings(false);
+        assert!(rows.iter().max().unwrap() - rows.iter().min().unwrap() >= 4);
+        let columns = crossings(true);
+        assert!(columns.iter().filter(|&&n| n >= 2).count() > size * 3 / 4);
     }
 
     #[test]
