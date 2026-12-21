@@ -177,6 +177,15 @@ impl PartLibrary {
         self
     }
 
+    /// Studio's saved coat palettes in most-recent-first order.
+    pub fn palettes(&self) -> Result<Vec<[[u8; 3]; 4]>, String> {
+        super::palette::read_book(&self.base)
+    }
+
+    pub fn save_palette(&self, coat: &CoatAppearance) -> Result<(), String> {
+        super::palette::save(&self.base, super::palette::colors(coat)).map(|_| ())
+    }
+
     pub fn keep(&self, item: &PartBlueprint) -> Result<String, String> {
         store(&self.base, item)
     }

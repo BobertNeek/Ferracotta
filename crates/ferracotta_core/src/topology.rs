@@ -7,6 +7,34 @@ use crate::{
 
 pub type Change<T> = Result<T, &'static str>;
 
+/// Flip a part in place (or reverse a bend), or reflect it across X.
+pub fn reflect(a: &mut ModularAttachment, flip: bool) {
+    if flip {
+        if let Some(chain) = &mut a.limb_chain {
+            if a.design.joint_directions.is_empty() {
+                chain.pole_dir = math::scale(chain.pole_dir, -1.);
+            } else {
+                a.turn_bend(std::f32::consts::PI);
+            }
+        } else {
+            a.design.flipped = !a.design.flipped;
+        }
+    } else {
+        mirror(&mut a.anchor);
+        if let Some(chain) = &mut a.limb_chain {
+            chain.pole_dir = math::mirror_x(chain.pole_dir);
+            for d in &mut a.design.joint_directions {
+                *d = math::mirror_x(*d);
+            }
+        }
+        a.rotation_xyz[1] *= -1.;
+        a.rotation_xyz[2] *= -1.;
+        if let Some(tip) = &mut a.design.tip_transform {
+            tip.yaw *= -1.;
+        }
+    }
+}
+
 pub fn mirror(anchor: &mut AttachmentAnchor) {
     match anchor {
         AttachmentAnchor::SdfSurface { radial_dir, .. } => radial_dir[0] *= -1.,

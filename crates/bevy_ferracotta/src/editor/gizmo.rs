@@ -654,48 +654,7 @@ impl Drag {
                 if !step.is_finite() {
                     return Ok(());
                 }
-                // Raising the hips without extending the legs would be
-                // cancelled by the floor correction in the pose solver.
-                if let BodyCore::SdfSpine { nodes, .. } = &mut next.core {
-                    let leg_reach = |part: &ModularAttachment| {
-                        let chain = part.limb_chain.as_ref()?;
-                        (part.role == PartRole::LocomotionLimb).then(|| {
-                            let scale = part.scale.iter().sum::<f32>() / 3.;
-                            (chain.segments.iter().map(|s| s.length).sum::<f32>() * scale * 0.86).max(0.01)
-                        })
-                    };
-                    // Limit the lift to what both the torso and every leg can
-                    // follow so the legs never stretch for a clamped torso.
-                    let (mut lo, mut hi) = nodes.iter().fold((f32::NEG_INFINITY, f32::INFINITY), |(lo, hi), n| {
-                        (lo.max(0.02 - n.position[1]), hi.min(3.8 - n.position[1]))
-                    });
-                    for part in &next.attachments {
-                        let (Some(reach), Some(chain)) = (leg_reach(part), &part.limb_chain) else { continue };
-                        for s in &chain.segments {
-                            let len = s.length.max(1e-4);
-                            lo = lo.max((0.05 / len - 1.) * reach);
-                            hi = hi.min((1.5 / len - 1.) * reach);
-                        }
-                    }
-                    let (lo, hi) = (lo.min(0.), hi.max(0.));
-                    step.y = if lo <= hi { step.y.clamp(lo, hi) } else { 0. };
-                    for part in &mut next.attachments {
-                        let Some(reach) = leg_reach(&*part) else { continue };
-                        let Some(chain) = &mut part.limb_chain else { continue };
-                        let ratio = 1. + step.y / reach;
-                        if !ratio.is_finite() {
-                            continue;
-                        }
-                        for s in &mut chain.segments {
-                            s.length = (s.length * ratio).clamp(0.05, 1.5);
-                        }
-                    }
-                    for node in nodes.iter_mut() {
-                        node.position = (Vec3::from_array(node.position) + step)
-                            .clamp(Vec3::new(-3.8, 0.02, -3.8), Vec3::splat(3.8))
-                            .to_array();
-                    }
-                }
+                lift_body(&mut next, step);
             }
         }
         if !self.started {
@@ -711,6 +670,73 @@ impl Drag {
         }
         Ok(())
     }
+}
+
+fn lift_body(next: &mut CreatureBlueprint, mut step: Vec3) {
+    // Raising the hips without extending the legs would be
+    // cancelled by the floor correction in the pose solver.
+    if let BodyCore::SdfSpine { nodes, .. } = &mut next.core {
+        let leg_reach = |part: &ModularAttachment| {
+            let chain = part.limb_chain.as_ref()?;
+            (part.role == PartRole::LocomotionLimb).then(|| {
+                let scale = part.scale.iter().sum::<f32>() / 3.;
+                (chain.segments.iter().map(|s| s.length).sum::<f32>() * scale * 0.86).max(0.01)
+            })
+        };
+        // Limit the lift to what both the torso and every leg can
+        // follow so the legs never stretch for a clamped torso.
+        let (mut lo, mut hi) = nodes.iter().fold((f32::NEG_INFINITY, f32::INFINITY), |(lo, hi), n| {
+            (lo.max(0.02 - n.position[1]), hi.min(3.8 - n.position[1]))
+        });
+        for part in &next.attachments {
+            let (Some(reach), Some(chain)) = (leg_reach(part), &part.limb_chain) else { continue };
+            for s in &chain.segments {
+                let len = s.length.max(1e-4);
+                lo = lo.max((0.05 / len - 1.) * reach);
+                hi = hi.min((1.5 / len - 1.) * reach);
+            }
+        }
+        let (lo, hi) = (lo.min(0.), hi.max(0.));
+        step.y = if lo <= hi { step.y.clamp(lo, hi) } else { 0. };
+        for part in &mut next.attachments {
+            let Some(reach) = leg_reach(&*part) else { continue };
+            let Some(chain) = &mut part.limb_chain else { continue };
+            let ratio = 1. + step.y / reach;
+            if !ratio.is_finite() {
+                continue;
+            }
+            for s in &mut chain.segments {
+                s.length = (s.length * ratio).clamp(0.05, 1.5);
+            }
+        }
+        for node in nodes.iter_mut() {
+            node.position = (Vec3::from_array(node.position) + step)
+                .clamp(Vec3::new(-3.8, 0.02, -3.8), Vec3::splat(3.8))
+                .to_array();
+        }
+    }
+}
+
+/// Pull one vertebra with its neighbors, or lift the entire body and adjust leg reach.
+pub fn sculpt_body(bp: &mut CreatureBlueprint, index: Option<usize>, delta: [f32; 3]) -> Result<(), String> {
+    let step = Vec3::from_array(delta);
+    if !step.is_finite() || step.length() > 16. {
+        return Err("Use a movement of at most 16 metres".into());
+    }
+    let BodyCore::SdfSpine { nodes, .. } = &mut bp.core else {
+        return Err("Body has no spine".into());
+    };
+    if let Some(index) = index {
+        if index >= nodes.len() {
+            return Err("Unknown vertebra".into());
+        }
+        let lengths =
+            nodes.windows(2).map(|w| math::distance(w[1].position, w[0].position).max(0.06)).collect::<Vec<_>>();
+        pull_spine_rope(nodes, index, step, &lengths);
+    } else {
+        lift_body(bp, step);
+    }
+    Ok(())
 }
 
 /// Move one spine node and pull its neighbors along like a heavy rope: nearby

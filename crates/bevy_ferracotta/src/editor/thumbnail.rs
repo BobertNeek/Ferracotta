@@ -6,6 +6,9 @@ use ferracotta_core::{
     PartDescriptor, PartRole,
 };
 
+mod feedback;
+pub use feedback::{diagnose, pick_view, render_view, ViewOptions};
+
 #[derive(Default)]
 pub(super) struct Preview {
     pub points: Vec<Vec3>,
@@ -47,25 +50,41 @@ impl Preview {
         }
     }
 
-    fn render(mut self, size: usize, backdrop: Option<&StudioTheme>) -> Vec<u8> {
-        // Give exported cards clean contours even on a headless host.
-        let supersample = size <= if backdrop.is_some() { 512 } else { 128 };
-        let size = if supersample { size * 2 } else { size };
+    fn render(self, size: usize, backdrop: Option<&StudioTheme>) -> Vec<u8> {
+        self.framed([size, size], backdrop, None, 1.)
+    }
+
+    fn project(&mut self, [width, height]: [usize; 2], focus: Option<Vec3>, zoom: f32, backdrop: bool) {
         let lo = self.points.iter().copied().fold(Vec3::INFINITY, Vec3::min);
         let hi = self.points.iter().copied().fold(Vec3::NEG_INFINITY, Vec3::max);
-        let center = (lo + hi) * 0.5;
-        let scale =
-            size as f32 * (if backdrop.is_some() { 0.86 } else { 0.94 }) / (hi - lo).xy().max_element().max(0.0001);
+        let center = focus.unwrap_or((lo + hi) * 0.5);
+        let extent = (hi - lo).xy().max(Vec2::splat(0.0001));
+        let size = Vec2::new(width as f32, height as f32);
+        let scale = (size * (if backdrop { 0.86 } else { 0.94 }) / extent).min_element() * zoom;
         for p in &mut self.points {
-            *p = (*p - center) * Vec3::new(scale, -scale, scale) + Vec3::new(size as f32 * 0.5, size as f32 * 0.5, 0.);
+            *p = (*p - center) * Vec3::new(scale, -scale, scale) + (size * 0.5).extend(0.);
         }
-        let mut rgba = vec![0; size * size * 4];
+    }
+
+    fn framed(
+        mut self,
+        [width, height]: [usize; 2],
+        backdrop: Option<&StudioTheme>,
+        focus: Option<Vec3>,
+        zoom: f32,
+    ) -> Vec<u8> {
+        let supersample = width.max(height) <= if backdrop.is_some() { 512 } else { 128 };
+        let factor = if supersample { 2 } else { 1 };
+        let (width, height) = (width * factor, height * factor);
+        self.project([width, height], focus, zoom, backdrop.is_some());
+        let size = Vec2::new(width as f32, height as f32);
+        let mut rgba = vec![0; width * height * 4];
         if let Some(style) = backdrop {
             let dark = theme::v(style.backdrop);
             let halo = theme::v(style.halo);
             let floor = theme::v(style.floor);
             for (i, px) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                let uv = Vec2::new((i % size) as f32, (i / size) as f32) / size as f32;
+                let uv = Vec2::new((i % width) as f32, (i / width) as f32) / size;
                 let light = (1. - uv.distance_squared(Vec2::new(0.51, 0.446)) * 2.68).max(0.).powi(3);
                 let ground = ((uv.y - 0.75) * 8.).clamp(0., 1.) * (1. - (uv.x - 0.5).abs() * 1.6);
                 let shadow =
@@ -74,14 +93,14 @@ impl Preview {
                 px.copy_from_slice(&[c.x as u8, c.y as u8, c.z as u8, 255]);
             }
         }
-        let depth = self.rasterize(size, size, &mut rgba, &mut []);
+        let depth = self.rasterize(width, height, &mut rgba, &mut []);
         if backdrop.is_none() {
-            shade_tile(&depth, &mut rgba, size);
+            shade_tile(&depth, &mut rgba, width);
         }
         if supersample {
-            let stride = size * 4;
-            for y in 0..size / 2 {
-                for x in 0..size / 2 {
+            let stride = width * 4;
+            for y in 0..height / 2 {
+                for x in 0..width / 2 {
                     // Tray textures use straight alpha. Average the colour of
                     // covered samples only, so fine tips don't get dark fringes.
                     let at = y * 2 * stride + x * 8;
@@ -95,7 +114,7 @@ impl Preview {
                     rgba[dst + 3] = ((255 * coverage + 2) / 4) as u8;
                 }
             }
-            rgba.truncate(size * size);
+            rgba.truncate(width * height);
         }
         rgba
     }
@@ -336,9 +355,49 @@ pub(super) fn portrait(bp: &CreatureBlueprint, size: usize, backdrop: Option<&St
 fn portrait_at(bp: &CreatureBlueprint, size: usize, backdrop: Option<&StudioTheme>, yaw: f32) -> Vec<u8> {
     let mut preview = Preview::default();
     let view = Quat::from_euler(EulerRot::XYZ, 0.11, yaw, 0.);
-    let sdf = SpineSdf::from_blueprint(bp);
     let pose = solve_creature_pose(bp, AnimationActivity::Idle, 0., 0., 0.);
-    preview.add(&bake_body_mesh(bp, MeshConfig::INTERACTIVE), Transform::IDENTITY, view);
+    visit_meshes(bp, &pose, None, |_, _, m, tf, _| preview.add(m, tf, view));
+    preview.render(size, backdrop)
+}
+
+fn visit_meshes(
+    bp: &CreatureBlueprint,
+    pose: &ferracotta_core::SolvedCreaturePose,
+    motion: Option<(AnimationActivity, f32)>,
+    mut add: impl FnMut(Option<u32>, bool, &BakedMesh, Transform, &[[f32; 3]]),
+) {
+    let sdf = SpineSdf::from_blueprint(bp);
+    let animate = motion.is_some();
+    let delta = |indices: [u16; 4], weights: [f32; 4]| {
+        let mut offset = Vec3::ZERO;
+        for (i, w) in indices.into_iter().zip(weights) {
+            if let (Some(p), Some(n)) = (pose.spine_positions.get(i as usize), sdf.nodes().get(i as usize)) {
+                offset += (Vec3::from_array(*p) - Vec3::from_array(n.position)) * w;
+            }
+        }
+        offset
+    };
+    let mut body = |id, mut m: BakedMesh| {
+        if animate {
+            let rest = std::mem::take(&mut m.positions);
+            m.positions = rest
+                .iter()
+                .zip(&m.joint_indices)
+                .zip(&m.joint_weights)
+                .map(|((&p, &indices), &weights)| (Vec3::from_array(p) + delta(indices, weights)).to_array())
+                .collect();
+            add(id, false, &m, Transform::IDENTITY, &rest);
+        } else {
+            add(id, false, &m, Transform::IDENTITY, &m.positions);
+        }
+    };
+    if let Some(pieces) = animate.then(|| ferracotta_core::bake_regions(bp)).flatten() {
+        for piece in pieces {
+            body(piece.id, piece.mesh);
+        }
+    } else {
+        body(None, bake_body_mesh(bp, MeshConfig::INTERACTIVE));
+    }
     for a in &bp.attachments {
         if bp.design.region(a).is_some() {
             continue;
@@ -354,33 +413,45 @@ fn portrait_at(bp: &CreatureBlueprint, size: usize, backdrop: Option<&StudioThem
                     a.scale.iter().sum::<f32>() / 3.,
                     &coat,
                 );
-                preview.add(&mesh, Transform::IDENTITY, view);
+                add(Some(a.id), limb.mirrored, &mesh, Transform::IDENTITY, &mesh.positions);
             }
             continue;
         }
-        let anchors: Vec<_> = resolve_attachment_points(bp, &sdf, &pose, a)
+        let anchors: Vec<_> = resolve_attachment_points(bp, &sdf, pose, a)
             .into_iter()
             .map(|p| (p.position, p.normal, p.mirrored))
             .collect();
-        let mut m = match &a.design.source {
+        let lid = motion.filter(|_| a.role == PartRole::VisionOrgan).and_then(|(activity, time)| {
+            let step = crate::runtime::lid_step(activity, time);
+            if step == 0 || (a.design.source.is_some() && activity != AnimationActivity::Sleeping) {
+                return None;
+            }
+            crate::mesh_convert::bake_lid(a, if a.design.source.is_some() { bp.coat } else { coat }, step)
+        });
+        let mut m = lid.unwrap_or_else(|| match &a.design.source {
             Some(src) => a.design.bake_sculpt(src, &coat, &bp.design.style),
             None => bake_procedural_part_mesh(&a.part_id, a.role, &coat),
-        };
+        });
         a.design.deform(&mut m);
         for (p, n, mirror) in anchors {
-            let tf = crate::runtime::attachment_transform(a, p, n, mirror);
+            let mut tf = crate::runtime::attachment_transform(a, p, n, mirror);
+            if animate && !bp.is_limb_mounted(a) {
+                let root = ferracotta_core::resolve_attachment_root_position(bp, &sdf, pose, a, mirror).unwrap_or(p);
+                let sample = sdf.sample(root);
+                tf.translation += delta(sample.joint_indices, sample.joint_weights);
+            }
             if a.design.source.is_some() && bp.design.stamp_count() > 0 {
                 let mut painted = if mirror { mirror_baked_mesh_x(&m) } else { m.clone() };
                 bp.design.paint_target(&mut painted, Some((a.id, mirror)));
-                preview.add(&painted, tf, view)
+                add(Some(a.id), mirror, &painted, tf, &painted.positions)
             } else if mirror {
-                preview.add(&mirror_baked_mesh_x(&m), tf, view)
+                let mirrored = mirror_baked_mesh_x(&m);
+                add(Some(a.id), mirror, &mirrored, tf, &mirrored.positions)
             } else {
-                preview.add(&m, tf, view)
+                add(Some(a.id), mirror, &m, tf, &m.positions)
             }
         }
     }
-    preview.render(size, backdrop)
 }
 
 /// Render a 2x2 preview sheet on the CPU. The four views are front,
@@ -405,12 +476,16 @@ pub fn view_sheet_with_theme(bp: &CreatureBlueprint, tile: usize, style: &Studio
             rgba[offset..offset + row.len()].copy_from_slice(row);
         }
     }
+    encode_png(&rgba, side, side)
+}
+
+fn encode_png(rgba: &[u8], width: usize, height: usize) -> Result<Vec<u8>, String> {
     let mut png = vec![];
-    let mut enc = png::Encoder::new(&mut png, side as u32, side as u32);
+    let mut enc = png::Encoder::new(&mut png, width as u32, height as u32);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     let mut w = enc.write_header().map_err(|e| e.to_string())?;
-    w.write_image_data(&rgba).map_err(|e| e.to_string())?;
+    w.write_image_data(rgba).map_err(|e| e.to_string())?;
     w.finish().map_err(|e| e.to_string())?;
     Ok(png)
 }

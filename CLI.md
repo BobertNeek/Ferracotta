@@ -4,6 +4,12 @@ Use **ferracotta** for scripts, headless renders, and batch pipelines, and **fer
 
 In the Windows ZIP, open PowerShell in the folder containing Ferracotta Studio.exe. Use `.\Tools\ferracotta.exe` in place of `ferracotta` in these commands. For the original 0.1.0 ZIP, use `.\ferracotta.exe` instead.
 
+## Use the bundled agent skill
+
+Desktop archives contain `skills/ferracotta-use/SKILL.md` and its adjacent agent metadata. Debian packages put the folder under `/usr/share/doc/ferracotta/skills/`. The CLI embeds the same files, including when installed through Cargo.
+
+Run `ferracotta --export-skill .agents/skills` from the project where you want the skill. The argument is the parent directory. Ferracotta creates missing parents and refuses to overwrite an existing `ferracotta-use` folder. Give the agent the executable path if Ferracotta is outside PATH. The skill is optional.
+
 ## Discover and inspect
 
 ```sh
@@ -64,6 +70,65 @@ An edit program is UTF-8 JSON, up to 2 MiB and 512 operations. Use `--apply -` t
 * The segment index starts at zero, `t` is the fraction along the segment and the direction points out from the spine. Y is up and −Z is forward. Rotations use radians.
 * Put `form` inside the program. Omit `regenerate` to preserve other forms. Setting it to `true` on the base regenerates the other four forms, including any overrides.
 * Use `--schema` for the complete operation list, surface and pattern names, symmetry values and import categories.
+
+## Render, inspect and refine
+
+Use `--render` for a single CPU preview. It writes a plain PNG and returns the exact `view` settings in JSON. Use `--export` for an editable card. Studio captures still use the GPU and include its lighting, fur shaders and facial animation. The CPU preview uses the posed meshes, vertex colors and eyelids.
+
+```sh
+ferracotta --starter kilnivore --render wave.png --view 38 --elevation 17 --pose signaling --time 0.8 --size 960x720
+ferracotta --starter kilnivore --render eye.png --focus 1 --mirrored --zoom 3.5 --view -30 --roll -6
+ferracotta --starter kilnivore --diagnose --pose moving --time 0.5 --speed 1
+ferracotta --starter kilnivore --apply cinders.fedit --dry-run --diagnose
+```
+
+* Yaw (`--view`) starts at the front and turns toward +X in degrees. Elevation ranges from −90 to 90 degrees. Positive roll turns the image counterclockwise. Zoom multiplies the fitted size by 0.05 to 100. Each image dimension can be 64 to 4096 pixels.
+* Focus on one attachment instance or pass `--center X,Y,Z` in posed creature coordinates before root rotation. A focus target changes the center, so increase zoom for detail. Use `--inspect` for IDs and `--diagnose` for bounds, centers and solved limb joints in metres.
+* Time is in seconds from 0 to 86400. Speed ranges from 0 to 1.5. See `--schema` for the poses and `view_defaults`. For a motion check, render several times at different phases with the same camera.
+* `--diagnose` can accompany a render. Its `diagnostics.findings` are **advisory**. The command can succeed with findings. Each refers to a spine node or attachment ID, with side and second ID where applicable. Check the result visually before changing the design.
+
+The contact checks sample up to 512 vertices per instance against the nearest triangles. They estimate inside/outside using surface normals. Gaps over 18 mm from the assigned parent flag `floating`, even when another part touches the child. Over 85% inside the parent flags `buried`. Unrelated parts with at least 10% of samples inside and over 5 mm penetration, or coincident geometry, flag `clipping`. These checks can miss thin intersections and misclassify open meshes, intended overlaps or decorative shapes. `off_center_spine`, `folded_spine`, `unpaired`, `asymmetry`, `folded_joint`, `uneven_feet`, `missing_parent` and `missing_geometry` identify other areas to review. Idle checks compare mirrored centers and standing foot heights. Nearby single parts of the same type or imported role are treated as potential counterparts. Deliberate asymmetry is valid.
+
+## Keep a creature open
+
+Start `ferracotta --starter kilnivore --session` or use `--open` with an existing family. Send one UTF-8 JSON object per line. Each line gets one flushed reply with `ok`, the current family `digest`, selected `form` and undo/redo counts. A bad request leaves the document intact. There is no startup message. A line may contain at most 2 MiB plus 64 KiB including the newline. End input or send `quit` to discard unsaved edits.
+
+```jsonl
+{"cmd":"inspect"}
+{"cmd":"apply","program":{"version":1,"operations":[{"op":"theme","index":1},{"op":"rename","name":"Ember"}]}}
+{"cmd":"render","path":"ember.png","view":{"size":[640,480],"yaw":30,"pose":"signaling","time":0.8}}
+{"cmd":"pick","pixel":[320,240],"view":{"size":[640,480],"yaw":30,"pose":"signaling","time":0.8}}
+{"cmd":"diagnose","pose":"signaling","time":0.8}
+{"cmd":"undo"}
+{"cmd":"redo"}
+{"cmd":"bundle","path":"Ember"}
+{"cmd":"quit"}
+```
+
+Pass the render reply's `view` to `pick` with a zero-based pixel from the top left. Background gives `hit: null`. A hit returns unlit RGB, side, ID and an `at` object for `attach` or `part`. Body points use the rest cage. Rigid points use mesh-local coordinates and limbs use a bone segment. For imported accessories, copy `paint_target` and `center` into the stamp's `target` and `center`. For the body omit `target`. Use `part.pigment` for procedural accessories.
+
+* `apply` defaults to the selected form and accepts `dry_run: true` to inspect `proposed`. A successful program is one undo step. Use `expected_digest` inside the program to guard against stale input. Aliases last for that program. Reuse the numeric IDs from the reply in later requests.
+* `form` selects a form. `starter` and `open` replace the family. `breed` takes a second parent's card or JSON path and an integer seed. The current form is the first parent. `undo` and `redo` retain up to 32 document changes, including family replacements.
+* `sculpt` takes a movement `delta` in metres. Include `index` to pull a vertebra and its neighbors. Omit it to lift the body while adjusting leg lengths. `harmony` coordinates the unlocked colors and `anatomy` applies the mask preset. Use `palettes`, `save_palette` and `recall_palette` with the Studio palette book.
+* Use `parts` with an optional `query` for the catalog. Session edits stay in memory. Only explicit `keep` and `save_palette` update the library. `export`, `sheet`, `render` and `bundle` require unused destinations. Undo never removes saved files. See `--schema` under `session.commands` for all fields.
+
+### Studio edits in a program
+
+```json
+{
+  "version": 1,
+  "operations": [
+    {"op":"style","locks":[true,false,false,false],"order":[0,2,1,3],"spacing":2},
+    {"op":"theme","index":1},
+    {"op":"finish","surface":"fur","gloss":2},
+    {"op":"limb","target":"arm-stubclaw","end_effector":"hand","tip":{"scale":1.2,"pitch":0.1,"yaw":0}},
+    {"op":"paint","layer":2,"to":[0.12,0.6,-0.25],"end_rgb":[255,220,110],
+      "stamp":{"kind":{"airbrush":45},"center":[0,0.6,-0.25],"rgb":[220,80,40],"radius":0.08,"strength":0.7,"bilateral":true}}
+  ]
+}
+```
+
+`mirror` reflects a part across X. `flip` flips a shape or reverses a limb bend. Set `limb.directions` to an empty array to restore procedural posing. Use `vary` with a seed for a repeatable variation. Undo before rolling another sibling from the same original. Paint layers are 0–3. `clear_paint` accepts a single layer or clears all four when omitted. Material, airbrush and erase hardness use 0–100. Inspect the resulting `style`, `paint`, `tip_transform` and `joint_directions` to refine the next edit.
 
 ## Exchange parts and models
 

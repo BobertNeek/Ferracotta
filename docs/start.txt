@@ -86,3 +86,10 @@ Embed in Bevy   https://github.com/BobertNeek/Ferracotta/blob/main/docs/embeddin
 Full guide      https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md
 Share / ask     https://github.com/BobertNeek/Ferracotta/discussions
 Report a bug    https://github.com/BobertNeek/Ferracotta/issues
+
+Using a local coding agent
+
+Give your agent skills/ferracotta-use/SKILL.md and the location of the
+Ferracotta CLI. The skill explains how to edit, render, check and reopen
+a creature. For a project that uses .agents/skills, copy the entire
+ferracotta-use folder there. No server or account is required.

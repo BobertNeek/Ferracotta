@@ -56,14 +56,35 @@ enum Selector {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Socket {
-    segment: u8,
-    t: f32,
-    direction: V,
-    embed: Option<f32>,
-    limb: Option<Selector>,
-    #[serde(default)]
-    mirrored: bool,
+#[serde(untagged)]
+enum Socket {
+    Segment {
+        segment: u8,
+        t: f32,
+        direction: V,
+        embed: Option<f32>,
+        limb: Option<Selector>,
+        #[serde(default)]
+        mirrored: bool,
+    },
+    Surface {
+        parent: Selector,
+        offset: V,
+        normal: V,
+        embed: Option<f32>,
+        #[serde(default)]
+        mirrored: bool,
+    },
+    Cage {
+        u: f32,
+        offset: V,
+        normal: V,
+    },
+    Bone {
+        socket: String,
+        #[serde(default)]
+        offset: V,
+    },
 }
 
 #[derive(Deserialize)]
@@ -154,10 +175,56 @@ enum Edit {
         fur_fluff: Option<f32>,
         belly_patch: Option<f32>,
     },
+    Flip {
+        target: Selector,
+    },
+    Mirror {
+        target: Selector,
+    },
+    Limb {
+        target: Selector,
+        pole: Option<V>,
+        directions: Option<Vec<V>>,
+        bend: Option<f32>,
+        end_effector: Option<EndEffectorKind>,
+        tip: Option<design::TipTransform>,
+        #[serde(default)]
+        reset_tip: bool,
+    },
+    Vary {
+        seed: u64,
+    },
+    Theme {
+        index: usize,
+    },
+    Style {
+        spacing: Option<i8>,
+        width: Option<i8>,
+        direction: Option<i8>,
+        locks: Option<[bool; 4]>,
+        hidden: Option<[bool; 4]>,
+        order: Option<[u8; 4]>,
+    },
+    Finish {
+        surface: SurfaceTexture,
+        #[serde(default)]
+        reset: bool,
+        size: Option<i8>,
+        depth: Option<i8>,
+        gloss: Option<i8>,
+        roughness: Option<i8>,
+        weathering: Option<i8>,
+    },
     Paint {
         stamp: Stamp,
+        #[serde(default)]
+        layer: usize,
+        to: Option<V>,
+        end_rgb: Option<Rgb>,
     },
-    ClearPaint,
+    ClearPaint {
+        layer: Option<usize>,
+    },
 }
 
 struct Session<'a, F> {
@@ -210,28 +277,42 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
     }
 
     fn socket(&self, s: Socket, default_depth: f32) -> Result<AttachmentAnchor, String> {
-        if !(0.0..=1.).contains(&s.t) || !math::is_valid_dir(s.direction, 1e-4) {
-            return Err("Use t in [0,1] and a nonzero direction".into());
-        }
-        if let Some(parent) = s.limb {
-            Ok(AttachmentAnchor::LimbJoint {
+        Ok(match s {
+            Socket::Segment { segment, t, direction, embed, limb, mirrored } => {
+                if !(0.0..=1.).contains(&t) || !math::is_valid_dir(direction, 1e-4) {
+                    return Err("Use t in [0,1] and a nonzero direction".into());
+                }
+                if let Some(parent) = limb {
+                    AttachmentAnchor::LimbJoint {
+                        parent_attachment_id: self.id(parent)?,
+                        segment_index: segment,
+                        t,
+                        radial_dir: direction,
+                        parent_mirrored: mirrored,
+                    }
+                } else {
+                    AttachmentAnchor::SdfSurface {
+                        spine_segment: segment,
+                        t,
+                        radial_dir: direction,
+                        embed_depth: embed.unwrap_or(default_depth),
+                    }
+                }
+            }
+            Socket::Surface { parent, offset, normal, embed, mirrored } => AttachmentAnchor::PartSurface {
                 parent_attachment_id: self.id(parent)?,
-                segment_index: s.segment,
-                t: s.t,
-                radial_dir: s.direction,
-                parent_mirrored: s.mirrored,
-            })
-        } else {
-            Ok(AttachmentAnchor::SdfSurface {
-                spine_segment: s.segment,
-                t: s.t,
-                radial_dir: s.direction,
-                embed_depth: s.embed.unwrap_or(default_depth),
-            })
-        }
+                local_offset: offset,
+                local_normal: normal,
+                embed_depth: embed.unwrap_or(default_depth),
+                parent_mirrored: mirrored,
+            },
+            Socket::Cage { u, offset, normal } => AttachmentAnchor::Cage { u, offset, normal },
+            Socket::Bone { socket, offset } => AttachmentAnchor::BoneSocket { socket, local_offset: offset },
+        })
     }
 
     fn run(&mut self, op: Edit) -> Result<(), String> {
+        let flip = matches!(op, Edit::Flip { .. });
         match op {
             Edit::Rename { name } => self.bp.name = name,
             Edit::Node { index, position, radius, stretch, roll } => {
@@ -415,12 +496,116 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                 set(&mut c.fur_fluff, fur_fluff);
                 set(&mut c.belly_patch, belly_patch);
             }
-            Edit::Paint { stamp } => self.bp.design.paint.push(stamp),
-            Edit::ClearPaint => self.bp.design.clear_paint(),
+            Edit::Mirror { target } | Edit::Flip { target } => {
+                let id = self.id(target)?;
+                let a = self.bp.attachments.iter_mut().find(|a| a.id == id).unwrap();
+                topology::reflect(a, flip);
+                self.changed.insert(id);
+            }
+            Edit::Limb { target, pole, directions, bend, end_effector, tip, reset_tip } => {
+                let id = self.id(target)?;
+                let a = self.bp.attachments.iter_mut().find(|a| a.id == id).unwrap();
+                let chain = a.limb_chain.as_mut().ok_or("Target has no limb chain")?;
+                set(&mut chain.pole_dir, pole);
+                set(&mut a.design.joint_directions, directions);
+                if reset_tip || end_effector.is_some() {
+                    a.design.tip_profile = None;
+                    a.design.tip_transform = None;
+                }
+                set(&mut chain.end_effector, end_effector);
+                if let Some(t) = tip {
+                    a.design.tip_transform = Some(t);
+                }
+                if let Some(angle) = bend {
+                    a.turn_bend(angle);
+                }
+                self.changed.insert(id);
+            }
+            Edit::Vary { seed } => *self.bp = variation::vary(self.bp, self.bp, seed),
+            Edit::Theme { index } => {
+                variation::apply_theme(self.bp, variation::COAT_THEMES.get(index).ok_or("Unknown coat theme")?)
+            }
+            Edit::Style { spacing, width, direction, locks, hidden, order } => {
+                let style = &mut self.bp.design.style;
+                set(&mut style.spacing, spacing);
+                set(&mut style.width, width);
+                set(&mut style.direction, direction);
+                set(&mut style.locks, locks);
+                set(&mut style.hidden, hidden);
+                set(&mut style.order, order);
+            }
+            Edit::Finish { surface, reset, size, depth, gloss, roughness, weathering } => {
+                let f = &mut self.bp.design.style.finishes[surface as usize];
+                if reset {
+                    *f = FinishSettings::default();
+                }
+                set(&mut f.size, size);
+                set(&mut f.depth, depth);
+                set(&mut f.gloss, gloss);
+                set(&mut f.roughness, roughness);
+                set(&mut f.weathering, weathering);
+            }
+            Edit::Paint { stamp, layer, to, end_rgb } => {
+                if layer >= 4 {
+                    return Err("Use layer 0..3".into());
+                }
+                if matches!(
+                    stamp.kind,
+                    BrushKind::Material(_, 101..) | BrushKind::Airbrush(101..) | BrushKind::Erase(101..)
+                ) {
+                    return Err("Use brush hardness 0..100".into());
+                }
+                if let Some((id, mirrored)) = stamp.target {
+                    let a = self.bp.attachments.iter().find(|a| a.id == id).ok_or("Missing paint target")?;
+                    if a.design.source.is_none() || (mirrored && a.symmetry != SymmetryMode::BilateralX) {
+                        return Err("Brush targets need an imported mesh on that side".into());
+                    }
+                }
+                if end_rgb.is_some() && to.is_none() {
+                    return Err("Gradient needs a stroke endpoint".into());
+                }
+                let end = to.unwrap_or(stamp.center);
+                let rgb = end_rgb.unwrap_or(stamp.rgb);
+                let steps = (math::distance(stamp.center, end) / (stamp.radius.max(0.001) * 0.22)).ceil() as usize;
+                if steps >= MAX_STAMPS - self.bp.design.stamp_count() {
+                    return Err("Stroke exceeds paint limit".into());
+                }
+                let layer = self.bp.design.layer_mut(layer);
+                for i in 0..=steps {
+                    let t = i as f32 / steps.max(1) as f32;
+                    layer.push(Stamp {
+                        center: math::lerp3(stamp.center, end, t),
+                        rgb: std::array::from_fn(|k| math::lerp(stamp.rgb[k] as f32, rgb[k] as f32, t).round() as u8),
+                        ..stamp.clone()
+                    });
+                }
+            }
+            Edit::ClearPaint { layer: None } => self.bp.design.clear_paint(),
+            Edit::ClearPaint { layer: Some(i) } if i < 4 => self.bp.design.layer_mut(i).clear(),
+            Edit::ClearPaint { .. } => return Err("Use layer 0..3".into()),
         }
         self.bp.validate().map_err(|e| e.to_string())?;
         self.aliases.retain(|_, id| self.bp.attachments.iter().any(|a| a.id == *id));
         Ok(())
+    }
+}
+
+/// Select an editable form, generating missing variants exactly as Studio does.
+pub fn form_mut(next: &mut CreatureBlueprint, form: CreatureFormId) -> &mut CreatureBlueprint {
+    if form == CreatureFormId::AdultFemale {
+        next
+    } else {
+        if next.variants.is_none() {
+            next.auto_generate_variants()
+        }
+        let forms = next.variants.as_mut().unwrap();
+        match form {
+            CreatureFormId::Baby => forms.baby.as_mut(),
+            CreatureFormId::AdultMale => forms.male.as_mut(),
+            CreatureFormId::Pregnant => forms.pregnant.as_mut(),
+            CreatureFormId::Elder => forms.elder.as_mut(),
+            CreatureFormId::AdultFemale => unreachable!(),
+        }
     }
 }
 
@@ -448,24 +633,10 @@ pub fn apply(
     }
     let mut next = original.clone();
     let form = program.form.unwrap_or(CreatureFormId::AdultFemale);
-    let bp = if form == CreatureFormId::AdultFemale {
-        &mut next
-    } else {
-        if program.regenerate {
-            return Err(EditError::document("Regeneration requires the adult_female base"));
-        }
-        if next.variants.is_none() {
-            next.auto_generate_variants()
-        }
-        let forms = next.variants.as_mut().unwrap();
-        match form {
-            CreatureFormId::Baby => forms.baby.as_mut(),
-            CreatureFormId::AdultMale => forms.male.as_mut(),
-            CreatureFormId::Pregnant => forms.pregnant.as_mut(),
-            CreatureFormId::Elder => forms.elder.as_mut(),
-            CreatureFormId::AdultFemale => unreachable!(),
-        }
-    };
+    if form != CreatureFormId::AdultFemale && program.regenerate {
+        return Err(EditError::document("Regeneration requires the adult_female base"));
+    }
+    let bp = form_mut(&mut next, form);
     let mut session = Session {
         bp,
         catalog: PartCatalog::starter_library(),
@@ -497,27 +668,36 @@ pub fn apply(
 /// Compact discovery document for a tool user with no prior knowledge of
 /// the editor. The executable example is also exercised by the test suite.
 pub fn guide() -> Value {
+    let operations = json!({
+        "rename":"name","node":"index, position?, radius?, stretch?, roll?",
+        "insert_node":"index (0 to node count)","remove_node":"index","blend":"smooth_k",
+        "attach":"part, at, symmetry?, as?",
+        "part":"target, at?, scale?, rotation?, morph? [bend,flare,twist] in -1..1, pigment?, surface?, clear_finish?, symmetry?, frame?, flipped?",
+        "joint":"target, index (1 = first bend, segment count = tip), delta [x,y,z] in metres, mirrored?",
+        "segment":"target, index, length?, start_radius?, end_radius?",
+        "duplicate":"target, as","unpair":"target, mirrored?, as","transplant":"target, index, at","remove":"target",
+        "coat":"primary?, secondary?, accent?, iris? (RGB bytes), surface?, pattern?, marking_density?, fur_fluff?, belly_patch?",
+        "flip":"target (reverse bend or flip shape)","mirror":"target (reflect across X)",
+        "limb":"target, pole?, directions? (empty for IK), bend? radians, end_effector?, reset_tip?, tip? {scale,pitch,yaw}",
+        "theme":"index in coat_themes","vary":"seed (u64)",
+        "style":"spacing?, width? (-8..8), direction? (-12..12), locks? [bool;4], hidden? [bool;4], order? permutation of 0..3",
+        "finish":"surface, reset?, size?, depth?, gloss?, roughness?, weathering? (-8..8)",
+        "paint":{"layer":"optional 0..3","to":"optional endpoint","end_rgb":"optional gradient color","stamp":{"kind":"color | wet | dry | trim | grow | comb | {airbrush: hardness} | {material: [surface, hardness]} | {erase: hardness} (0..100)","target":"optional [imported part ID, mirrored]","center":"[x,y,z]","radius":"metres","rgb":"RGB bytes","strength":"0..1","bilateral":"boolean","angle":"optional radians"}},
+        "clear_paint":"layer? (omit for all layers)"
+    });
     json!({
         "version":1,"max_operations":MAX_EDITS,"max_bytes":MAX_PROGRAM_BYTES,
         "coordinates":"Metres, +Y up, -Z forward, mirror across X. Zero-based indices. Rotations in radians.",
         "target":"numeric attachment ID, unique part ID, or an earlier 'as' alias",
         "at":{"segment":"spine or limb segment index","t":"0..1","direction":"nonzero [x,y,z]",
             "embed":"optional depth into torso","limb":"optional parent target","mirrored":"optional parent side"},
+        "other_sockets":["parent, offset, normal, embed?, mirrored? (parent-local mesh space)","u, offset, normal (body cage)","socket, offset? (bone)"],
+        "coat_themes":variation::COAT_THEMES.map(|t|t.label),
+        "end_effectors":["paw","hand","hoof","claw","pincer","club","flipper","tip","talon","webbed","pad"],
         "form":CreatureFormId::ALL,"surfaces":SurfaceTexture::ALL,"patterns":CoatPattern::ALL,
         "symmetry":["single","bilateral_x","centerline"],
         "optional_fields":["form","regenerate","expected_digest"],
-        "operations":{
-            "rename":"name","node":"index, position?, radius?, stretch?, roll?",
-            "insert_node":"index (0 to node count)","remove_node":"index","blend":"smooth_k",
-            "attach":"part, at, symmetry?, as?",
-            "part":"target, at?, scale?, rotation?, morph? [bend,flare,twist] in -1..1, pigment?, surface?, clear_finish?, symmetry?, frame?, flipped?",
-            "joint":"target, index (1 = first bend, segment count = tip), delta [x,y,z] in metres, mirrored?",
-            "segment":"target, index, length?, start_radius?, end_radius?",
-            "duplicate":"target, as","unpair":"target, mirrored?, as","transplant":"target, index, at","remove":"target",
-            "coat":"primary?, secondary?, accent?, iris? (RGB bytes), surface?, pattern?, marking_density?, fur_fluff?, belly_patch?",
-            "paint":{"stamp":{"kind":"color | wet | dry | trim | grow | comb","center":"[x,y,z]","radius":"metres","rgb":"RGB bytes","strength":"0..1","bilateral":"boolean","angle":"optional radians"}},
-            "clear_paint":"no fields ({ \"op\": \"clear_paint\" })"
-        },
+        "operations":operations,
         "example":{"version":1,"operations":[
             {"op":"rename","name":"Cinders"},
             {"op":"attach","part":"horn-cinder","as":"crest","symmetry":"centerline",
@@ -581,5 +761,56 @@ mod tests {
         assert_eq!(forms.elder.attachments.len(), bp.attachments.len());
         assert_eq!(bp.attachments, edited.blueprint.attachments);
         assert_eq!(forms.baby.coat.belly_patch, 0.6);
+    }
+
+    #[test]
+    fn nested_mounts_limb_tools_and_layered_paint_round_trip() {
+        let bp = CreatureBlueprint::default();
+        let program = json!({"version":1,"operations":[
+            {"op":"style","locks":[true,false,false,false],"order":[2,1,3,0],"spacing":3,"direction":-5},
+            {"op":"theme","index":1},{"op":"vary","seed":17},
+            {"op":"finish","surface":"fur","gloss":-3},
+            {"op":"limb","target":"arm-stubclaw","end_effector":"hand","tip":{"scale":1.2,"pitch":0.4,"yaw":-0.2}},
+            {"op":"mirror","target":"arm-stubclaw"},
+            {"op":"attach","part":"horn-cinder","as":"crest","at":{"segment":2,"t":0.5,"direction":[0,1,0]}},
+            {"op":"flip","target":"crest"},
+            {"op":"attach","part":"eye-round","at":{"parent":"crest","offset":[0,0,0.07],"normal":[0,0,1]}},
+            {"op":"paint","layer":2,"to":[0.1,0.5,0],"end_rgb":[0,0,255],
+             "stamp":{"kind":{"airbrush":50},"center":[0,0.5,0],"radius":0.1,"rgb":[255,0,0],"strength":1.0,"bilateral":true}},
+            {"op":"clear_paint","layer":0}
+        ]});
+        let result = run(&bp, program.clone()).unwrap();
+        let next = &result.blueprint;
+        assert_eq!(next.digest(), run(&bp, program).unwrap().blueprint.digest());
+        assert_eq!(next.coat.primary_rgb, bp.coat.primary_rgb);
+        assert_eq!(next.design.style.finishes[SurfaceTexture::Fur as usize].gloss, -3);
+        assert_eq!(next.design.layer(2).last().unwrap().rgb, [0, 0, 255]);
+        assert_eq!(next.design.layer(2).len(), 6);
+        assert_eq!(
+            next.attachments.iter().find(|a| a.part_id == "arm-stubclaw").unwrap().design.tip_transform.unwrap().yaw,
+            0.2
+        );
+        assert!(
+            matches!(next.attachments.last().unwrap().anchor,AttachmentAnchor::PartSurface{parent_attachment_id,..} if parent_attachment_id==result.aliases["crest"])
+        );
+        assert_eq!(CreatureBlueprint::from_json(&next.to_json_pretty().unwrap()).unwrap(), *next);
+    }
+
+    #[test]
+    fn invalid_style_and_mounts_reject_entire_program() {
+        let bp = CreatureBlueprint::default();
+        for op in [
+            json!({"op":"style","order":[0,2,2,3]}),
+            json!({"op":"finish","surface":"fur","gloss":9}),
+            json!({"op":"clear_paint","layer":4}),
+            json!({"op":"attach","part":"eye-round","at":{"parent":"missing","normal":[0,1,0],"offset":[0,0,0]}}),
+            json!({"op":"limb","target":"arm-stubclaw","directions":[[0,0,0]]}),
+        ] {
+            assert_eq!(
+                run(&bp, json!({"version":1,"operations":[{"op":"rename","name":"Test"},op]})).unwrap_err().operation,
+                Some(1)
+            );
+        }
+        assert_eq!(bp, CreatureBlueprint::default());
     }
 }

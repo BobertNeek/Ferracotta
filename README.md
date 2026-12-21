@@ -156,3 +156,19 @@ Open `Cinders/card.png` in Studio or drop `Cinders/rig.glb` into your favorite 3
 Build instructions and test commands live in [CONTRIBUTING.md](CONTRIBUTING.md). File bugs in [Issues](https://github.com/BobertNeek/Ferracotta/issues) — if a specific creature triggers a crash or bad mesh, attach the raw PNG card and steps to reproduce; screenshots rarely reproduce geometry bugs. Share PNG cards or ask Bevy integration questions in [Discussions](https://github.com/BobertNeek/Ferracotta/discussions).
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option (standard for Rust and Bevy crates). [Fira Sans](crates/bevy_ferracotta/src/editor/fonts/FiraSans-License.txt) uses the SIL Open Font License. Anything you sculpt or import stays yours.
+
+## Agent-friendly CLI and bundled skill
+
+An agent with shell access can work directly on a Ferracotta creature. It can inspect the editable family, try a change, render a close-up, pick a point on the image and use that point to place the next part. Everything runs locally through the CLI, with no MCP server to configure.
+
+The bundled [`ferracotta-use` skill](crates/ferracotta/skills/ferracotta-use/SKILL.md) walks an agent through that process, including how to check a pose, interpret geometry warnings and verify that the final card reopens. Desktop archives include `skills/ferracotta-use/`. Give your agent that folder and the path to the CLI, or export the skill into a project that uses `.agents/skills`.
+
+```sh
+ferracotta --export-skill .agents/skills
+```
+
+In a Windows ZIP, use `.\Tools\ferracotta.exe` in place of `ferracotta`. This creates `.agents/skills/ferracotta-use/` and leaves an existing copy untouched. If you're using an older release, check `--help` for `--export-skill` or build from this checkout.
+
+Try asking your agent to **“Use $ferracotta-use to give Kilnivore turquoise eyes. Show me a front view and a waving pose, then save a new editable card and verify it reopens.”**
+
+For your own tools, `ferracotta --schema` lists the available edits and camera controls. [Persistent sessions](CLI.md#keep-a-creature-open) accept one JSON request per line and keep the creature open between edits, previews, diagnostics and undo operations.
