@@ -11,11 +11,19 @@ Choose the [download for your computer](https://github.com/BobertNeek/Ferracotta
 - **Ubuntu and Debian** — Open the matching `.deb` in your software installer and launch **Ferracotta Studio** from the applications menu. The CLI is on your path. Example files are in `/usr/share/doc/ferracotta`.
 - **Other Linux systems** — Extract the `.tar.gz` and run `./ferracotta-studio` from its folder. The x64 build uses Ubuntu 22.04. ARM64 uses Ubuntu 24.04. Use a desktop session with compatible system libraries and a Vulkan driver.
 
-The Windows build is unsigned. The Mac app uses an ad hoc signature and has no Apple notarization. If your computer blocks it, you can [build from source](../CONTRIBUTING.md#run-from-source). For verification, compare the archive with `SHA256SUMS` on the release page.
+The 0.1.0 Windows build is unsigned. The Mac app uses an ad hoc signature and has no Apple notarization. If your computer blocks it, you can [build from source](../CONTRIBUTING.md#run-from-source). Compare the archive with `SHA256SUMS` on the release page. See the [Code signing policy](code-signing.md) for details.
 
-This guide follows the current source. The original 0.1.0 download has a fixed category grid and lacks the direct joint handles described below.
+## Uninstall Studio
+
+Close Studio and back up your [library](#library-and-appearance) and any work in the application folder. Keep your library to use your creatures and parts again.
+
+- **ZIP or tar.gz** — Remove the extracted application files. On Mac, also remove **Ferracotta Studio.app** from Applications.
+- **Debian package** — Remove `ferracotta` with your software manager.
+- **Cargo** — Run `cargo uninstall ferracotta`.
 
 ## First creature
+
+This guide follows the current source. The original 0.1.0 download has a fixed category grid and lacks the direct joint handles described below.
 
 1. Start with **Kilnivore** or click the framed face at the top to open the **Sculptiary**. The nine featured creatures share the front shelf. The spine at the far left starts a blank body. The cube below it shows the older body plans.
 2. Open the category above the tray and choose **Ears**. Drag an ear over the head to see it in place. With the mirror on, you’ll see both ears. Scroll to resize them and hold the middle button while moving the mouse to turn them. Release the left button to keep them or press Esc to cancel.

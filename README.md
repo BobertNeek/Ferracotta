@@ -41,22 +41,20 @@ No Rust, Bevy, or Blender needed for the desktop downloads. Each package include
 | Linux · Intel or AMD | [Debian / Ubuntu (.deb)](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-x86_64.deb) · [tar.gz](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-x86_64.tar.gz) |
 | Linux · ARM64 | [Debian / Ubuntu (.deb)](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-aarch64.deb) · [tar.gz](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-aarch64.tar.gz) |
 
-Platform notes and checksums live in [Install Studio](docs/studio.md#install-studio).
+The 0.1.0 Windows download is unsigned. See [Install Studio](docs/studio.md#install-studio), [Uninstall Studio](docs/studio.md#uninstall-studio) and the [Code signing policy](docs/code-signing.md).
 
-**0.2.0 is in preparation.** The published 0.1.0 plugin targets Bevy 0.18.
-This branch uses Bevy 0.20.1. See [Migrating to 0.2](docs/migrating-to-0.2.md)
-for API changes and versioned install commands.
+### Install 0.2.0 with Cargo
 
-With Rust 1.100.1 and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.20.1/docs/linux_dependencies.md)
-installed, run the following from a checkout of the repository.
+[Studio and the CLI](https://crates.io/crates/ferracotta/0.2.0) use Bevy 0.20.1. The 0.1.0 plugin targets Bevy 0.18. See [Migrating to 0.2](docs/migrating-to-0.2.md) for API changes.
+
+With Rust 1.100.1 and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.20.1/docs/linux_dependencies.md) installed, run
 
 ```sh
-cargo install --locked --path crates/ferracotta
+cargo install --locked --version '=0.2.0' ferracotta
 ferracotta-studio
 ```
 
-To install directly from main, use
-`cargo install --locked --git https://github.com/BobertNeek/Ferracotta ferracotta`.
+Run `cargo uninstall ferracotta` to remove both launchers. For development, [build from a checkout](CONTRIBUTING.md#run-from-source).
 
 Every editing tool works with the mouse — shortcuts are optional and listed in [Controls & Blender](docs/studio.md).
 
@@ -69,7 +67,7 @@ Test it inside a standalone **Bevy 0.20.1** project before touching your own cod
 To add the in-game creator to an existing Bevy 0.20.1 project:
 
 ```sh
-cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --features editor
+cargo add bevy_ferracotta@0.2.0 --features editor
 ```
 
 Install your template once after `DefaultPlugins`, then open a session whenever your game enters character creation:
@@ -98,7 +96,7 @@ In code, `StudioTemplate::default()` keeps the smoked-brick kiln theme, `StudioT
 If players don't sculpt inside your game — you just want to load cards, render furred/skinned creatures, and drive procedural IK animations — skip the `editor` feature:
 
 ```sh
-cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta
+cargo add bevy_ferracotta@0.2.0
 ```
 
 Add `FerracottaRuntimePlugin` after `DefaultPlugins`. Your game brings the 3D camera, lights, movement, and physics:

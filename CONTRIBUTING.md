@@ -14,7 +14,7 @@ cargo run --locked --release --bin ferracotta
 cargo run --locked --release -p bevy_ferracotta --features window --example host -- kilnivore.png
 ```
 
-For a local install, run `cargo install --locked --path crates/ferracotta`. Pass `--library PATH` when testing imports so you can keep test meshes out of your personal collection.
+For a local install, run `cargo install --locked --path crates/ferracotta`. To remove both launchers, run `cargo uninstall ferracotta`. Pass `--library PATH` when testing imports so you can keep test meshes out of your personal collection.
 
 | Directory | What belongs there |
 | --- | --- |

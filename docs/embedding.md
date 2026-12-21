@@ -18,10 +18,10 @@ The [complete game example](../crates/bevy_ferracotta/examples/game.rs) includes
 
 ## Add the editor to a game
 
-For Bevy 0.20.1, use the Git source below while 0.2.0 is in preparation. Once published, use `cargo add bevy_ferracotta@0.2.0 --features editor`. See [Migrating to 0.2](migrating-to-0.2.md).
+Add the editor to a Bevy 0.20.1 project with Cargo. See [Migrating to 0.2](migrating-to-0.2.md).
 
 ```sh
-cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --features editor
+cargo add bevy_ferracotta@0.2.0 --features editor
 ```
 
 The editor supports both X11 and Wayland. If your game disables Bevy's default features, enable any extras it uses on its own `bevy` dependency. For example, add `bevy_state` for game states, `smaa_luts` for SMAA textures, or `system_clipboard` and `wayland` for native Wayland clipboard access.

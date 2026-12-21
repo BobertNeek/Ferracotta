@@ -9,7 +9,7 @@ fixed = ["dep:serde_json"]
 
 [dependencies]
 bevy = { version = "=0.20.1", default-features = false }
-bevy_ferracotta = { git = "https://github.com/BobertNeek/Ferracotta", rev = "696e58ec6fb64471ee4aea1a90e53935e4ba8045", features = ["editor"] }
+bevy_ferracotta = { git = "https://github.com/BobertNeek/Ferracotta", rev = "be525b95ddf09e1d72f3efbdc31af139d19f7292", features = ["editor"] }
 serde_json = { version = "1.0.157", optional = true }
 
 [profile.release]

@@ -74,6 +74,14 @@ parts and zero Ferracotta branding. From this folder, run
 another .fpart into tidepool/Parts and reopen the preview. Previews never
 save drafts or touch your personal library.
 
+Uninstall
+
+Close Studio. Back up your library and anything saved in this folder.
+For a portable download, remove the extracted application files. On Mac,
+also remove Ferracotta Studio.app from Applications. For a Debian package,
+remove ferracotta with the software manager. Keep your personal library.
+
+Code signing policy   https://github.com/BobertNeek/Ferracotta/blob/main/docs/code-signing.md
 Embed in Bevy   https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md
 Full guide      https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md
 Share / ask     https://github.com/BobertNeek/Ferracotta/discussions

@@ -8,7 +8,7 @@ Install Rust 1.100.1 and [Bevy's build dependencies](https://github.com/bevyengi
 
 If you have a packaged starter with a lockfile, extract it and open a terminal beside `Cargo.toml`.
 
-From GitHub, copy this folder and rename `Cargo.toml.in` to `Cargo.toml`. Leave off `--locked` for the first run. The source template pins the editor to a tested Git revision. After 0.2.0 is published, you can replace its `git` and `rev` keys with `version = "=0.2.0"` and keep `features = ["editor"]`. A starter built with `python scripts/starter.py --registry` already uses the exact published version.
+From GitHub, copy this folder and rename `Cargo.toml.in` to `Cargo.toml`. Leave off `--locked` for the first run. The source template pins the editor to a tested Git revision. To use the 0.2.0 registry release, replace its `git` and `rev` keys with `version = "=0.2.0"` and keep `features = ["editor"]`. A starter built with `python scripts/starter.py --registry` already uses the exact published version.
 
 ```sh
 cargo run --locked --release

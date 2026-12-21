@@ -7,14 +7,12 @@ edition 2021.
 
 ## Choose a source
 
-For the unreleased version, build [from this checkout](../README.md)
-or use the [Git dependency](embedding.md#add-the-editor-to-a-game).
+Use crates.io for the 0.2.0 release or [build from a checkout](../CONTRIBUTING.md#run-from-source).
 Keep both Ferracotta libraries on the same source. If an existing manifest
 specifies `git` or `path`, remove those keys when moving to the registry.
 
-After 0.2.0 is published, install the desktop application and CLI with
-`cargo install --locked --version '=0.2.0' ferracotta`. For a host project,
-select the dependencies you use.
+Install Studio and the CLI with `cargo install --locked --version '=0.2.0' ferracotta`.
+Run `cargo uninstall ferracotta` to remove them. For a host project, select the dependencies you use.
 
 ```toml
 [dependencies]
@@ -32,7 +30,10 @@ require serde_json 1.0.157 or later within 1.x.
 
 Use defaults for fields your code does not customize. In particular, the
 new `PartDesign` fields describe joint directions, the attachment frame,
-a tip profile and a separate hand or foot transform. Rust callers that
+a tip profile, a separate hand or foot transform and an optional palette.
+Use `palette: None` to keep the original colors. Set `BodyDesign::style` to
+`Default::default()` for the standard paint layers. For body-space brush
+strokes, set `Stamp::target` to `None`. Rust callers that
 enumerated every field in 0.1.0 must update their literals.
 
 ```rust

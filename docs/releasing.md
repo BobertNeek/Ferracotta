@@ -73,6 +73,10 @@ If an upload is interrupted, check which versions reached the registry
 before attempting recovery. Published versions cannot be overwritten.
 Keep working releases available while investigating.
 
+Include links to the [Code signing policy](code-signing.md) and
+[uninstall instructions](studio.md#uninstall-studio) on each desktop download
+page. Report the signature status of the actual files in that release.
+
 ## Verify after publication
 
 Wait for all three versions to appear in the registry. For version 0.2.0,
@@ -85,6 +89,9 @@ cargo install --locked --version '=0.2.0' --root ./target/registry-check ferraco
 ./target/registry-check/bin/ferracotta-studio --version
 python scripts/starter.py --registry
 ```
+
+After verification, remove the test installation with
+`cargo uninstall --root ./target/registry-check ferracotta`.
 
 The starter builds the two menus against the registry with no local patches.
 Its output directory must be free of an earlier starter archive. Test Studio
