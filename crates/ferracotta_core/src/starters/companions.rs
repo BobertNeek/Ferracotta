@@ -243,6 +243,7 @@ impl CreatureBlueprint {
         // Studio can cover it or remove the entire set of strokes.
         let mut dab = |center, radius, rgb, strength| {
             design.paint.push(Stamp {
+                target: None,
                 center,
                 radius,
                 rgb,

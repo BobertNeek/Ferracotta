@@ -93,6 +93,9 @@ impl Default for FinishMask {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Stamp {
+    /// For rigid accessories the center is local to this attachment and side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<(u32, bool)>,
     #[serde(default)]
     pub kind: BrushKind,
     /// Radians around the surface normal, for combing.
@@ -194,6 +197,9 @@ pub struct PartDesign {
     pub flipped: bool,
     /// A bend, a flare and a twist in the attachment's local frame.
     pub morph: [f32; 3],
+    /// Reference primary and accent colors for a palette-mapped sculpt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub palette: Option<[[u8; 3]; 2]>,
     pub pigment: Option<[u8; 3]>,
     pub surface: Option<SurfaceTexture>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -245,6 +251,11 @@ impl BodyDesign {
     fn hash_layer(h: &mut blake3::Hasher, stamps: &[Stamp]) {
         for stamp in stamps {
             use BrushKind::*;
+            if let Some((id, mirrored)) = stamp.target {
+                h.update(b"part_stamp");
+                h.update(&id.to_le_bytes());
+                h.update(&[mirrored as u8]);
+            }
             h.update(&stamp.rgb);
             h.update(&[stamp.bilateral as u8]);
             match stamp.kind {
@@ -298,6 +309,9 @@ impl BodyDesign {
             return;
         }
         for stamp in self.paint.iter_mut().chain(self.style.overlays.iter_mut().flatten()) {
+            if stamp.target.is_some() {
+                continue;
+            }
             let (p, _, j, t) = SourceMesh::map_point(stamp.center, rest, nodes);
             let from = lerp(rest[j].radius, rest[j + 1].radius, t);
             let to = lerp(nodes[j].radius, nodes[j + 1].radius, t);
@@ -307,6 +321,10 @@ impl BodyDesign {
     }
 
     pub fn apply_paint(&self, mesh: &mut BakedMesh) -> Vec<FinishMask> {
+        self.paint_target(mesh, None)
+    }
+
+    pub fn paint_target(&self, mesh: &mut BakedMesh, target: Option<(u32, bool)>) -> Vec<FinishMask> {
         let mut masks = vec![FinishMask::default(); mesh.positions.len()];
         for id in self.style.order.map(usize::from) {
             if id >= 4 || self.style.hidden[id] {
@@ -318,12 +336,22 @@ impl BodyDesign {
                 .any(|s| matches!(s.kind, BrushKind::Erase(_)))
                 .then(|| (mesh.colors.clone(), masks.clone()));
             for brush in layer {
+                let mut center = brush.center;
+                match (target, brush.target) {
+                    (None, None) => {}
+                    (Some((id, side)), Some((owner, from))) if id == owner && (side == from || brush.bilateral) => {
+                        if side != from {
+                            center[0] = -center[0];
+                        }
+                    }
+                    _ => continue,
+                }
                 let tint = rgb_u8_to_srgb_f32(brush.rgb);
                 for (i, ((&p, color), mask)) in
                     mesh.positions.iter().zip(mesh.colors.iter_mut()).zip(&mut masks).enumerate()
                 {
-                    let mut d = sub(p, brush.center);
-                    if brush.bilateral {
+                    let mut d = sub(p, center);
+                    if brush.bilateral && target.is_none() {
                         d[0] = p[0].abs() - brush.center[0].abs();
                     }
                     let edge = dot(d, d) / (brush.radius * brush.radius);
@@ -386,6 +414,56 @@ impl BodyDesign {
 }
 
 impl PartDesign {
+    /// Recover the original release's baked-in defaults without overwriting
+    /// later Part Finish edits or touching unrelated imported sculpts.
+    pub fn upgrade_legacy_palette(&mut self) {
+        let (Some(tag), Some(src)) = (&self.tag, &self.source) else { return };
+        if self.palette.is_some()
+            || !matches!(
+                (tag.label.as_str(), src.vertices.len()),
+                ("Basalt dragon head", 4022) | ("Rift horn", 728) | ("Furnace wing", 4757)
+            )
+        {
+            return;
+        }
+        self.palette = Some([[52, 53, 74], [255, 153, 60]]);
+        if self.pigment == Some([255; 3]) {
+            self.pigment = None;
+        }
+        if self.surface == Some(SurfaceTexture::SmoothSkin) {
+            self.surface = None;
+        }
+    }
+
+    /// Map cool stone and warm inlays independently. Keep the sculpt's
+    /// highlights, shadows and gradient when changing either swatch.
+    pub fn bake_sculpt(&self, src: &SourceMesh, coat: &CoatAppearance, style: &PaintStyle) -> BakedMesh {
+        let mut mesh = src.bake(&[], coat);
+        let Some([base, accent]) = self.palette else { return mesh };
+        let span = sub(mesh.bounds_max, mesh.bounds_min);
+        let axis = if span[2] > span[1] { 2 } else { 1 };
+        for (i, (color, &rgb)) in mesh.colors.iter_mut().zip(&src.colors).enumerate() {
+            let p = mesh.positions[i];
+            let u = (p[axis] - mesh.bounds_min[axis]) / span[axis].max(0.001);
+            let mut palette = *coat;
+            let warm = rgb[0] as f32 > rgb[2] as f32 * 1.25;
+            let reference = if warm {
+                palette.primary_rgb = self.pigment.unwrap_or(coat.accent_rgb);
+                accent
+            } else {
+                base
+            };
+            let tint = style.color(&palette, p, mesh.normals[i], u);
+            let original = rgb_u8_to_srgb_f32(rgb);
+            let neutral = rgb_u8_to_srgb_f32(reference);
+            let gain = original.into_iter().fold(0f32, f32::max) / neutral.into_iter().fold(0.01f32, f32::max);
+            for j in 0..3 {
+                color[j] = (original[j] + (tint[j] - neutral[j]) * gain).clamp(0., 1.);
+            }
+        }
+        mesh
+    }
+
     pub fn is_empty(&self) -> bool {
         self == &Self::default()
     }
@@ -636,7 +714,7 @@ fn interpolate(a: SpineNode, b: SpineNode, t: f32) -> SpineNode {
 mod layer_tests {
     use super::*;
     fn stamp(kind: BrushKind, rgb: [u8; 3]) -> Stamp {
-        Stamp { kind, center: [0.; 3], radius: 0.2, rgb, angle: 0., strength: 1., bilateral: true }
+        Stamp { target: None, kind, center: [0.; 3], radius: 0.2, rgb, angle: 0., strength: 1., bilateral: true }
     }
     fn sample(body: &BodyDesign) -> ([f32; 4], FinishMask) {
         let mut mesh = BakedMesh::empty();
@@ -644,6 +722,38 @@ mod layer_tests {
         mesh.colors.push([0., 0., 0., 1.]);
         let masks = body.apply_paint(&mut mesh);
         (mesh.colors[0], masks[0])
+    }
+    #[test]
+    fn sculpt_stamps_are_local_mirrorable_and_layered() {
+        let mut design = BodyDesign::default();
+        for kind in [BrushKind::Color, BrushKind::Material(SurfaceTexture::Metal, 60)] {
+            let mut s = stamp(kind, [0, 255, 0]);
+            s.target = Some((18, false));
+            s.center[0] = 0.3;
+            design.paint.push(s);
+        }
+        let dab = |d: &BodyDesign, target| {
+            let mut mesh = BakedMesh::empty();
+            mesh.positions = vec![[0.3, 0., 0.], [-0.3, 0., 0.]];
+            mesh.colors = vec![[0., 0., 0., 1.]; 2];
+            let masks = d.paint_target(&mut mesh, target);
+            (mesh.colors, masks)
+        };
+        for target in [None, Some((17, false))] {
+            let (c, m) = dab(&design, target);
+            assert_eq!(c[0][1], 0.);
+            assert_eq!(m[0].material, None);
+        }
+        for side in [true, false] {
+            let (c, m) = dab(&design, Some((18, side)));
+            assert_eq!(c[side as usize][1], 1.);
+            assert_eq!(m[side as usize].material, Some(SurfaceTexture::Metal));
+            assert_eq!(c[!side as usize][1], 0.);
+        }
+        design.paint[0].bilateral = false;
+        assert_eq!(dab(&design, Some((18, true))).0[1][1], 0.);
+        design.style.hidden[0] = true;
+        assert_eq!(dab(&design, Some((18, false))).1[0].material, None);
     }
     #[test]
     fn layers_composite_in_order_and_erase_reveals_lower_finish() {

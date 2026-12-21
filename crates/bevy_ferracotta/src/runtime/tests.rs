@@ -438,6 +438,39 @@ fn multi_creature_isolation_and_lod_auto_distance_switching() {
 }
 
 #[test]
+fn sleeping_closes_imported_eyes_and_waking_restores_the_original_mesh() {
+    let mut app = app();
+    let mut bp = CreatureBlueprint::preset_biped();
+    let eye = bp.attachments.iter_mut().find(|a| a.role == PartRole::VisionOrgan).unwrap();
+    eye.part_id = "mesh".into();
+    eye.design.source = Some(std::sync::Arc::new(ferracotta_core::SourceMesh {
+        vertices: vec![[-0.08, 0., 0.], [0.08, 0., 0.], [0., 0.06, 0.], [0., 0., 0.04]],
+        triangles: vec![[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]],
+        colors: vec![],
+        rest: vec![],
+        contacts: vec![],
+    }));
+    let actor = app
+        .world_mut()
+        .spawn((
+            CreatureBlueprintComponent::new(bp),
+            CreatureAnimationDriver { paused: true, ..default() },
+            RenderTier::Near,
+        ))
+        .id();
+    app.update();
+    app.update();
+    let world = app.world_mut();
+    let (entity, lid) = world.query::<(Entity, &Eyelids)>().iter(world).find(|(_, l)| l.imported).unwrap();
+    let open = lid.open.clone();
+    for activity in [AnimationActivity::Sleeping, AnimationActivity::Idle] {
+        app.world_mut().get_mut::<CreatureAnimationDriver>(actor).unwrap().activity = activity;
+        app.update();
+        assert_eq!(app.world().get::<Mesh3d>(entity).unwrap().0 == open, activity == AnimationActivity::Idle);
+    }
+}
+
+#[test]
 fn eye_blink_and_expression_lid_step_respect_far_tier_and_sleep() {
     assert!(lid_step(AnimationActivity::Idle, 2.39) >= 8);
     assert!(lid_step(AnimationActivity::Idle, 6.99) >= 8);

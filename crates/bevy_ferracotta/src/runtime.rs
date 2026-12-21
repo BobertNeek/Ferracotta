@@ -170,6 +170,7 @@ pub enum CreatureExpression {
 struct Eyelids {
     owner: Entity,
     open: Handle<Mesh>,
+    imported: bool,
     step: u8,
 }
 
@@ -217,7 +218,15 @@ fn animate_eyes(
             CreatureExpression::Happy => 2,
             _ => 0,
         };
-        let step = if rig.tier == RenderTier::Far && driver.activity != AnimationActivity::Sleeping {
+        // Imported eyes have their own iris and pupil. Only substitute
+        // a fully closed lid, never a partially open catalog eye.
+        let step = if lids.imported {
+            if driver.activity == AnimationActivity::Sleeping {
+                10
+            } else {
+                0
+            }
+        } else if rig.tier == RenderTier::Far && driver.activity != AnimationActivity::Sleeping {
             0
         } else {
             lid_step(driver.activity, driver.time_sec).max(mood)
@@ -305,6 +314,7 @@ pub struct CreatureVisualRig {
     last_driver: Option<CreatureAnimationDriver>,
     had_ground: bool,
     since_pose: f32,
+    sleep: f32,
     spine: Vec<Vec3>,
 }
 

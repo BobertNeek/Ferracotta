@@ -868,6 +868,11 @@ impl CreatureBlueprint {
                 if let Some(rgb) = att.design.pigment {
                     hasher.update(&rgb);
                 }
+                if let Some([base, accent]) = att.design.palette {
+                    hasher.update(b"sculpt_palette");
+                    hasher.update(&base);
+                    hasher.update(&accent);
+                }
                 for x in att.design.morph {
                     hash_f32(&mut hasher, x);
                 }
@@ -1084,8 +1089,18 @@ impl CreatureBlueprint {
     }
 
     pub fn from_json(text: &str) -> Result<Self, BlueprintError> {
-        let bp: Self = serde_json::from_str(text).map_err(|e| BlueprintError::Json(e.to_string()))?;
+        let mut bp: Self = serde_json::from_str(text).map_err(|e| BlueprintError::Json(e.to_string()))?;
         bp.validate()?;
+        for a in &mut bp.attachments {
+            a.design.upgrade_legacy_palette();
+        }
+        if let Some(variants) = &mut bp.variants {
+            for form in [&mut variants.male, &mut variants.baby, &mut variants.pregnant, &mut variants.elder] {
+                for a in &mut form.attachments {
+                    a.design.upgrade_legacy_palette();
+                }
+            }
+        }
         Ok(bp)
     }
 

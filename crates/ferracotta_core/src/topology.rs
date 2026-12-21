@@ -46,6 +46,9 @@ pub fn delete(bp: &mut CreatureBlueprint, id: u32) {
         let valid: std::collections::BTreeSet<u32> = bp.attachments.iter().map(|a| a.id).collect();
         bp.attachments.retain(|a| CreatureBlueprint::attachment_parent_id(a).is_none_or(|pid| valid.contains(&pid)));
         if bp.attachments.len() == before {
+            for layer in 0..4 {
+                bp.design.layer_mut(layer).retain(|s| s.target.is_none_or(|(owner, _)| valid.contains(&owner)));
+            }
             break;
         }
     }

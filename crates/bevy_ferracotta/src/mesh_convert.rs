@@ -55,8 +55,20 @@ pub(crate) fn lofted(m: SurfaceTexture) -> bool {
 }
 
 fn painted_skin(field: &BakedMesh, masks: &[ferracotta_core::FinishMask], bp: &CreatureBlueprint) -> Mesh {
-    let mut mesh = baked_skin_to_mesh(field);
-    if bp.design.stamp_count() > 0 {
+    let mesh = baked_skin_to_mesh(field);
+    if bp.design.stamp_count() == 0 {
+        return mesh;
+    }
+    painted_mesh(mesh, field, masks, bp.coat.surface)
+}
+
+fn painted_mesh(
+    mut mesh: Mesh,
+    field: &BakedMesh,
+    masks: &[ferracotta_core::FinishMask],
+    surface: SurfaceTexture,
+) -> Mesh {
+    if !masks.is_empty() {
         // Opaque skin reserves vertex alpha for the local material weight.
         // Premultiply the layer coordinate so soft edges never fade through other textures.
         if let Some(bevy::mesh::VertexAttributeValues::Float32x4(colors)) = mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR) {
@@ -86,9 +98,9 @@ fn painted_skin(field: &BakedMesh, masks: &[ferracotta_core::FinishMask], bp: &C
                     let uv_x =
                         if uv[0] < -0.5 { uv[0] } else { m.material.map_or(0., |s| s as u8 as f32 * m.coverage) };
                     let loft = match m.material {
-                        Some(surface) if lofted(surface) && !lofted(bp.coat.surface) => m.coverage,
-                        Some(surface) if !lofted(surface) && lofted(bp.coat.surface) => 1. - m.coverage,
-                        _ if !lofted(bp.coat.surface) => 0.,
+                        Some(mat) if lofted(mat) && !lofted(surface) => m.coverage,
+                        Some(mat) if !lofted(mat) && lofted(surface) => 1. - m.coverage,
+                        _ if !lofted(surface) => 0.,
                         _ => 1.,
                     };
                     [uv_x, m.fur * loft * (1. - m.wetness) - 1.]
@@ -330,7 +342,7 @@ impl CreatureMeshCache {
         coat: &CoatAppearance,
         meshes: &mut Assets<Mesh>,
     ) -> Handle<Mesh> {
-        self.accessory(id, role, mirrored, coat, &PartDesign::default(), meshes)
+        self.accessory(id, role, mirrored, coat, None, meshes)
     }
 
     pub(crate) fn accessory(
@@ -339,22 +351,52 @@ impl CreatureMeshCache {
         role: PartRole,
         mirrored: bool,
         coat: &CoatAppearance,
-        design: &PartDesign,
+        source: Option<(&ferracotta_core::ModularAttachment, &CreatureBlueprint)>,
         meshes: &mut Assets<Mesh>,
     ) -> Handle<Mesh> {
+        let blank = PartDesign::default();
+        let design = source.map_or(&blank, |(a, _)| &a.design);
         let mut digest = part_key(id, role, coat, mirrored, design);
+        let sculpt = source.filter(|_| design.source.is_some());
+        let painted = sculpt.filter(|(a, bp)| {
+            (0..4).any(|i| bp.design.layer(i).iter().any(|s| s.target.is_some_and(|(owner, _)| owner == a.id)))
+        });
+        if let Some((_, bp)) = sculpt {
+            if let Some([base, accent]) = design.palette {
+                let style = &bp.design.style;
+                digest.update(&base).update(&accent).update(&[
+                    style.spacing as u8,
+                    style.width as u8,
+                    style.direction as u8,
+                    design.pigment.is_some() as u8,
+                ]);
+            }
+        }
+        if let Some((a, bp)) = painted {
+            digest.update(&a.id.to_le_bytes()).update(&[coat.surface as u8]);
+            bp.design.hash_paint(&mut digest);
+        }
         digest.update(&[role as u8]);
         let key = *digest.finalize().as_bytes();
         if let Some(m) = self.parts.get(&key) {
             return m.clone();
         }
-        let mut baked =
-            if let Some(src) = &design.source { src.bake(&[], coat) } else { bake_fixed_part(id, role, coat) };
+        let mut baked = if let (Some(src), Some((_, bp))) = (&design.source, sculpt) {
+            design.bake_sculpt(src, coat, &bp.design.style)
+        } else {
+            bake_fixed_part(id, role, coat)
+        };
         design.deform(&mut baked);
         if mirrored {
             baked = mirror_baked_mesh_x(&baked);
         }
-        let handle = meshes.add(baked_mesh_to_bevy_mesh(&baked));
+        let mesh = if let Some((a, bp)) = painted {
+            let masks = bp.design.paint_target(&mut baked, Some((a.id, mirrored)));
+            painted_mesh(baked_mesh_to_bevy_mesh(&baked), &baked, &masks, coat.surface)
+        } else {
+            baked_mesh_to_bevy_mesh(&baked)
+        };
+        let handle = meshes.add(mesh);
         remember(&mut self.parts, key, handle.clone(), 192);
         handle
     }
@@ -390,14 +432,49 @@ impl CreatureMeshCache {
         step: u8,
         meshes: &mut Assets<Mesh>,
     ) -> Option<Handle<Mesh>> {
-        let coat = att.coat(coat);
+        let coat = if att.design.source.is_some() { *coat } else { att.coat(coat) };
         let mut h = part_key(&att.part_id, att.role, &coat, mirrored, &att.design);
-        h.update(&[step]);
+        // Imported eye sockets can point back into the parent skull.
+        // Turn the convex lid toward the outside of that socket.
+        let inward = att.design.source.is_some()
+            && matches!(
+                att.anchor,
+                ferracotta_core::AttachmentAnchor::PartSurface { local_offset, local_normal, .. }
+                    if ferracotta_core::math::dot(local_offset, local_normal) < 0.
+            );
+        h.update(&[step, inward as u8]);
         let key = *h.finalize().as_bytes();
         if let Some(m) = self.lids.get(&key) {
             return Some(m.clone());
         }
-        let mut baked = ferracotta_core::mesher::bake_lidded_eye(&att.part_id, &coat, f32::from(step) / 10.)?;
+        let mut baked = if let Some(src) = &att.design.source {
+            let mut lid = ferracotta_core::mesher::bake_lidded_eye("eye-round", &coat, 1.)?;
+            let mut min = Vec3::from_array(*src.vertices.first()?);
+            let mut max = min;
+            for &v in &src.vertices {
+                let v = Vec3::from_array(v);
+                min = min.min(v);
+                max = max.max(v);
+            }
+            let lo = Vec3::from_array(lid.bounds_min);
+            let span = Vec3::from_array(lid.bounds_max) - lo;
+            let mut scale = (max - min).max(Vec3::splat(0.001)) / span;
+            let mut origin = min;
+            if inward {
+                origin.x = max.x;
+                origin.z = max.z;
+                scale *= Vec3::new(-1., 1., -1.);
+            }
+            for (p, n) in lid.positions.iter_mut().zip(&mut lid.normals) {
+                *p = (origin + (Vec3::from_array(*p) - lo) * scale).to_array();
+                *n = (Vec3::from_array(*n) / scale).normalize_or_zero().to_array();
+            }
+            lid.bounds_min = min.to_array();
+            lid.bounds_max = max.to_array();
+            lid
+        } else {
+            ferracotta_core::mesher::bake_lidded_eye(&att.part_id, &coat, f32::from(step) / 10.)?
+        };
         att.design.deform(&mut baked);
         if mirrored {
             baked = mirror_baked_mesh_x(&baked);

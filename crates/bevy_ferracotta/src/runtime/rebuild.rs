@@ -402,26 +402,30 @@ pub(super) fn sync_creature_blueprints(
         }
         *bake.finishes = bp.design.style.finishes;
         let finish = bake.surface(&bp.coat);
-        let mut loft = bp.coat;
-        if !crate::mesh_convert::lofted(loft.surface) {
-            let patch = bp
-                .design
-                .style
-                .order
-                .iter()
-                .rev()
-                .map(|&i| i as usize)
-                .filter(|&i| !bp.design.style.hidden[i])
-                .flat_map(|i| bp.design.layer(i).iter().rev())
-                .find_map(|s| match s.kind {
-                    ferracotta_core::BrushKind::Material(m, _) if crate::mesh_convert::lofted(m) => Some(m),
-                    _ => None,
-                });
-            if let Some(m) = patch {
-                loft.surface = m;
-                loft.fur_fluff = loft.fur_fluff.max(0.52);
+        let painted_coat = |mut loft: CoatAppearance, target: Option<u32>| {
+            if !crate::mesh_convert::lofted(loft.surface) {
+                let patch = bp
+                    .design
+                    .style
+                    .order
+                    .iter()
+                    .rev()
+                    .map(|&i| i as usize)
+                    .filter(|&i| !bp.design.style.hidden[i])
+                    .flat_map(|i| bp.design.layer(i).iter().rev())
+                    .filter(|s| s.target.map(|(id, _)| id) == target)
+                    .find_map(|s| match s.kind {
+                        ferracotta_core::BrushKind::Material(m, _) if crate::mesh_convert::lofted(m) => Some(m),
+                        _ => None,
+                    });
+                if let Some(m) = patch {
+                    loft.surface = m;
+                    loft.fur_fluff = loft.fur_fluff.max(0.52);
+                }
             }
-        }
+            loft
+        };
+        let loft = painted_coat(bp.coat, None);
         let fur =
             if tier.layers() > 0 { bake.shell_material(&loft, clearance(bp, &sdf, &pose), instanced) } else { None };
         bake.install(&mut piece, body, finish, fur, tier.layers(), instanced);
@@ -450,10 +454,12 @@ pub(super) fn sync_creature_blueprints(
                 }
                 continue;
             }
-            // Region pieces use torso clearance above; only free parts take
-            // the unobstructed shell, so regions never cache an unused one.
-            let fur =
-                if grows && tier.layers() > 0 { bake.shell_material(&coat, [Vec4::ZERO; 8], instanced) } else { None };
+            let furry = grows && tier.layers() > 0;
+            let fur = if furry && att.design.source.is_none() {
+                bake.shell_material(&coat, [Vec4::ZERO; 8], instanced)
+            } else {
+                None
+            };
             if let Some(chain) = &att.limb_chain {
                 let scale = att.scale.iter().sum::<f32>() / 3.;
                 for limb in pose.limbs.iter().filter(|l| l.attachment_id == att.id) {
@@ -507,9 +513,29 @@ pub(super) fn sync_creature_blueprints(
                         .entity(piece.entity)
                         .insert(WorldAssetRoot(bake.server.load(GltfAssetLabel::Scene(0).from_asset(path.clone()))));
                 } else {
-                    let mesh = bake.cache.accessory(id, att.role, mirrored, &coat, &att.design, &mut bake.meshes);
+                    let mesh = bake.cache.accessory(id, att.role, mirrored, &coat, Some((att, bp)), &mut bake.meshes);
                     let changed = piece.mesh.as_ref() != Some(&mesh);
-                    bake.install(&mut piece, mesh.clone(), finish.clone(), fur.clone(), tier.layers() / 2, instanced);
+                    let fur = if furry && att.design.source.is_some() {
+                        let mut surface = painted_coat(coat, Some(att.id));
+                        let mut clear = [Vec4::ZERO; 8];
+                        if crate::mesh_convert::lofted(surface.surface) {
+                            // The shader samples bind-local vertices. Project the eye and
+                            // muzzle cutouts into each sculpt's own attachment frame.
+                            let inverse = piece.rest.compute_affine().inverse();
+                            clear = clearance(bp, &sdf, &pose).map(|sphere| {
+                                inverse
+                                    .transform_point3(sphere.truncate())
+                                    .extend(sphere.w / piece.rest.scale.min_element())
+                            });
+                            if att.design.palette.is_some() {
+                                surface.fur_fluff *= 0.56;
+                            }
+                        }
+                        bake.shell_material(&surface, clear, instanced)
+                    } else {
+                        fur.clone()
+                    };
+                    bake.install(&mut piece, mesh.clone(), finish.clone(), fur, tier.layers() / 2, instanced);
                     if att.role == PartRole::Mouth && att.design.source.is_none() {
                         if let Some(mesh) = bake.cache.jaw(att, mirrored, &coat, &mut bake.meshes) {
                             let key = PartKey::Jaw(att.id, mirrored);
@@ -523,11 +549,14 @@ pub(super) fn sync_creature_blueprints(
                     }
                     if changed {
                         let mut entity = bake.commands.entity(piece.entity);
-                        if matches!(
-                            id.as_str(),
-                            "eye-round" | "eye-slit" | "eye-wide" | "eye-cyclops" | "eye-ember" | "eye-dewdrop"
-                        ) {
-                            entity.insert(Eyelids { owner, open: mesh, step: 0 });
+                        let imported = att.role == PartRole::VisionOrgan && att.design.source.is_some();
+                        if imported
+                            || matches!(
+                                id.as_str(),
+                                "eye-round" | "eye-slit" | "eye-wide" | "eye-cyclops" | "eye-ember" | "eye-dewdrop"
+                            )
+                        {
+                            entity.insert(Eyelids { owner, open: mesh, imported, step: 0 });
                         } else {
                             entity.remove::<Eyelids>();
                         }
@@ -552,6 +581,7 @@ pub(super) fn sync_creature_blueprints(
             last_driver: None,
             had_ground: false,
             since_pose: 0.,
+            sleep: 0.,
             last_pose: None,
         };
         bake.commands.entity(owner).insert(rig);

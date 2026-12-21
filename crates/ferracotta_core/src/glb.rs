@@ -247,10 +247,13 @@ fn at(part: &ModularAttachment, normal: V, mirror: bool, offset: V, point: V) ->
     let rot = quat_mul(part.frame_quat(normal), quat_from_euler_xyz(euler));
     add(point, quat_rotate(rot, mul_elem(offset, part.scale)))
 }
-fn mounted(mut m: BakedMesh, part: &ModularAttachment, p: V, n: V, mirror: bool) -> BakedMesh {
+fn mounted(mut m: BakedMesh, bp: &CreatureBlueprint, part: &ModularAttachment, p: V, n: V, mirror: bool) -> BakedMesh {
     part.design.deform(&mut m);
     if mirror {
         m = mirror_baked_mesh_x(&m);
+    }
+    if part.design.source.is_some() && bp.design.stamp_count() > 0 {
+        bp.design.paint_target(&mut m, Some((part.id, mirror)));
     }
     let mut euler = part.rotation_xyz;
     if mirror {
@@ -400,13 +403,13 @@ pub fn export_glb(bp: &CreatureBlueprint) -> Result<Vec<u8>, String> {
             let pivot = scene.joint(name.clone(), p, Some(parent));
             part_pivots.insert((part.id, mirror), pivot);
             let m = if let Some(src) = &part.design.source {
-                src.bake(&[], &coat)
+                part.design.bake_sculpt(src, &coat, &bp.design.style)
             } else {
                 bake_fixed_part(&part.part_id, part.role, &coat)
             };
             scene.piece(
                 &name,
-                mounted(m, part, p, n, mirror),
+                mounted(m, bp, part, p, n, mirror),
                 &[pivot],
                 coat.surface,
                 part.role == PartRole::VisionOrgan,
@@ -416,7 +419,7 @@ pub fn export_glb(bp: &CreatureBlueprint) -> Result<Vec<u8>, String> {
                 let j = scene.joint(format!("{name}.jaw"), hinge, Some(pivot));
                 let axis = normalize_or(sub(at(part, n, mirror, [1., 0., 0.], p), p), [1., 0., 0.]);
                 jaws.push((j, axis));
-                scene.piece(&format!("Jaw-{name}"), mounted(jaw, part, p, n, mirror), &[j], coat.surface, false)?;
+                scene.piece(&format!("Jaw-{name}"), mounted(jaw, bp, part, p, n, mirror), &[j], coat.surface, false)?;
             }
         }
     }

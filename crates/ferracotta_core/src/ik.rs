@@ -4,6 +4,8 @@
 //! multi-armed, long-tailed) deterministically from an `AnimationActivity` state and time phase.
 
 mod authored;
+mod sleep;
+pub use sleep::sleep_rotation;
 
 use std::f32::consts::TAU;
 
@@ -417,6 +419,26 @@ pub fn solve_creature_pose(
     speed: f32,
     ground_y: f32,
 ) -> SolvedCreaturePose {
+    solve_with_sleep(
+        blueprint,
+        activity,
+        time_sec,
+        speed,
+        ground_y,
+        if activity == AnimationActivity::Sleeping { 1. } else { 0. },
+    )
+}
+
+/// As above, with a continuous sleep blend for hosts animating a change of activity.
+pub fn solve_with_sleep(
+    blueprint: &CreatureBlueprint,
+    activity: AnimationActivity,
+    time_sec: f32,
+    speed: f32,
+    ground_y: f32,
+    sleep: f32,
+) -> SolvedCreaturePose {
+    let sleep = if sleep.is_finite() { sleep.clamp(0., 1.) } else { 0. };
     // Use spine-only SDF for root resolution so limb roots stay anchored cleanly inside the collars.
     let sdf = SpineSdf::from_blueprint_spine_only(blueprint);
     let nodes = sdf.nodes();
@@ -461,8 +483,12 @@ pub fn solve_creature_pose(
         spine_positions.push(p);
     }
 
+    let seated = leg_attachment_count <= 2;
+    if sleep > 0. {
+        sleep::bow(&mut spine_positions, seated, sleep);
+    }
     let root_rotation_xyz = match activity {
-        AnimationActivity::Sleeping => [0.06, 0.0, 1.15],
+        AnimationActivity::Sleeping => [0.; 3],
         AnimationActivity::Resting => [-0.14, (t * 1.1).sin() * 0.03, 0.0],
         AnimationActivity::Afraid => [0.08, (t * 11.0).sin() * 0.08, (t * 11.0).cos() * 0.04],
         AnimationActivity::Hurt => [0.10, 0.0, 0.14],
@@ -475,8 +501,7 @@ pub fn solve_creature_pose(
     // 2. Solve limb chains (locomotion legs, manipulator arms, and flexible tails).
     let mut limbs = Vec::new();
     let mut leg_ordinal = 0usize;
-    // Measure support in the tilted pose. A rolled sleeping animal rests
-    // on its side. Imported cages can end well above the visible feet.
+    // Measure support in the posed frame. Imported cages can end well above the visible feet.
     let [x, y, z, w] = crate::math::quat_from_euler_xyz(root_rotation_xyz);
     let up = crate::math::quat_rotate([-x, -y, -z, w], [0., 1., 0.]);
     let mut lowest_point_y = f32::INFINITY;
@@ -496,6 +521,8 @@ pub fn solve_creature_pose(
         }
     }
 
+    // Rest the pelvis or belly on the ground, independent of attachment order.
+    let bed = lowest_point_y;
     for att in &blueprint.attachments {
         let Some(chain) = &att.limb_chain else {
             if let Some(source) = att.design.source.as_ref().filter(|s| !s.contacts.is_empty()) {
@@ -509,7 +536,10 @@ pub fn solve_creature_pose(
                         euler[1] *= -1.;
                         euler[2] *= -1.;
                     }
-                    let q = quat_mul(att.frame_quat(point.normal), quat_from_euler_xyz(euler));
+                    let mut q = quat_mul(att.frame_quat(point.normal), quat_from_euler_xyz(euler));
+                    if sleep > 0. {
+                        q = quat_mul(sleep_rotation(att, point.position[0], sleep), q);
+                    }
                     let sample = sdf.sample(point.position);
                     let mut root = point.position;
                     for (i, weight) in sample.joint_indices.into_iter().zip(sample.joint_weights) {
@@ -589,7 +619,7 @@ pub fn solve_creature_pose(
                             // Forward is -Z. Swing from behind the hip to the front while lifted.
                             [rest_foot[0], rest_foot[1] + lift, rest_foot[2] + gait_phase.cos() * stride]
                         }
-                        AnimationActivity::Resting | AnimationActivity::Sleeping => {
+                        AnimationActivity::Resting => {
                             [rest_foot[0], root[1] - total_len * 0.45, rest_foot[2] - total_len * 0.35]
                         }
                         AnimationActivity::Afraid => {
@@ -708,10 +738,40 @@ pub fn solve_creature_pose(
                     *p = add(root, crate::math::quat_rotate(q, sub(*p, root)));
                 }
             }
+            if sleep > 0. && bed.is_finite() && !seg_lengths.is_empty() {
+                let side = if root[0] < 0. || (root[0] == 0. && pt.mirrored) { -1. } else { 1. };
+                let ankle = bed
+                    + chain.segments.last().unwrap().end_radius
+                        * mean_scale
+                        * att.design.tip_transform.map_or(1., |tip| tip.scale);
+                let folded = match att.role {
+                    PartRole::LocomotionLimb if seated => {
+                        let target = [root[0] + side * total_len * 0.13, ankle, root[2] - total_len * 0.79];
+                        solve_fabrik(root, &seg_lengths, target, [side * 0.18, 1., -0.2], 8)
+                    }
+                    PartRole::LocomotionLimb => sleep::tuck(root, &seg_lengths, ankle, side, directions),
+                    PartRole::ManipulatorLimb => {
+                        let target = [
+                            root[0] * 0.78,
+                            (root[1] - total_len * 0.65).max(ankle + total_len * 0.2),
+                            root[2] - total_len * 0.52,
+                        ];
+                        solve_fabrik(root, &seg_lengths, target, [side * 0.7, -0.7, 0.45], 8)
+                    }
+                    PartRole::Tail => sleep::curl(&joints, &seg_lengths, chain, mean_scale, bed, side),
+                    _ => Vec::new(),
+                };
+                if !folded.is_empty() {
+                    sleep::blend(&mut joints, &folded, sleep);
+                }
+            }
             // A bent ankle, elbow or tail can be lower than the final
             // joint. Measure support after rotation, including both sides.
-            for (&joint, segment) in joints.iter().skip(1).zip(&chain.segments) {
-                let radius = segment.end_radius * mean_scale.clamp(0.15, 4.);
+            for (i, (&joint, segment)) in joints.iter().skip(1).zip(&chain.segments).enumerate() {
+                let mut radius = segment.end_radius * mean_scale.clamp(0.15, 4.);
+                if sleep > 0. && att.role == PartRole::LocomotionLimb && i + 1 == chain.segments.len() {
+                    radius *= lerp(1., att.design.tip_transform.map_or(1., |tip| tip.scale), sleep);
+                }
                 lowest_point_y = lowest_point_y.min(dot(joint, up) - radius);
             }
 

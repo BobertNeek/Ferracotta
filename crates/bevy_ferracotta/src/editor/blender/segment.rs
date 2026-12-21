@@ -320,6 +320,7 @@ mod tests {
             offset[0] += 0.22;
         }
         bp.design.paint.push(Stamp {
+            target: None,
             kind: BrushKind::Color,
             angle: 0.,
             center: [0., 0.85, 0.],

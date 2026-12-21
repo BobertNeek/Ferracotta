@@ -265,7 +265,8 @@ pub fn save_part(item: &PartBlueprint, path: &Path) -> Result<(), String> {
 }
 
 pub fn read(path: &Path) -> Result<PartBlueprint, String> {
-    let item: PartBlueprint = serde_json::from_slice(&files::read_bytes(path)?).map_err(|e| e.to_string())?;
+    let mut item: PartBlueprint = serde_json::from_slice(&files::read_bytes(path)?).map_err(|e| e.to_string())?;
+    item.part.design.upgrade_legacy_palette();
     item.validate().map_err(|e| e.to_string())?;
     Ok(item)
 }

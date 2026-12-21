@@ -2,10 +2,20 @@
 //! immutable through locomotion, including the geometry of moving hands.
 use super::*;
 
-fn expression(tf: &mut Transform, role: PartRole, mirrored: bool, driver: &CreatureAnimationDriver) {
+fn expression(
+    tf: &mut Transform,
+    part: &ferracotta_core::ModularAttachment,
+    mirrored: bool,
+    driver: &CreatureAnimationDriver,
+    sleep: f32,
+) {
     let t = driver.time_sec;
     let side = if mirrored { -1. } else { 1. };
-    match role {
+    if sleep > 0. {
+        tf.rotation =
+            Quat::from_array(ferracotta_core::ik::sleep_rotation(part, tf.translation.x, sleep)) * tf.rotation;
+    }
+    match part.role {
         PartRole::HearingOrgan => {
             let mood = match driver.expression {
                 CreatureExpression::Afraid | CreatureExpression::Pained => 0.52,
@@ -31,7 +41,9 @@ fn expression(tf: &mut Transform, role: PartRole, mirrored: bool, driver: &Creat
             tf.rotate_local_y(driver.gaze.x.clamp(-1., 1.) * 0.12);
             tf.rotate_local_x(driver.gaze.y.clamp(-1., 1.) * 0.08);
         }
-        PartRole::WingOrFin => tf.rotate_local_z(side * (t * 3.5).sin() * 0.084),
+        PartRole::WingOrFin => {
+            tf.rotate_local_z(side * (t * 3.5).sin() * 0.084 * (1. - sleep));
+        }
         PartRole::ChemicalSensor => tf.translation.y += 0.0018 * (t * 8.2).sin(),
         _ => {}
     }
@@ -86,7 +98,9 @@ pub(super) fn animate_creatures(
                     (driver.turntable_yaw + driver.turntable_spin_rad_per_sec * dt).rem_euclid(std::f32::consts::TAU);
             }
         }
-        if rig.last_driver.as_ref() == Some(&*driver)
+        let target: f32 = if driver.activity == AnimationActivity::Sleeping { 1. } else { 0. };
+        if rig.sleep == target
+            && rig.last_driver.as_ref() == Some(&*driver)
             && rig.had_ground == ground.is_some()
             && !ground.as_ref().is_some_and(|g| g.is_changed() || world.is_changed())
         {
@@ -104,13 +118,31 @@ pub(super) fn animate_creatures(
         if bp.dirty {
             continue;
         }
-        rig.since_pose = (rig.since_pose - rig.tier.period()).clamp(0., rig.tier.period());
+        // Paused previews and newly spawned sleepers must show the complete pose.
+        let step = rig.since_pose / 0.72;
+        rig.sleep = if driver.paused || rig.last_driver.is_none() {
+            target
+        } else {
+            target.clamp(rig.sleep - step, rig.sleep + step)
+        };
+        let sleep = rig.sleep * rig.sleep * (3. - 2. * rig.sleep);
+        rig.since_pose =
+            if rig.sleep != target { 0. } else { (rig.since_pose - rig.tier.period()).clamp(0., rig.tier.period()) };
         let bp = preview.map_or(&bp.blueprint, |p| p.0.as_ref());
-        let mut pose = solve_creature_pose(bp, driver.activity, driver.time_sec, driver.speed, driver.ground_y);
-        reach(bp, &mut pose, &driver);
+        let mut pose = ferracotta_core::ik::solve_with_sleep(
+            bp,
+            driver.activity,
+            driver.time_sec,
+            driver.speed,
+            driver.ground_y,
+            sleep,
+        );
+        if sleep == 0. {
+            reach(bp, &mut pose, &driver);
+        }
         let feet = ground
             .as_ref()
-            .filter(|_| rig.tier != RenderTier::Far)
+            .filter(|_| rig.tier != RenderTier::Far && sleep == 0.)
             .map(|g| ground::plant(bp, &mut pose, &driver, &world, g))
             .unwrap_or_default();
         if let Ok(mut tf) = transforms.get_mut(rig.root) {
@@ -137,7 +169,7 @@ pub(super) fn animate_creatures(
             let (PartKey::Part(id, mirrored) | PartKey::Jaw(id, mirrored)) = *key else { continue };
             let Some(att) = bp.attachments.iter().find(|a| a.id == id) else { continue };
             let mut tf = base_pose(piece, bp, &pose, &rig.spine, att, mirrored);
-            expression(&mut tf, att.role, mirrored, &driver);
+            expression(&mut tf, att, mirrored, &driver, sleep);
             if matches!(key, PartKey::Jaw(..)) {
                 let t = driver.time_sec;
                 let jaw = match driver.activity {
@@ -170,7 +202,7 @@ pub(super) fn animate_creatures(
                 }; // welded parents already follow the skin
                 let base = base_pose(parent_piece, bp, &pose, &rig.spine, parent, side);
                 let mut animated = base;
-                expression(&mut animated, parent.role, side, &driver);
+                expression(&mut animated, parent, side, &driver, sleep);
                 if animated != base {
                     let delta = animated.rotation * base.rotation.inverse();
                     tf.translation = animated.translation + delta * (tf.translation - base.translation);

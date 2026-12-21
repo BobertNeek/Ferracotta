@@ -31,6 +31,8 @@ Hand (1)    Build. Drag a piece over the body to see it in place.
 Brush (2)   Paint. Use Colors for the wheel, hex values and palettes.
             Try Materials for finishes and Patterns for markings.
             In Brushes, pick a layer and drag to paint color or texture.
+            Brush directly on sculpted parts such as Caldera's wings.
+            Turn off mirror painting to mark just one wing.
             To recolor one part, click the target, the part and a swatch.
 Runner (3)  Test Drive. Choose the mountain and click a destination.
             Use the buttons to sprint, jump and pause.

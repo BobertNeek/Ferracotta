@@ -568,6 +568,66 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sleepers_settle_without_rolling_or_stretching_their_legs() {
+        use ferracotta_core::{ik::solve_with_sleep, math::distance};
+        for name in samples().ids() {
+            let mut family = samples().open(name).unwrap();
+            if family.variants.is_none() {
+                family.auto_generate_variants();
+            }
+            for form in CreatureFormId::ALL {
+                let bp = active(&family, form);
+                for weight in [0.0, 0.5, 1.] {
+                    let pose = solve_with_sleep(bp, AnimationActivity::Sleeping, 1.8, 0., 0., weight);
+                    assert_eq!(pose.root_rotation_xyz, [0.; 3]);
+                    assert!(pose.root_y_offset.is_finite());
+                    for limb in &pose.limbs {
+                        let a = bp.attachments.iter().find(|a| a.id == limb.attachment_id).unwrap();
+                        let chain = a.limb_chain.as_ref().unwrap();
+                        let scale = a.scale.iter().sum::<f32>() / 3.;
+                        for (pair, segment) in limb.joints.windows(2).zip(&chain.segments) {
+                            let error = distance(pair[0], pair[1]) - (segment.length * scale).max(0.03);
+                            assert!(error.abs() < 0.001, "{name} {form:?} joint length error {error}");
+                        }
+                        if weight == 1.
+                            && limb.role == PartRole::LocomotionLimb
+                            && matches!(name, "nova" | "riptide" | "caldera")
+                        {
+                            let foot = limb.joints.last().unwrap()[1] + pose.root_y_offset
+                                - chain.segments.last().unwrap().end_radius * scale;
+                            assert!(foot.abs() < 0.05, "{name} {form:?} foot clearance {foot}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dragon_sculpts_follow_coat_and_accept_part_finish() {
+        use ferracotta_core::{CoatPattern, SurfaceTexture};
+        let library = samples();
+        let parts = library.parts().unwrap();
+        let mut coat = library.open("caldera").unwrap().coat;
+        coat.pattern = CoatPattern::Solid;
+        coat.primary_rgb = [31, 221, 66];
+        coat.accent_rgb = [72, 255, 157];
+        coat.surface = SurfaceTexture::Bark;
+        for key in ["sample-caldera-wing", "sample-caldera-horn", "sample-caldera-head"] {
+            let mut a = parts[key].part.clone();
+            let src = a.design.source.as_ref().unwrap();
+            assert_eq!(a.coat(&coat).surface, SurfaceTexture::Bark);
+            let m = a.design.bake_sculpt(src, &a.coat(&coat), &Default::default());
+            assert!(m.colors.iter().filter(|c| c[1] > c[0] && c[1] > c[2]).count() > m.colors.len() / 2, "{key}");
+            a.design.pigment = Some([1, 4, 255]);
+            a.design.surface = Some(SurfaceTexture::Metal);
+            assert_eq!(a.coat(&coat).surface, SurfaceTexture::Metal);
+            let blue = a.design.bake_sculpt(src, &a.coat(&coat), &Default::default());
+            assert!(blue.colors.iter().filter(|c| c[2] > c[1]).count() > blue.colors.len() / 2, "{key}");
+        }
+    }
+
+    #[test]
     fn nova_keeps_the_authored_pilot_and_boots() {
         let nova = samples().open("nova").unwrap();
         assert!(nova.variants.is_some());

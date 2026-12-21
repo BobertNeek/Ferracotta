@@ -425,6 +425,7 @@ fn part_finish_cannot_erase_body_strokes_or_recolor_the_coat_even_after_undo() {
     let w = app.world_mut();
     w.init_resource::<Time<Real>>();
     w.get_mut::<CreatureBlueprintComponent>(actor).unwrap().blueprint.design.paint.push(ferracotta_core::Stamp {
+        target: None,
         center: [0., 0.4, 0.],
         angle: 0.,
         radius: 0.11,

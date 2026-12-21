@@ -316,7 +316,7 @@ fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: us
             } else {
                 Quat::from_euler(EulerRot::XYZ, 0.16, -0.36, 0.)
             };
-            (mesh.bake(&[], &coat), src_view)
+            (part.design.bake_sculpt(mesh, &coat, &Default::default()), src_view)
         } else {
             (bake_procedural_part_mesh(&desc.id, desc.default_role, &coat), view)
         }
@@ -363,13 +363,17 @@ fn portrait_at(bp: &CreatureBlueprint, size: usize, backdrop: Option<&StudioThem
             .map(|p| (p.position, p.normal, p.mirrored))
             .collect();
         let mut m = match &a.design.source {
-            Some(src) => src.bake(&[], &coat),
+            Some(src) => a.design.bake_sculpt(src, &coat, &bp.design.style),
             None => bake_procedural_part_mesh(&a.part_id, a.role, &coat),
         };
         a.design.deform(&mut m);
         for (p, n, mirror) in anchors {
             let tf = crate::runtime::attachment_transform(a, p, n, mirror);
-            if mirror {
+            if a.design.source.is_some() && bp.design.stamp_count() > 0 {
+                let mut painted = if mirror { mirror_baked_mesh_x(&m) } else { m.clone() };
+                bp.design.paint_target(&mut painted, Some((a.id, mirror)));
+                preview.add(&painted, tf, view)
+            } else if mirror {
                 preview.add(&mirror_baked_mesh_x(&m), tf, view)
             } else {
                 preview.add(&m, tf, view)

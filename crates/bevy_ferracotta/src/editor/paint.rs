@@ -20,6 +20,8 @@ pub(super) struct BrushGesture {
     started: bool,
     first: usize,
     elapsed: f32,
+    target: Option<(u32, bool)>,
+    scale: f32,
 }
 
 impl BrushGesture {
@@ -60,7 +62,8 @@ fn stroke(
     }
     let prev = t.last_stamp.unwrap_or(position);
     let distance = prev.distance(position);
-    let stride = t.radius * 0.22;
+    let radius = (t.radius / if gesture.target.is_some() { gesture.scale.max(0.01) } else { 1. }).clamp(0.001, 4.);
+    let stride = radius * 0.22;
     if t.last_stamp.is_some() && distance < stride && !(spray && gesture.elapsed >= 0.065) {
         return;
     }
@@ -82,10 +85,11 @@ fn stroke(
             break;
         }
         bp.blueprint.design.layer_mut(id).push(ferracotta_core::Stamp {
+            target: gesture.target,
             center: prev.lerp(position, step as f32 / count as f32).to_array(),
             angle,
             kind,
-            radius: t.radius,
+            radius,
             rgb: t.paint,
             strength,
             bilateral: t.brush_pair,
@@ -171,10 +175,24 @@ pub(super) fn paint(
         return;
     }
     let Some(brush) = state.tools.brush else { return };
-    if !bodies.contains(entity) {
+    let target = parts.get(entity).ok().and_then(|part| {
+        bp.blueprint
+            .attachments
+            .iter()
+            .find(|a| {
+                a.id == part.attachment_id && a.design.source.is_some() && bp.blueprint.design.region(a).is_none()
+            })
+            .map(|a| (a.id, part.mirrored))
+    });
+    if gesture.target != target {
+        gesture.target = target;
+        state.tools.last_stamp = None;
+    }
+    gesture.scale = tf.scale().abs().element_sum() / 3.;
+    if !bodies.contains(entity) && target.is_none() {
         state.tools.last_stamp = None;
         if left.press {
-            state.tools.notice = Some("Brushes paint the body — use Part Finish for attached parts".into());
+            state.tools.notice = Some("Use Part Finish for this part".into());
         }
         return;
     }
@@ -322,9 +340,7 @@ fn clicking_non_body_part_with_brush_emits_notice_without_painting() {
             w.run_system(input).unwrap();
             pointer(w, win, Vec2::new(x as f32, y as f32), false);
             w.run_system(input).unwrap();
-            if w.resource::<StudioState>().tools.notice.as_deref()
-                == Some("Brushes paint the body — use Part Finish for attached parts")
-            {
+            if w.resource::<StudioState>().tools.notice.as_deref() == Some("Use Part Finish for this part") {
                 hit_notice = true;
                 break 'scan;
             }
