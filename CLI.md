@@ -15,7 +15,7 @@ ferracotta --starter kilnivore --inspect
 ferracotta --open kilnivore.png --form baby --inspect
 ```
 
-On `main`, the Sculptiary features `kilnivore`, `pip`, `bramble`, `ripple`, `ochre` and `forest`. You can also start from `blank`, `biped`, `quadruped`, `serpent` or `glider`. Run `ferracotta --schema` for the IDs in your build. The 0.1.0 release predates the newer starters and sample parts.
+On `main`, the Sculptiary features `kilnivore`, `pip`, `bramble`, `ripple`, `ochre`, `forest`, `nova`, `riptide` and `caldera`. You can also start from `blank`, `biped`, `quadruped`, `serpent` or `glider`. Run `ferracotta --schema` for the IDs in your build. The 0.1.0 release predates the newer starters and sample parts.
 
 ```sh
 ferracotta --starter pip --inspect
@@ -23,7 +23,7 @@ ferracotta --list-parts --search pip
 ferracotta --starter blank --attach sample-pip-ear --export ears.png
 ```
 
-Nine curated sample parts from the example creatures and Tidepool template (`sample-forest-ear`, `sample-pip-ear`, `sample-bramble-crown`, `sample-pip-tuft`, `sample-bramble-plume`, `sample-pip-tail`, `sample-bramble-mantle`, `sample-ochre-nose`, and `sample-tidepool-sail`) appear with `"source":"sample"` and work in `.fedit` programs without downloading or importing any files.
+The 19 [sample creature parts](examples/creatures/Parts/) and the Tidepool sail appear with `"source":"sample"`. Use `sample-` followed by the file stem in a command or a `.fedit` program. For example, `ferracotta --starter riptide --attach sample-caldera-wing --at 2,0.25,1,0.15,0 --export flying-horse.png` adds a pair of wings. These parts are built into Studio.
 
 For a machine-readable run, check the exit status first, then parse standard output as one JSON document. A failed command exits nonzero and writes an error to standard error. Graphics and build diagnostics may also appear there. Use the console binary on Windows so the shell waits for that exit status.
 

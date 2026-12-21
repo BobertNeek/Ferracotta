@@ -98,7 +98,7 @@ fn gallery_separates_blank_and_basic_plans_and_keeps_saved_cards_clickable() {
     let registry = CreaturePartRegistry::starter();
     let mut state = StudioState::initial(PathBuf::new());
     state.open_sculptiary(true);
-    for id in ["pip", "bramble", "ochre", "forest"] {
+    for id in ["pip", "bramble", "ochre", "forest", "nova", "riptide", "caldera"] {
         state.tools.shelf.examples.push(samples::Example { id, name: id.into(), icon: default() });
     }
     let starter = |id| tool(Cmd::Shape(files::STARTERS.iter().position(|s| s.id == id).unwrap()));
@@ -110,6 +110,9 @@ fn gallery_separates_blank_and_basic_plans_and_keeps_saved_cards_clickable() {
         starter("ripple"),
         example("ochre"),
         example("forest"),
+        example("nova"),
+        example("riptide"),
+        example("caldera"),
     ];
     for n in 0..=11 {
         let size = if n % 2 == 0 { Vec2::new(1280., 760.) } else { Vec2::new(800., 480.) };

@@ -2,13 +2,17 @@
 
 **Pip** and **Bramble** have articulated arms and legs. Open **Ochre** or **Forest** to see the imported sculpts that supplied some of their parts.
 
-[Download all four cards and 10 curated parts](https://bobertneek.github.io/Ferracotta/Ferracotta-Examples.zip) or use the individual card links below. Use Ferracotta from the [main branch](https://github.com/BobertNeek/Ferracotta#try-studio-right-now) for these examples. The 0.1.0 release predates the eyes, paws and other parts used on the walking bodies.
+[Download all seven cards and 19 curated parts](https://bobertneek.github.io/Ferracotta/Ferracotta-Examples.zip) or use the individual card links below. Use Ferracotta from the [main branch](https://github.com/BobertNeek/Ferracotta#try-studio-right-now) for these examples. The 0.1.0 release predates the eyes, paws and other parts used on the walking bodies.
 
-To open the collection without mixing it into your own library, unzip the download and run this from the **Creatures** folder. Press **G** to switch between the four cards. You can also drop any PNG from `Library/Sculptiary` onto Studio.
+To open the collection without mixing it into your own library, unzip the download and run this from the **Creatures** folder. Press **G** to switch between the seven cards. You can also drop any PNG from `Library/Sculptiary` onto Studio.
 
 ```sh
 ferracotta --library Library --open Library/Sculptiary/Pip.png
 ```
+
+| [![Nova with goggles and a flying scarf](Nova.png)](Nova.png) | [![Riptide with a curling blue mane](Riptide.png)](Riptide.png) | [![Caldera spreading ember-edged wings](Caldera.png)](Caldera.png) |
+| --- | --- | --- |
+| [Nova](Nova.png) is a human sky courier. Try her [face](Parts/nova-face.fpart), [hair with goggles](Parts/nova-hair.fpart) and [compass scarf](Parts/nova-scarf.fpart). | [Riptide](Riptide.png) is a horse with a breaking wave for a mane. Reuse the [blazed head](Parts/riptide-head.fpart), [mane](Parts/riptide-mane.fpart) and [seafoam tail](Parts/riptide-tail.fpart). | [Caldera](Caldera.png) is a volcanic dragon. Try the [basalt head](Parts/caldera-head.fpart), [swept horns](Parts/caldera-horn.fpart) and [furnace wings](Parts/caldera-wing.fpart). |
 
 | Whole model | Rebuilt for Test Drive |
 | --- | --- |

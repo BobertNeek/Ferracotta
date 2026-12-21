@@ -165,9 +165,10 @@ fn main() -> Result<(), String> {
     let root = repo.join("examples/creatures");
     let target = repo.join("crates/ferracotta/assets/creatures");
 
+    let mut pack = BTreeMap::new();
     let mut extracted = BTreeMap::new();
     let mut forest_bp = None;
-    for name in ["Pip", "Bramble", "Ochre", "Forest"] {
+    for name in ["Pip", "Bramble", "Ochre", "Forest", "Nova", "Riptide", "Caldera"] {
         let file = format!("{name}.png");
         let mut bp = open_blueprint(&root.join(&file))?;
         if write {
@@ -186,24 +187,51 @@ fn main() -> Result<(), String> {
         if roundtrip.digest() != digest {
             return Err(format!("{name} needs its authored forms"));
         }
-        let parts = creature_parts(&bp)?;
-        println!("{name}: {} raw recipes, {} bytes", parts.len(), bytes.len());
+        println!("{name}: {} attachments, {} bytes", bp.attachments.len(), bytes.len());
         publish(&target.join(file), &bytes, write)?;
-        if name == "Forest" {
-            forest_bp = Some(bp);
-        }
-        for item in parts {
-            let stem = item.name.to_lowercase().replace(' ', "-");
-            if extracted.insert(stem.clone(), item).is_some() {
-                return Err(format!("Expected a unique part name for {stem}"));
+        // These sculpts are authored in socket space. Extract them directly,
+        // leaving repeated catalog parts (e.g. the two pairs of legs) alone.
+        let sculpts = match name {
+            "Nova" => [("nova-face", "Courier face"), ("nova-hair", "Sky pilot hair"), ("nova-scarf", "Compass scarf")],
+            "Riptide" => [
+                ("riptide-head", "Whitecap horse head"),
+                ("riptide-mane", "Breaker mane"),
+                ("riptide-tail", "Seafoam tail"),
+            ],
+            "Caldera" => [
+                ("caldera-wing", "Furnace wing"),
+                ("caldera-head", "Basalt dragon head"),
+                ("caldera-horn", "Rift horn"),
+            ],
+            _ => {
+                for item in creature_parts(&bp)? {
+                    let stem = item.name.to_lowercase().replace(' ', "-");
+                    if extracted.insert(stem.clone(), item).is_some() {
+                        return Err(format!("Expected a unique part name for {stem}"));
+                    }
+                }
+                if name == "Forest" {
+                    forest_bp = Some(bp);
+                }
+                continue;
             }
+        };
+        for (id, label) in sculpts {
+            let a = bp
+                .attachments
+                .iter()
+                .find(|a| a.design.tag.as_ref().is_some_and(|tag| tag.label == label))
+                .ok_or_else(|| format!("Missing {label} on {name}"))?;
+            let mut item = PartBlueprint::selected(label, &bp, a).map_err(|e| e.to_string())?;
+            item.part.symmetry = a.symmetry;
+            check_closed(label, item.part.design.source.as_deref().ok_or("Missing sculpt")?)?;
+            pack.insert(id.to_owned(), item);
         }
     }
 
     // Build the curated, socket-aligned reusable part pack bundled into Studio.
     // Excludes procedural catalog duplicates, L/R mirror duplicates, rigid un-rigged
     // limb slices, raw torsos and partial face masks.
-    let mut pack = BTreeMap::new();
     let specs = [
         Spec {
             id: "forest-ear",

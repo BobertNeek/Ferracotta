@@ -26,6 +26,9 @@ fn samples() -> bevy_ferracotta::editor::StudioSamples {
         ("bramble", include_bytes!("../assets/creatures/Bramble.png")),
         ("ochre", include_bytes!("../assets/creatures/Ochre.png")),
         ("forest", include_bytes!("../assets/creatures/Forest.png")),
+        ("nova", include_bytes!("../assets/creatures/Nova.png")),
+        ("riptide", include_bytes!("../assets/creatures/Riptide.png")),
+        ("caldera", include_bytes!("../assets/creatures/Caldera.png")),
     ])
     .with_curated_part_pack(include_bytes!("../assets/parts.json"))
 }
@@ -97,7 +100,7 @@ Model import and .blend export require Blender.
 
   --open FILE             Open this file instead of a starter
   --starter PLAN          kilnivore (default), pip, bramble, ripple, ochre, forest,
-                          blank, biped, quadruped, serpent or glider
+                          nova, riptide, caldera, blank, biped, quadruped, serpent or glider
   --export FILE           Write .json, .png, .fpart, .glb or .blend, then exit
   --bundle DIR            New folder with JSON, editable card, rigged GLB and CPU views
   --sheet FILE.png        Four-view CPU preview without a graphics device

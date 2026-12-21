@@ -17,7 +17,7 @@ This guide follows the current source. The original 0.1.0 download has a fixed c
 
 ## First creature
 
-1. Start with **Kilnivore** or click the framed face at the top to open the **Sculptiary**. The six featured creatures share the front shelf. The spine at the far left starts a blank body. The cube below it shows the older body plans.
+1. Start with **Kilnivore** or click the framed face at the top to open the **Sculptiary**. The nine featured creatures share the front shelf. The spine at the far left starts a blank body. The cube below it shows the older body plans.
 2. Open the category above the tray and choose **Ears**. Drag an ear over the head to see it in place. With the mirror on, you’ll see both ears. Scroll to resize them and hold the middle button while moving the mouse to turn them. Release the left button to keep them or press Esc to cancel.
 3. Click the curved arrows on the right to **Rotate**. Drag a colored ring or click an arrow to turn the ear 15°. The undo arrow at the top takes you back one step.
 4. Click the **brush** at the top. Under **Materials**, try Fur or Terracotta. Open **Brushes**, choose **Airbrush** and a color, then drag across the body.
@@ -87,7 +87,7 @@ The converter reads evaluated geometry, vertex colors, simple material colors an
 
 On `main` after 0.1.0, Studio narrows simple hair ribbons using the opacity in their texture. The result is solid geometry. Complex shading networks, strand hair and Blender's lighting still need a new finish in Studio. A fitted body keeps its face in proportion when you generate a baby. You can then resize eyes or ears by hand.
 
-All [four sample creatures](../examples/creatures/) have editable arms, legs and spines. On Ochre and Forest, the head carries the face and ears. Try moving the head, changing the coat or testing the walk in Test Drive.
+All [seven sample creatures](../examples/creatures/) have editable limbs and spines. Move Nova’s head to carry the goggles along, or put Caldera’s wings on Riptide. Try changing the coat and testing the walk in Test Drive.
 
 With symmetry on, the eye under the pointer keeps its original shape. The opposite eye mirrors it. Drop on the other side of the face to reverse the expression.
 

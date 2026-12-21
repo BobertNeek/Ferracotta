@@ -128,7 +128,7 @@ def check(folder, exe, tmp):
     samples = {row["id"] for row in available if row["source"] == "sample"}
     parts_dir = tmp / "Library" / "Parts"
     previous = set(parts_dir.glob("*.fpart"))
-    for name in ("Ochre", "Forest", "Pip", "Bramble"):
+    for name in ("Ochre", "Forest", "Pip", "Bramble", "Nova", "Riptide", "Caldera"):
         creature = cli(f"creatures/{name}.png", "--inspect")
         selected = cli("--starter", name.lower(), "--inspect")
         cli(f"creatures/{name}.png", "--export", tmp / f"{name}.json")
@@ -145,7 +145,7 @@ def check(folder, exe, tmp):
     tidepool = sorted((folder / "tidepool" / "Parts").glob("*.fpart"))
     expected = {"sample-" + part.stem for part in parts}
     expected.add("sample-tidepool-sail")
-    if len(parts) != 10 or len(tidepool) < 6 or samples != expected:
+    if len(parts) != 19 or len(tidepool) < 6 or samples != expected:
         raise RuntimeError("The Studio tray must match the curated download and the Tidepool sail")
     for part in tidepool:
         trial = cli("--starter", "blank", "--attach", part, "--dry-run")

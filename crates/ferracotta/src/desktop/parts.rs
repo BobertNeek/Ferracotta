@@ -568,9 +568,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn biped_cards_walk_and_strip_back_to_a_bare_spine() {
+    fn sample_cards_walk_and_strip_back_to_a_bare_spine() {
         use ferracotta_core::{solve_creature_pose, topology};
-        for name in ["ochre", "forest"] {
+        for name in samples().ids() {
+            let quadruped = matches!(name, "riptide" | "caldera");
             let source = samples().open(name).unwrap();
             for form in CreatureFormId::ALL {
                 let mut bp = source.generate_form(form);
@@ -578,14 +579,17 @@ mod tests {
                 let step = |time| {
                     let pose = solve_creature_pose(&bp, AnimationActivity::Moving, time, 1., 0.);
                     let limbs = |role| pose.limbs.iter().filter(move |l| l.role == role);
-                    assert_eq!(limbs(PartRole::ManipulatorLimb).count(), 2);
+                    assert_eq!(limbs(PartRole::ManipulatorLimb).count(), if quadruped { 0 } else { 2 });
                     let feet: Vec<_> =
                         limbs(PartRole::LocomotionLimb).map(|leg| leg.joints.last().unwrap()[1]).collect();
-                    assert_eq!(feet.len(), 2);
-                    feet[0] - feet[1]
+                    assert_eq!(feet.len(), if quadruped { 4 } else { 2 });
+                    feet.as_chunks::<2>().0.iter().map(|[left, right]| left - right).collect::<Vec<_>>()
                 };
                 let quarter = std::f32::consts::FRAC_PI_2 / 7.2;
-                assert!(step(quarter) > 0.02 && step(3. * quarter) < -0.02, "{name} {form:?}");
+                for (pair, (up, down)) in step(quarter).into_iter().zip(step(3. * quarter)).enumerate() {
+                    let phase = if pair == 0 { 1. } else { -1. };
+                    assert!(up * phase > 0.02 && down * phase < -0.02, "{name} {form:?} legs {pair}");
+                }
                 while let Some(a) = bp.attachments.last() {
                     let id = a.id;
                     topology::delete(&mut bp, id);

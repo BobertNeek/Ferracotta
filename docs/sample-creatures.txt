@@ -1,10 +1,10 @@
 Ferracotta sample creatures
 
-The main branch build includes these four cards and 10 curated parts. Open the
+The main branch build includes these seven cards and 19 curated parts. Open the
 Sculptiary or drop a PNG from Library/Sculptiary into Studio. Keep the
 original PNG when you share it. A resized image loses the editable model.
 
-To browse all four together, open a terminal here and run
+To browse all seven together, open a terminal here and run
 
     ferracotta --library Library --open Library/Sculptiary/Pip.png
 
@@ -12,9 +12,9 @@ Click the gallery icon (G) to pick a creature. This keeps your samples and edits
 Library folder. Drag a .fpart file from Parts onto a creature to try it.
 Opening a card leaves My Parts alone. Use Ctrl + P to keep a selection.
 
-All four creatures have editable arms and legs. Move Ochre's or Forest's
-head to carry its face and ears along. Press 3 for Test Drive to see the
-creature walk, or F1 to see the controls.
+Try Nova the sky courier, Riptide the wave-maned horse or Caldera the
+volcanic dragon. Move a head to carry the eyes along. All seven creatures
+have jointed limbs. Press 3 for Test Drive or F1 to see the controls.
 
 Use a build from the main branch for these examples. Studio 0.1.0
 predates several of the paws, eyes and other parts used here.

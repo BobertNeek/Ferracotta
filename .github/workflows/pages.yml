@@ -44,7 +44,7 @@ jobs:
           mkdir -p Creatures/Library/Sculptiary Creatures/Parts
           cp LICENSE-MIT LICENSE-APACHE Creatures/
           cp docs/sample-creatures.txt 'Creatures/Start here.txt'
-          cp examples/creatures/{Ochre,Forest,Pip,Bramble}.png Creatures/Library/Sculptiary/
+          cp examples/creatures/*.png Creatures/Library/Sculptiary/
           cp examples/creatures/Parts/*.fpart Creatures/Parts/
           python3 -m zipfile -c _site/Ferracotta-Examples.zip Creatures
           # Keep existing download links valid.
