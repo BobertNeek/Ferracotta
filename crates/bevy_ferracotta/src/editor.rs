@@ -18,6 +18,7 @@ pub use library::{read as open_part, save_part, PartLibrary};
 pub use samples::{creature_parts, StudioSamples};
 mod entry;
 mod paint;
+mod palette;
 mod placement;
 mod pointer;
 mod randomize;
@@ -780,9 +781,14 @@ fn paint_color(
         state.tools.notice = Some("Click a part on the creature first".into());
         return;
     }
+    if first {
+        state.tools.kit.remember(rgb);
+    }
     state.tools.paint = rgb;
     if state.tools.brush.is_some() {
-        state.tools.brush = Some(BrushKind::Color);
+        if !matches!(state.tools.brush, Some(BrushKind::Airbrush(_))) {
+            state.tools.brush = Some(BrushKind::Color);
+        }
         return;
     }
     if first {
@@ -938,6 +944,10 @@ fn apply_studio_action(
         }
         StudioAction::SwitchTab(tab) => {
             state.active_tab = *tab;
+            if *tab == StudioTab::Paint && state.tools.shelf.game.is_none() {
+                let path = state.save_path.clone();
+                state.tools.kit.load(&path);
+            }
             if *tab == StudioTab::Sculpt
                 && state.selected_attachment.is_some_and(|id| {
                     !bp_comp.blueprint.attachments.iter().any(|a| a.id == id && tools::pickable(state.tools.edit, a))
@@ -1210,7 +1220,10 @@ fn apply_studio_action(
         }
         StudioAction::ApplyTheme(idx) => {
             if let Some(theme) = COAT_THEMES.get(*idx) {
-                bp_comp.blueprint.coat = theme.coat;
+                let doc = &mut bp_comp.blueprint;
+                let mut coat = theme.coat;
+                palette::set_colors(&mut coat, palette::colors(&doc.coat), doc.design.style.locks.map(|v| !v));
+                doc.coat = coat;
                 bp_comp.mark_dirty();
                 state.status_message = format!(
                     "Applied '{}' ({}, {})",
@@ -2298,6 +2311,32 @@ fn handle_keyboard_shortcuts(
     let left = state.active_tab == StudioTab::Sculpt;
     if !state.tools.gallery || state.tools.import.is_some() {
         state.tools.rename = None;
+    }
+    if state.active_tab != StudioTab::Paint || state.tools.gallery {
+        state.tools.kit.hex = None;
+    }
+    if let Some(field) = &mut state.tools.kit.hex {
+        let mut done = None;
+        for e in typing.read().filter(|e| e.state == bevy::input::ButtonState::Pressed) {
+            match e.key_code {
+                Escape => done = Some(false),
+                Enter | NumpadEnter => done = Some(true),
+                _ if done.is_none() => field.key(e, ctrl, 7),
+                _ => {}
+            }
+        }
+        if let Some(commit) = done {
+            let rgb = palette::parse(&field.buffer);
+            if !commit {
+                state.tools.kit.hex = None;
+            } else if let Some(rgb) = rgb {
+                state.tools.kit.hex = None;
+                paint_color(&mut state, &mut bp_comp, &mut history, rgb, true);
+            } else {
+                state.tools.notice = Some("Enter six hexadecimal digits".into());
+            }
+        }
+        return;
     }
     if let Some(name) = &mut state.tools.rename {
         let mut done = None;

@@ -8,9 +8,9 @@ use bevy::{
     prelude::*,
 };
 use ferracotta_core::{
-    bake_sdf_surface_nets, evaluate_coat_color, mesher::bake_attached_limb, mesher::bake_fixed_part,
-    mirror_baked_mesh_x, BakedMesh, CoatAppearance, CreatureBlueprint, LimbChain, MeshConfig, PartDesign, PartRole,
-    SourceMesh, SpineSdf,
+    bake_sdf_surface_nets, mesher::bake_attached_limb, mesher::bake_fixed_part, mirror_baked_mesh_x, BakedMesh,
+    CoatAppearance, CreatureBlueprint, LimbChain, MeshConfig, PartDesign, PartRole, SourceMesh, SpineSdf,
+    SurfaceTexture,
 };
 
 /// Convert an engine-agnostic `BakedMesh` into a Bevy `Mesh` with linear vertex colors.
@@ -50,9 +50,20 @@ pub fn baked_skin_to_mesh(baked: &BakedMesh) -> Mesh {
     mesh
 }
 
-fn painted_skin(field: &BakedMesh, masks: &[ferracotta_core::FinishMask], painted: bool) -> Mesh {
+pub(crate) fn lofted(m: SurfaceTexture) -> bool {
+    matches!(m, SurfaceTexture::Fur | SurfaceTexture::Woolly | SurfaceTexture::Feathery)
+}
+
+fn painted_skin(field: &BakedMesh, masks: &[ferracotta_core::FinishMask], bp: &CreatureBlueprint) -> Mesh {
     let mut mesh = baked_skin_to_mesh(field);
-    if painted {
+    if bp.design.stamp_count() > 0 {
+        // Opaque skin reserves vertex alpha for the local material weight.
+        // Premultiply the layer coordinate so soft edges never fade through other textures.
+        if let Some(bevy::mesh::VertexAttributeValues::Float32x4(colors)) = mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR) {
+            for (color, m) in colors.iter_mut().zip(masks) {
+                color[3] = 1. - m.coverage;
+            }
+        }
         let uv1: Vec<[f32; 2]> = masks
             .iter()
             .enumerate()
@@ -68,7 +79,21 @@ fn painted_skin(field: &BakedMesh, masks: &[ferracotta_core::FinishMask], painte
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, uv1);
         mesh.insert_attribute(
             Mesh::ATTRIBUTE_UV_0,
-            masks.iter().zip(&field.uvs).map(|(m, uv)| [uv[0], m.fur * (1. - m.wetness) - 1.]).collect::<Vec<_>>(),
+            masks
+                .iter()
+                .zip(&field.uvs)
+                .map(|(m, uv)| {
+                    let uv_x =
+                        if uv[0] < -0.5 { uv[0] } else { m.material.map_or(0., |s| s as u8 as f32 * m.coverage) };
+                    let loft = match m.material {
+                        Some(surface) if lofted(surface) && !lofted(bp.coat.surface) => m.coverage,
+                        Some(surface) if !lofted(surface) && lofted(bp.coat.surface) => 1. - m.coverage,
+                        _ if !lofted(bp.coat.surface) => 0.,
+                        _ => 1.,
+                    };
+                    [uv_x, m.fur * loft * (1. - m.wetness) - 1.]
+                })
+                .collect::<Vec<_>>(),
         );
     }
     mesh
@@ -81,7 +106,7 @@ fn fit_model(bp: &CreatureBlueprint) -> FittedMeshes {
     ferracotta_core::bake_regions(bp)
         .unwrap_or_default()
         .into_iter()
-        .map(|p| (p.id, painted_skin(&p.mesh, &p.masks, !bp.design.paint.is_empty())))
+        .map(|p| (p.id, painted_skin(&p.mesh, &p.masks, bp)))
         .collect()
 }
 fn install(pieces: FittedMeshes, meshes: &mut Assets<Mesh>) -> FittedHandles {
@@ -176,7 +201,7 @@ impl CreatureMeshCache {
             let painted_colors = field.colors.clone();
             let masks = bp.design.apply_paint(&mut field);
             field.colors = painted_colors;
-            let mesh = meshes.add(painted_skin(&field, &masks, !bp.design.paint.is_empty()));
+            let mesh = meshes.add(painted_skin(&field, &masks, bp));
             remember(&mut self.bodies, key, mesh.clone(), 64);
             return mesh;
         }
@@ -253,13 +278,9 @@ impl CreatureMeshCache {
                 digest.update(&n.to_le_bytes());
             }
         }
-        for brush in &bp.design.paint {
-            digest.update(&brush.rgb);
-            digest.update(&[brush.bilateral as u8, brush.kind as u8]);
-            digest.update(&brush.angle.to_le_bytes());
-            for f in brush.center.into_iter().chain([brush.radius, brush.strength]) {
-                digest.update(&f.to_le_bytes());
-            }
+        bp.design.hash_paint(&mut digest);
+        if bp.design.stamp_count() > 0 {
+            digest.update(&[lofted(bp.coat.surface) as u8]);
         }
         let key = *digest.finalize().as_bytes();
         if let Some(m) = self.bodies.get(&key) {
@@ -287,15 +308,15 @@ impl CreatureMeshCache {
         }
         let field = self.fields.get_mut(&geo)?;
         if let Some(source) = &bp.design.source {
-            source.colorize(field, &bp.coat);
+            source.colorize_styled(field, &bp.coat, &bp.design.style);
         } else {
             for (i, c) in field.colors.iter_mut().enumerate() {
-                *c = evaluate_coat_color(&bp.coat, field.positions[i], field.normals[i], field.uvs[i][1]);
+                *c = bp.design.style.color(&bp.coat, field.positions[i], field.normals[i], field.uvs[i][1]);
             }
         }
         ferracotta_core::mesher::apply_mask(&patches, &bp.coat, field);
         let masks = bp.design.apply_paint(field);
-        let mesh = painted_skin(field, &masks, !bp.design.paint.is_empty());
+        let mesh = painted_skin(field, &masks, bp);
         let handle = meshes.add(mesh);
         remember(&mut self.bodies, key, handle.clone(), 64);
         Some(handle)
@@ -401,6 +422,9 @@ impl CreatureMeshCache {
         // The full design carries tip_profile, which decides iris tinting.
         let mut digest = part_key(id, part.role, coat, false, &part.design);
         digest.update(tip.as_bytes());
+        digest.update(&[(coat.surface == SurfaceTexture::SmoothSkin) as u8]);
+        digest
+            .update(&[(coat.pattern == ferracotta_core::CoatPattern::Mask) as u8, part.design.pigment.is_some() as u8]);
         if let Some(t) = part.design.tip_transform {
             digest.update(&[mirrored as u8]);
             for v in [t.scale, t.pitch, t.yaw] {

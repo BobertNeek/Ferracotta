@@ -358,10 +358,11 @@ pub enum SurfaceTexture {
     Bark,
     Crystal,
     Terracotta,
+    Metal,
 }
 
 impl SurfaceTexture {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Fur,
         Self::Woolly,
         Self::Feathery,
@@ -373,6 +374,7 @@ impl SurfaceTexture {
         Self::Bark,
         Self::Crystal,
         Self::Terracotta,
+        Self::Metal,
     ];
 
     pub const fn label(self) -> &'static str {
@@ -388,6 +390,7 @@ impl SurfaceTexture {
             Self::Bark => "Bark",
             Self::Crystal => "Crystal",
             Self::Terracotta => "Fired terracotta",
+            Self::Metal => "Brushed metal",
         }
     }
 }
@@ -824,14 +827,7 @@ impl CreatureBlueprint {
             for region in &self.design.regions {
                 region.hash(&mut hasher);
             }
-            for stamp in &self.design.paint {
-                hasher.update(&stamp.rgb);
-                hasher.update(&[stamp.bilateral as u8, stamp.kind as u8]);
-                hash_f32(&mut hasher, stamp.angle);
-                for x in stamp.center.into_iter().chain([stamp.radius, stamp.strength]) {
-                    hash_f32(&mut hasher, x);
-                }
-            }
+            self.design.hash_paint(&mut hasher);
         }
         let mut sorted_attachments: Vec<&ModularAttachment> = self.attachments.iter().collect();
         sorted_attachments.sort_by_key(|a| a.id);

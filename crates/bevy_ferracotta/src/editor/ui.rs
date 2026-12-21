@@ -107,8 +107,9 @@ enum Art {
     Glyph(&'static str),
     Part(String),
     Ball(usize),
-    Surface(usize),
-    Pattern(usize),
+    Surface(usize, [u8; 3]),
+    Label(String),
+    Pattern(usize, [[u8; 3]; 3]),
     Plan(usize),
     Swatch([u8; 3]),
     Spectrum,
@@ -152,12 +153,11 @@ pub(super) fn image(width: u32, height: u32, pixels: Vec<u8>) -> Image {
     )
 }
 
-fn palette(h: f32, s: f32, v: f32) -> [u8; 3] {
-    let hue = h * 6.;
-    [0., 4., 2.].map(|phase| {
-        let k = (hue + phase) % 6.;
-        (255. * v * (1. - s * (k.min(4. - k).clamp(0., 1.)))).round() as u8
-    })
+fn wheel(uv: Vec2, value: f32) -> [u8; 3] {
+    let p = uv * 2. - Vec2::ONE;
+    let hue = (-p.y).atan2(p.x).to_degrees().rem_euclid(360.);
+    let c = Srgba::from(Color::hsv(hue, p.length().min(1.), value));
+    [c.red, c.green, c.blue].map(|v| (v * 255.).round() as u8)
 }
 
 fn ball(a: &Art) -> Vec<u8> {
@@ -167,8 +167,12 @@ fn ball(a: &Art) -> Vec<u8> {
             let u = i as f32 / 127.;
             let v = j as f32 / 127.;
             if matches!(a, Art::Spectrum | Art::Value) {
-                pixels.extend(if *a == Art::Value { [(u * 255.) as u8; 3] } else { palette(u, 1. - v, 1.) });
-                pixels.push(255);
+                pixels.extend(if *a == Art::Value { [(u * 255.) as u8; 3] } else { wheel(Vec2::new(u, v), 1.) });
+                pixels.push(if *a == Art::Spectrum && (Vec2::new(u, v) * 2. - Vec2::ONE).length() > 1. {
+                    0
+                } else {
+                    255
+                });
                 continue;
             }
             let x = u * 2. - 1.;
@@ -184,27 +188,18 @@ fn ball(a: &Art) -> Vec<u8> {
             let mut variation = 1.;
             match a {
                 Art::Ball(idx) => coat = COAT_THEMES[*idx].coat,
-                Art::Surface(idx) => {
+                Art::Surface(idx, color) => {
                     coat.surface = SurfaceTexture::ALL[*idx];
-                    coat.primary_rgb = [
-                        [231, 137, 70],
-                        [204, 202, 217],
-                        [69, 182, 161],
-                        [209, 155, 140],
-                        [53, 196, 100],
-                        [96, 119, 154],
-                        [107, 195, 225],
-                        [135, 122, 114],
-                        [160, 96, 48],
-                        [184, 107, 233],
-                        [201, 94, 55],
-                    ][*idx];
+                    coat.primary_rgb = *color;
                     coat.pattern = CoatPattern::Solid;
                     coat.belly_patch = 0.;
                     let a = x * 19.;
                     let b = y * 18.;
                     variation = match coat.surface {
                         SurfaceTexture::SmoothSkin => 1.,
+                        SurfaceTexture::Metal => 0.95 + 0.24 * (b * 0.36).cos() + 0.13 * (b * 9. + a.sin()).sin(),
+                        SurfaceTexture::Chitin => 0.93 + 0.21 * (b * 1.6).sin(),
+                        SurfaceTexture::Feathery => 1. + 0.25 * (a.abs() * 2. + b * 3.).cos(),
                         SurfaceTexture::Terracotta => 1. + 0.06 * (a * 4. + b.cos()).cos() * (b * 5.).sin(),
                         SurfaceTexture::Fur => 1. + 0.18 * (a * 5. + b.sin()).sin(),
                         SurfaceTexture::Woolly => 1. + 0.16 * (a * 2. + b.sin() * 4.).cos() * (b * 2.).cos(),
@@ -214,7 +209,8 @@ fn ball(a: &Art) -> Vec<u8> {
                         _ => 1. + 0.19 * (a.cos() * b.sin()),
                     };
                 }
-                Art::Pattern(i) => {
+                Art::Pattern(i, colors) => {
+                    [coat.primary_rgb, coat.secondary_rgb, coat.accent_rgb] = *colors;
                     coat.pattern = CoatPattern::ALL[*i];
                     coat.belly_patch = if *i == 1 { 0.9 } else { 0. };
                     coat.marking_density = 0.86;
@@ -282,7 +278,7 @@ fn shortcuts(tab: StudioTab, game: Option<&game::Menu>) -> String {
         StudioTab::Sculpt => "BUILD    Drag or click a part. Esc cancels.\nPlacing a part   Wheel to resize, middle drag to turn\nMove   Drag parts, joints, or spine\nBody   Spine, limbs and joints  (B)\nRotate  (R)   Resize  (S)   Reshape  (M)\nSymmetry  (X)   Flip  (Ctrl F)   Scale  ([ / ])\nBody tool:  Insert / Delete  Add or remove a vertebra\nCtrl D  Duplicate   Ctrl P  Save part\nSpark  Copy, separate or join",
         StudioTab::Paint if game.is_some_and(|m| m.rules.palette.is_some()) =>
             "PAINT\nChoose which color to change in the top row.\nPick a replacement from the tray below.",
-        StudioTab::Paint => "PAINT\nChoose a brush, then a swatch.\nDrag over the body to paint.\n[  Smaller brush      ]  Larger brush\nUse Part Finish to recolor a part.",
+        StudioTab::Paint => "PAINT\nColors   Wheel, brightness and hex (Enter to apply)\nMaterials   Size, depth, gloss, roughness and wear\nPatterns   Presets, direction, width and spacing\nBrushes   Drag on the body. Swap edits the other color.\nLayers   Pick a row. Eye hides it. Arrows move it.\n[  Smaller brush      ]  Larger brush\nUse Part Finish to recolor a part.",
         StudioTab::TestDrive => "TEST DRIVE\nClick a destination or use WASD.\nShift  Run     Space  Jump     P  Pause",
     };
     if let Some(menu) = game {
@@ -521,9 +517,13 @@ pub(super) fn input(
                 rgb.map(|v| (v as f32 * 255. * uv.x / peak as f32) as u8)
             }
         } else {
-            palette(uv.x, 1. - uv.y, 1.)
+            let peak = rgb.into_iter().max().unwrap_or(255);
+            wheel(uv, if peak == 0 { 1. } else { peak as f32 / 255. })
         };
         if !click {
+            if released {
+                state.tools.kit.remember(rgb);
+            }
             if paint_target(&state, &bp.blueprint).is_some_and(|current| current != rgb) {
                 paint_color(&mut state, &mut bp, &mut history, rgb, false);
             }
@@ -533,6 +533,7 @@ pub(super) fn input(
     } else if !click {
         return;
     }
+    state.tools.kit.hex = None;
     state.tools.category_open = false;
     if matches!(action, Act::Tool(Cmd::Categories)) {
         hud.flyout_until = now + 0.18;
@@ -676,7 +677,15 @@ pub(super) fn render(
             }
             let parent = e.id();
             hud.cells.push(parent);
-            if let Some(Art::Name(value)) = &cell.art {
+            if let Some(Art::Label(value)) = &cell.art {
+                commands.spawn((
+                    Text::new(value.clone()),
+                    TextFont::from(fonts.bold.clone()).with_font_size(16. * s),
+                    TextColor(rgb(theme.text)),
+                    Pickable::IGNORE,
+                    ChildOf(parent),
+                ));
+            } else if let Some(Art::Name(value)) = &cell.art {
                 commands.spawn((
                     Text::new(value.clone()),
                     TextFont::from(fonts.regular.clone()).with_font_size(21. * s),
@@ -716,13 +725,20 @@ pub(super) fn render(
                     ChildOf(parent),
                 ));
             } else if let Some(key) = &cell.art {
-                let art = match key {
+                let mut art = match key {
                     Art::Glyph(name) => skin.node(name, rgb(theme.text), &mut images),
                     Art::Part(id) if state.tools.shelf.item(id).is_none() && registry.catalog.get(id).is_none() => {
                         skin.node("cube", rgb(theme.text), &mut images)
                     }
                     _ => ImageNode::new(artwork.handle(key, &registry, &state.tools.shelf, &mut images)),
                 };
+                if matches!(key, Art::Value) {
+                    art.image_mode = bevy::ui::widget::NodeImageMode::Stretch;
+                    if let Some([r, g, b]) = paint_target(&state, &bp.blueprint) {
+                        let hsv = Hsva::from(Color::srgb_u8(r, g, b));
+                        art.color = Color::hsv(hsv.hue, hsv.saturation, 1.);
+                    }
+                }
                 let drawn = art_size(key, cell.shape, r, s);
                 commands.spawn((
                     art,
@@ -735,6 +751,34 @@ pub(super) fn render(
                     Pickable::IGNORE,
                     ChildOf(parent),
                 ));
+                if matches!(key, Art::Spectrum | Art::Value) {
+                    if let Some([r, g, b]) = paint_target(&state, &bp.blueprint) {
+                        let hsv = Hsva::from(Color::srgb_u8(r, g, b));
+                        let angle = -hsv.hue.to_radians();
+                        let offset = if *key == Art::Spectrum {
+                            Vec2::from_angle(angle) * hsv.saturation * drawn.x * 0.5
+                        } else {
+                            Vec2::X * (hsv.value - 0.5) * drawn.x
+                        };
+                        let side = 13. * s;
+                        commands.spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: px((cell.rect.width() - side) * 0.5 + offset.x - border),
+                                top: px((cell.rect.height() - side) * 0.5 + offset.y - border),
+                                width: px(side),
+                                height: px(side),
+                                border: UiRect::all(px(2. * s)),
+                                border_radius: BorderRadius::MAX,
+                                ..default()
+                            },
+                            BorderColor::all(Color::WHITE),
+                            BackgroundColor(Color::srgb_u8(r, g, b)),
+                            Pickable::IGNORE,
+                            ChildOf(parent),
+                        ));
+                    }
+                }
                 if cell.shape == Shape::Category {
                     // The chevron belongs to the pill, so the whole capsule is one
                     // hit target with one hover frame.
@@ -966,6 +1010,15 @@ mod tests {
     }
 
     #[test]
+    fn wheel_marker_points_to_the_selected_hue() {
+        for [r, g, b] in [[255, 0, 0], [0, 255, 0], [0, 0, 255], [171, 73, 38], [118, 118, 171], [85; 3]] {
+            let hsv = Hsva::from(Color::srgb_u8(r, g, b));
+            let uv = Vec2::splat(0.5) + Vec2::from_angle(-hsv.hue.to_radians()) * hsv.saturation * 0.5;
+            assert_eq!(wheel(uv, hsv.value), [r, g, b]);
+        }
+    }
+
+    #[test]
     fn slider_uv_matches_drawn_gradient_rect() {
         let cell = |w: f32, h: f32, art| Cell {
             rect: Rect::new(100., 50., 100. + w, 50. + h),
@@ -991,9 +1044,9 @@ mod tests {
         assert_eq!(ends, [0, 255]);
         for s in [0.34, 1., 2.5] {
             for (w, h, art) in [
-                (39., 45., Art::Surface(0)),
+                (39., 45., Art::Surface(0, [170, 80, 60])),
                 (46., 45., Art::Ball(0)),
-                (59., 49., Art::Pattern(0)),
+                (59., 49., Art::Pattern(0, [[150, 100, 90]; 3])),
                 (249., 34., Art::Value),
             ] {
                 let c = cell(w * s, h * s, art);

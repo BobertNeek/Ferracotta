@@ -35,6 +35,8 @@ struct FurVertexOutput {
     @location(7) local_flow: vec3<f32>,
 }
 
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> tips: vec4<f32>;
+
 fn unit(v: vec3<f32>) -> vec3<f32> {
     return v * inverseSqrt(max(dot(v, v), 1e-8));
 }
@@ -180,7 +182,7 @@ fn fragment(in: FurVertexOutput, @builtin(front_facing) is_front: bool) -> Fragm
 
     // Crisp tapered hair tips with tight alpha transition so locks read as real fur, never mist.
     let threshold = pow(layer, 0.86) * mix(0.96, 0.58, density);
-    let coverage = smoothstep(threshold - 0.042, threshold + 0.034, strand_height);
+    let coverage = smoothstep(threshold - 0.068, threshold + 0.045, strand_height);
     if coverage < 0.16 {
         discard;
     }
@@ -194,7 +196,8 @@ fn fragment(in: FurVertexOutput, @builtin(front_facing) is_front: bool) -> Fragm
     // Deepen valleys between overlapping fur locks so every combed tuft has crisp 3D depth.
     let lock_relief = mix(0.87, 1.10, smoothstep(0.18, 0.88, s_lock.a * 0.70 + s_macro.a * 0.30));
     let lock_tone = mix(0.84, 1.12, s_lock.g);
-    let base_rgb = warm_root * tip_lift * lock_relief * lock_tone;
+    let tip_mask = smoothstep(0.45, 0.98, layer + (s_macro.g - 0.5) * 0.48);
+    let base_rgb = mix(warm_root * tip_lift, tips.rgb, tip_mask * mix(0.045, 0.64, feather_mode)) * lock_relief * lock_tone;
 
     // Perturb shading normal across each lock's cross-slope so front-facing fur locks catch directional light!
     let world_comb = unit(in.comb);

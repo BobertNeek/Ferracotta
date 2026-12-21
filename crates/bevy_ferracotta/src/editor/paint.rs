@@ -18,6 +18,8 @@ fn sample(mesh: &Mesh, point: Vec3) -> Option<[u8; 3]> {
 pub(super) struct BrushGesture {
     active: bool,
     started: bool,
+    first: usize,
+    elapsed: f32,
 }
 
 impl BrushGesture {
@@ -26,6 +28,7 @@ impl BrushGesture {
         if !pressed || just_pressed {
             self.active = just_pressed && pressed && canvas;
             self.started = false;
+            self.elapsed = 0.;
         }
     }
 }
@@ -40,35 +43,65 @@ fn stroke(
 ) {
     let t = &mut state.tools;
     let Some(kind) = t.brush else { return };
+    let id = t.kit.layer;
+    if bp.blueprint.design.style.hidden[id] {
+        t.notice = Some("Show the selected layer before painting".into());
+        return;
+    }
+    let kind = match kind {
+        BrushKind::Airbrush(_) => BrushKind::Airbrush(t.kit.hardness),
+        BrushKind::Material(m, _) => BrushKind::Material(m, t.kit.hardness),
+        BrushKind::Erase(_) => BrushKind::Erase(t.kit.hardness),
+        other => other,
+    };
+    let spray = matches!(kind, BrushKind::Airbrush(_)) && !t.kit.gradient;
+    if t.kit.opacity == 0 || (spray && t.kit.flow == 0) {
+        return;
+    }
     let prev = t.last_stamp.unwrap_or(position);
     let distance = prev.distance(position);
     let stride = t.radius * 0.22;
-    if t.last_stamp.is_some() && distance < stride {
+    if t.last_stamp.is_some() && distance < stride && !(spray && gesture.elapsed >= 0.065) {
         return;
     }
-    if bp.blueprint.design.paint.len() >= ferracotta_core::MAX_STAMPS {
+    if bp.blueprint.design.stamp_count() >= ferracotta_core::MAX_STAMPS {
         t.notice = Some("Brush history full • Undo or clear strokes to continue".into());
         return;
     }
     if !gesture.started {
         history.push(bp.blueprint.clone());
         gesture.started = true;
+        gesture.first = bp.blueprint.design.layer(id).len();
     }
+    gesture.elapsed = 0.;
+    let strength = t.kit.opacity as f32 * 0.01 * if spray { t.kit.flow as f32 * 0.01 } else { 1. };
     let count = ((distance / stride).ceil() as usize).clamp(1, 24);
     for step in 1..=count {
-        if bp.blueprint.design.paint.len() >= ferracotta_core::MAX_STAMPS {
+        if bp.blueprint.design.stamp_count() >= ferracotta_core::MAX_STAMPS {
             t.notice = Some("Brush history full • Undo or clear strokes to continue".into());
             break;
         }
-        bp.blueprint.design.paint.push(ferracotta_core::Stamp {
+        bp.blueprint.design.layer_mut(id).push(ferracotta_core::Stamp {
             center: prev.lerp(position, step as f32 / count as f32).to_array(),
             angle,
             kind,
             radius: t.radius,
             rgb: t.paint,
-            strength: 0.94,
+            strength,
             bilateral: t.brush_pair,
         });
+    }
+    // Recompute only this stroke so the two endpoint colors span the full drag.
+    if t.kit.gradient && matches!(kind, BrushKind::Airbrush(_)) {
+        let layer = bp.blueprint.design.layer_mut(id);
+        let start = gesture.first.min(layer.len());
+        let stamps = &mut layer[start..];
+        let end = stamps.len().saturating_sub(1).max(1) as f32;
+        for (i, s) in stamps.iter_mut().enumerate() {
+            s.rgb = std::array::from_fn(|k| {
+                math::lerp(t.paint[k] as f32, t.kit.end[k] as f32, i as f32 / end).round() as u8
+            });
+        }
     }
     t.last_stamp = Some(position);
     bp.mark_dirty();
@@ -81,7 +114,7 @@ pub(super) fn paint(
     surfaces: Query<(&GlobalTransform, &Mesh3d)>,
     mut actor: Query<&mut CreatureBlueprintComponent, With<StudioCreatureRoot>>,
     mut gizmos: Gizmos<game::Guides>,
-    mut gesture: Local<BrushGesture>,
+    (mut gesture, time): (Local<BrushGesture>, Option<Res<Time>>),
 ) {
     let canvas = state.active_tab == StudioTab::Paint
         && !state.tools.over_ui
@@ -146,7 +179,7 @@ pub(super) fn paint(
         return;
     }
     let n = hit.normal.normalize_or(Vec3::Y);
-    let color = if brush == BrushKind::Color {
+    let color = if matches!(brush, BrushKind::Color | BrushKind::Airbrush(_)) {
         let [r, g, b] = state.tools.paint;
         Color::srgb_u8(r, g, b)
     } else {
@@ -155,6 +188,7 @@ pub(super) fn paint(
     let center = hit.point + n * 0.024;
     gizmos.circle(Isometry3d::new(center, Quat::from_rotation_arc(Vec3::Z, n)), state.tools.radius, color);
     if gesture.active {
+        gesture.elapsed += time.as_ref().map_or(0., |t| t.delta_secs());
         let normal = tf.rotation().inverse() * n;
         let movement = local - state.tools.last_stamp.unwrap_or(local);
         let base = Vec3::new(local.x.signum() * 0.12, -0.86, 0.52);
@@ -186,7 +220,7 @@ fn a_whole_stroke_uses_one_undo_and_mirrors_only_when_requested() {
         }
         stroke(&mut gesture, &mut state, &mut history, &mut bp, Vec3::new(0.1, 0.4 + i as f32 * 0.021, 0.), 0.);
     }
-    assert!(bp.blueprint.design.paint.len() >= 8);
+    assert!(bp.blueprint.design.stamp_count() >= 8);
     let mut mesh = ferracotta_core::BakedMesh::empty();
     mesh.positions = vec![[0.1, 0.4, 0.], [-0.1, 0.4, 0.], [0.3, 0.4, 0.]];
     mesh.colors = vec![[1.; 4]; 3];
@@ -299,4 +333,33 @@ fn clicking_non_body_part_with_brush_emits_notice_without_painting() {
     assert!(hit_notice, "clicking an attached part with a brush should emit the Part Finish notice");
     assert!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.design.paint.is_empty());
     assert!(w.resource::<StudioHistory>().undo_stack.is_empty());
+}
+
+#[test]
+fn gradient_and_material_paint_survive_cards_and_undo() {
+    let mut state = StudioState::initial(PathBuf::new());
+    state.tools.kit.layer = 2;
+    state.tools.kit.gradient = true;
+    state.tools.brush = Some(BrushKind::Airbrush(20));
+    state.tools.paint = [245, 15, 20];
+    state.tools.kit.end = [15, 80, 255];
+    let mut history = StudioHistory::default();
+    let mut bp = CreatureBlueprintComponent::new(CreatureBlueprint::default());
+    let original = bp.blueprint.clone();
+    let mut gesture = BrushGesture::default();
+    stroke(&mut gesture, &mut state, &mut history, &mut bp, Vec3::ZERO, 0.);
+    stroke(&mut gesture, &mut state, &mut history, &mut bp, Vec3::Y * 0.25, 0.);
+    let marks = bp.blueprint.design.layer(2);
+    assert_eq!(marks.first().unwrap().rgb, state.tools.paint);
+    assert_eq!(marks.last().unwrap().rgb, state.tools.kit.end);
+    assert!(marks.len() > 4);
+    assert_eq!(history.undo_stack.len(), 1);
+    state.tools.kit.gradient = false;
+    state.tools.brush = Some(BrushKind::Material(SurfaceTexture::Metal, 50));
+    state.tools.last_stamp = None;
+    stroke(&mut BrushGesture::default(), &mut state, &mut history, &mut bp, Vec3::Y * 0.6, 0.);
+    let card = encode_card(&bp.blueprint).unwrap();
+    assert_eq!(decode_card(&card).unwrap(), bp.blueprint);
+    let first = history.undo(bp.blueprint).unwrap();
+    assert_eq!(history.undo(first).unwrap(), original);
 }

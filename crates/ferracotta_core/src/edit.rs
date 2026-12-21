@@ -416,7 +416,7 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                 set(&mut c.belly_patch, belly_patch);
             }
             Edit::Paint { stamp } => self.bp.design.paint.push(stamp),
-            Edit::ClearPaint => self.bp.design.paint.clear(),
+            Edit::ClearPaint => self.bp.design.clear_paint(),
         }
         self.bp.validate().map_err(|e| e.to_string())?;
         self.aliases.retain(|_, id| self.bp.attachments.iter().any(|a| a.id == *id));

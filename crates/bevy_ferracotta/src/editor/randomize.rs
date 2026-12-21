@@ -16,6 +16,9 @@ pub(super) fn roll(history: &mut StudioHistory, current: &mut CreatureBlueprint,
     let mut rng = math::SplitMix64::new(seed);
     let mut next = reshape(&original, &mut rng);
     recolor(&mut next.coat, current.coat.primary_rgb, &mut rng);
+    let picked = palette::colors(&next.coat);
+    next.coat = current.coat;
+    palette::set_colors(&mut next.coat, picked, current.design.style.locks);
     history.push(std::mem::replace(current, next));
     history.variation = Some(Variation { original, result: current.digest() });
 }
@@ -45,7 +48,7 @@ fn reshape(base: &CreatureBlueprint, rng: &mut math::SplitMix64) -> CreatureBlue
     if !matches!(base.core, BodyCore::SdfSpine { .. })
         || base.design.source.is_some()
         || !base.design.regions.is_empty()
-        || !base.design.paint.is_empty()
+        || base.design.stamp_count() > 0
         || base.attachments.iter().any(|a| a.design.source.is_some())
     {
         return base.clone();

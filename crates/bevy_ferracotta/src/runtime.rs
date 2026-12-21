@@ -22,8 +22,8 @@ use ferracotta_core::{
 use crate::{
     mesh_convert::CreatureMeshCache,
     textures::{
-        create_fur_shell_material, create_surface_material, install_surface_materials, CreatureFurShellMaterial,
-        CreatureSurfaceMaterial, CreatureTextureLibrary, FUR_SHELL_LAYERS,
+        create_fur_shell_material, install_surface_materials, CreatureFurShellMaterial, CreatureSurfaceMaterial,
+        CreatureTextureLibrary, FUR_SHELL_LAYERS,
     },
 };
 

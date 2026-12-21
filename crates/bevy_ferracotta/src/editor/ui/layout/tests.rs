@@ -528,6 +528,13 @@ fn studio_buttons_are_reachable_at_small_tall_and_wide_window_sizes() {
                 check(&state);
             }
         }
+        state.tools.part_paint = false;
+        state.tools.brush = None;
+        for page in [palette::Page::Patterns, palette::Page::Materials, palette::Page::Brushes] {
+            state.tools.kit.page = page;
+            check(&state);
+        }
+        state.tools.kit.page = palette::Page::Colors;
         state.active_tab = StudioTab::TestDrive;
         check(&state);
     }
@@ -782,4 +789,42 @@ fn confirm_autogen_modal_reaches_both_buttons_across_window_sizes() {
             }
         }
     }
+}
+
+#[test]
+fn paint_tabs_apply_surface_pattern_layers_and_color_locks() {
+    use crate::editor::palette::{Action as P, Knob, Page};
+    let (mut app, win, actor, _) = crate::editor::tests::pointer_fixture();
+    let w = app.world_mut();
+    w.init_resource::<Time<Real>>();
+    let click = |w: &mut World, action| press(w, actor, win, action);
+    let kit = |p| tool(Cmd::Paint(p));
+    let get = |w: &World| w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    click(w, Act::SwitchTab(StudioTab::Paint));
+    let start = get(w);
+    click(w, kit(P::Lock(0)));
+    click(w, kit(P::Harmony));
+    click(w, kit(P::Daylight));
+    assert_eq!(w.resource::<StudioState>().tools.light, 3);
+    click(w, kit(P::Page(Page::Materials)));
+    click(w, Act::SetSurface(SurfaceTexture::Metal));
+    click(w, kit(P::Adjust(Knob::Gloss, 1)));
+    assert_eq!(get(w).design.style.finishes[SurfaceTexture::Metal as usize].gloss, 1);
+    click(w, kit(P::Page(Page::Patterns)));
+    click(w, Act::ApplyTheme(1));
+    assert_eq!(get(w).coat.primary_rgb, start.coat.primary_rgb);
+    click(w, kit(P::Anatomy));
+    assert_eq!(get(w).coat.pattern, CoatPattern::Mask);
+    click(w, kit(P::Page(Page::Brushes)));
+    click(w, kit(P::Gradient));
+    click(w, kit(P::Layer(2)));
+    click(w, kit(P::Move(1)));
+    click(w, kit(P::Visible(1)));
+    assert_eq!(get(w).design.style.order, [0, 1, 3, 2]);
+    assert!(get(w).design.style.hidden[1]);
+    click(w, Act::SwitchTab(StudioTab::Sculpt));
+    click(w, Act::MutateSlight);
+    assert_eq!(start.coat.primary_rgb, get(w).coat.primary_rgb);
+    assert_eq!(get(w).coat.surface, COAT_THEMES[1].coat.surface);
+    assert!(get(w).validate().is_ok());
 }

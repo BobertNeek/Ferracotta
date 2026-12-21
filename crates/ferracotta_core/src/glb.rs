@@ -152,6 +152,7 @@ impl Scene {
             0.15
         } else {
             match surface {
+                SurfaceTexture::Metal => 0.31,
                 SurfaceTexture::Slime => 0.19,
                 SurfaceTexture::Crystal => 0.23,
                 SurfaceTexture::Chitin => 0.36,
@@ -181,7 +182,7 @@ impl Scene {
             let heat = [[0., 0., 0.], [0.39, 0.041, 0.004], [1., 0.24, 0.007], [1., 0.67, 0.078]][band];
             let suffix = ["", " embers", " flame", " hot core"][band];
             self.materials.push(json!({"name":format!("{name} • {surface:?}{suffix}"),"doubleSided":true,
-                "emissiveFactor":heat, "pbrMetallicRoughness":{"metallicFactor":0.0,"roughnessFactor":rough}}));
+                "emissiveFactor":heat, "pbrMetallicRoughness":{"metallicFactor":if surface==SurfaceTexture::Metal{0.94}else{0.0},"roughnessFactor":rough}}));
             primitives.push(json!({"attributes":{"POSITION":pos,"NORMAL":norm,"COLOR_0":color,
                 "JOINTS_0":js,"WEIGHTS_0":ws},"indices":tris,"material":index}));
         }

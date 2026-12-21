@@ -8,13 +8,14 @@ use bevy::{
 #[derive(Component)]
 pub(super) struct Stage(f32);
 #[derive(Component)]
-pub(super) struct Key;
+pub(super) struct Key(pub usize);
 #[derive(Component)]
 pub(super) struct Hearth;
 
 /// One warm bounce light for the studio subject. It follows the actual
 /// socket, even after a mirror or a drag. Hosts own their lights.
 pub(super) fn firelight(
+    state: Res<StudioState>,
     creature: Query<
         (&CreatureBlueprintComponent, &crate::runtime::CreatureVisualRig, &CreatureAnimationDriver),
         With<StudioCreatureRoot>,
@@ -23,6 +24,10 @@ pub(super) fn firelight(
     mut hearth: Query<(&mut PointLight, &mut Transform), With<Hearth>>,
 ) {
     let Ok((mut light, mut tf)) = hearth.single_mut() else { return };
+    if state.tools.light == 3 {
+        light.intensity = 0.;
+        return;
+    }
     let Some((affine, time)) = creature.single().ok().and_then(|(bp, rig, driver)| {
         let a = bp.blueprint.attachments.iter().find(|a| a.part_id == "shell-kiln")?;
         let (_, _, pose) = pieces
@@ -40,7 +45,7 @@ pub(super) fn firelight(
     tf.translation = affine.transform_point3(Vec3::new(0., -0.073, 0.152));
 }
 #[derive(Component)]
-pub(super) struct Backdrop(pub [Handle<StandardMaterial>; 3]);
+pub(super) struct Backdrop(pub [Handle<StandardMaterial>; 4]);
 
 pub(super) mod contact;
 mod finish;
@@ -64,7 +69,7 @@ pub(super) fn setup(
     ));
     commands.spawn((
         game::Owned,
-        Key,
+        Key(0),
         bevy::light::CascadeShadowConfigBuilder {
             num_cascades: 3,
             first_cascade_far_bound: 3.9,
@@ -82,6 +87,7 @@ pub(super) fn setup(
     ));
     commands.spawn((
         game::Owned,
+        Key(1),
         // Limit the rim to the visible silhouette. Without occlusion a
         // back light also reaches the inside of an almost closed mouth.
         bevy::light::CascadeShadowConfigBuilder {
@@ -102,6 +108,7 @@ pub(super) fn setup(
     ));
     commands.spawn((
         game::Owned,
+        Key(2),
         DirectionalLight { illuminance: 1980., color: Color::srgb(0.97, 0.883, 0.774), ..default() },
         Transform::from_xyz(-2.4, 1.65, -3.6).looking_at(Vec3::Y * 0.7, Vec3::Y),
     ));

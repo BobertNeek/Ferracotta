@@ -338,7 +338,7 @@ pub fn analyze_morphology(blueprint: &CreatureBlueprint, catalog: &PartCatalog) 
         SurfaceTexture::SmoothSkin | SurfaceTexture::Slime => 0.50,
         SurfaceTexture::Scales => 0.34,
         SurfaceTexture::Chitin | SurfaceTexture::Crystal => 0.18,
-        SurfaceTexture::Pebbled | SurfaceTexture::Bark | SurfaceTexture::Terracotta => 0.14,
+        SurfaceTexture::Pebbled | SurfaceTexture::Bark | SurfaceTexture::Terracotta | SurfaceTexture::Metal => 0.14,
         SurfaceTexture::Fur | SurfaceTexture::Woolly | SurfaceTexture::Feathery => 0.08,
     };
     let swim_raw = skin_hydro + aquatic_propulsion_raw + if leg_count == 0 { 0.40 } else { 0.0 };

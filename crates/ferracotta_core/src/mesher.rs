@@ -7,7 +7,7 @@ use std::f32::consts::{PI, TAU};
 
 use crate::blueprint::{CoatAppearance, CoatPattern, CreatureBlueprint, EndEffectorKind, LimbChain, PartRole};
 use crate::math::{
-    add, basis_from_forward, cross, len, lerp, lerp3, max3, min3, normalize_or, rgb_u8_to_srgb_f32, scale, sub,
+    add, basis_from_forward, cross, dot, len, lerp, lerp3, max3, min3, normalize_or, rgb_u8_to_srgb_f32, scale, sub,
 };
 use crate::sdf::SpineSdf;
 
@@ -175,6 +175,16 @@ pub fn bake_body_mesh(blueprint: &CreatureBlueprint, config: MeshConfig) -> Bake
     } else {
         bake_sdf_surface_nets(&sdf, &blueprint.coat, config)
     };
+    if let Some(source) = &blueprint.design.source {
+        if blueprint.design.style.has_pattern_edits() {
+            source.colorize_styled(&mut baked, &blueprint.coat, &blueprint.design.style);
+        }
+    } else if blueprint.design.style.has_pattern_edits() {
+        for (i, color) in baked.colors.iter_mut().enumerate() {
+            *color =
+                blueprint.design.style.color(&blueprint.coat, baked.positions[i], baked.normals[i], baked.uvs[i][1]);
+        }
+    }
     let patches = mask_patches(blueprint, &sdf);
     apply_mask(&patches, &blueprint.coat, &mut baked);
     blueprint.design.apply_paint(&mut baked);
@@ -421,6 +431,35 @@ pub fn bake_sdf_surface_nets(sdf: &SpineSdf, coat: &CoatAppearance, config: Mesh
 
 /// Evaluate organic coat vertex color from `CoatAppearance`, local surface position, normal, and spine `u`.
 pub fn evaluate_coat_color(coat: &CoatAppearance, pos: [f32; 3], normal: [f32; 3], spine_u: f32) -> [f32; 4] {
+    pattern_color(coat, pos, normal, spine_u, [1., 0., 0.])
+}
+
+impl crate::PaintStyle {
+    pub fn has_pattern_edits(&self) -> bool {
+        self.spacing != 0 || self.width != 0 || self.direction != 0
+    }
+    pub fn color(&self, coat: &CoatAppearance, pos: [f32; 3], normal: [f32; 3], spine_u: f32) -> [f32; 4] {
+        pattern_color(
+            coat,
+            pos,
+            normal,
+            spine_u,
+            [
+                2f32.powf(-self.spacing as f32 / 5.),
+                self.width as f32 * 0.04,
+                self.direction as f32 * std::f32::consts::PI / 12.,
+            ],
+        )
+    }
+}
+
+fn pattern_color(
+    coat: &CoatAppearance,
+    pos: [f32; 3],
+    normal: [f32; 3],
+    spine_u: f32,
+    [freq, width, angle]: [f32; 3],
+) -> [f32; 4] {
     let smoothstep = |edge0: f32, edge1: f32, x: f32| -> f32 {
         let t = ((x - edge0) / (edge1 - edge0).max(1.0e-5)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
@@ -448,6 +487,9 @@ pub fn evaluate_coat_color(coat: &CoatAppearance, pos: [f32; 3], normal: [f32; 3
         0.0
     };
 
+    let (sin, cos) = angle.sin_cos();
+    let axis = spine_u * cos + pos[0] * sin;
+    let [x, y, z] = [pos[0] * cos - pos[1] * sin, pos[1] * cos + pos[0] * sin, pos[2]].map(|v| v * freq);
     let mark_mask = match coat.pattern {
         CoatPattern::Solid => 0.0,
         CoatPattern::BellyFade => {
@@ -456,39 +498,41 @@ pub fn evaluate_coat_color(coat: &CoatAppearance, pos: [f32; 3], normal: [f32; 3
             dorsal * density * 0.48
         }
         CoatPattern::Striped => {
-            let wave = ((spine_u * 18.0 + pos[0].abs() * 5.0).sin() * 0.5 + 0.5).powf(2.0);
+            let wave = ((axis * freq * 18.0 + x.abs() * 5.0).sin() * 0.5 + 0.5).powf(2.0);
             let dorsal_bias = (0.35 + 0.65 * normal[1].max(0.0)).clamp(0.0, 1.0);
-            let threshold = 1.0 - density * 0.72;
+            let threshold = (1.0 - density * 0.72 - width).clamp(0.02, 1.);
             ((wave - threshold) / (1.0 - threshold).max(0.08)).clamp(0.0, 1.0) * dorsal_bias
         }
         CoatPattern::Spotted => {
-            let fx = (pos[0] * 14.0).sin();
-            let fy = (pos[1] * 14.0).cos();
-            let fz = (pos[2] * 14.0).sin();
+            let fx = (x * 14.0).sin();
+            let fy = (y * 14.0).cos();
+            let fz = (z * 14.0).sin();
             let spot = (fx * fy * fz * 0.5 + 0.5).clamp(0.0, 1.0);
-            let threshold = 0.85 - density * 0.45;
+            let threshold = (0.85 - density * 0.45 - width).clamp(0.05, 0.98);
             ((spot - threshold) / (1.0 - threshold).max(0.08)).clamp(0.0, 1.0)
         }
         CoatPattern::Saddle => {
-            let mid = (1.0 - ((spine_u - 0.48).abs() * 3.0)).clamp(0.0, 1.0);
+            let mid = (1.0 - ((axis - 0.48).abs() * freq * (3.0 - width * 5.))).clamp(0.0, 1.0);
             let top = (normal[1] * 0.9 + 0.25).clamp(0.0, 1.0);
             mid * top * (0.35 + 0.65 * density)
         }
         CoatPattern::Banded => {
-            let ring = (spine_u * (7.0 + density * 9.0) * std::f32::consts::TAU).sin();
-            let sharp = ((ring + 0.15) * 4.0).clamp(0.0, 1.0);
+            let ring = (axis * freq * (7.0 + density * 9.0) * std::f32::consts::TAU).sin();
+            let sharp = ((ring + 0.15 + width * 2.) * 4.0).clamp(0.0, 1.0);
             sharp * (0.45 + 0.55 * density)
         }
         CoatPattern::Dappled => {
-            let a = ((pos[0] * 22.0 + pos[2] * 9.0).sin() * (pos[1] * 22.0 - pos[2] * 13.0).cos()).abs();
+            let a = ((x * 22.0 + z * 9.0).sin() * (y * 22.0 - z * 13.0).cos()).abs();
             let dorsal = (normal[1] * 0.8 + 0.35).clamp(0.0, 1.0);
-            let thresh = 0.72 - density * 0.40;
+            let thresh = (0.72 - density * 0.40 - width).clamp(0., 0.98);
             ((a - thresh) / (1.0 - thresh).max(0.08)).clamp(0.0, 1.0) * dorsal
         }
         CoatPattern::Mask => {
             // Dorsal cape. Face and limb markings follow the actual anchors.
             let shoulder = 1. - smoothstep(0.065, 0.175, (spine_u - 0.51).abs());
-            shoulder * smoothstep(-0.62, 0.22, normal[2] + normal[0].abs() * 0.36) * (0.7 + 0.3 * density)
+            let dorsal = (normal[1].max(0.) * 0.7 + normal[2].max(0.) * 0.55).min(1.);
+            (shoulder * smoothstep(-0.62, 0.22, normal[2] + normal[0].abs() * 0.36) * (0.7 + 0.3 * density))
+                .max(dorsal * density * 0.6)
         }
     };
 
@@ -1493,6 +1537,35 @@ pub fn bake_attached_limb(
 ) -> (BakedMesh, Option<[[f32; 3]; 2]>) {
     let profile = part.design.tip_profile.as_deref().unwrap_or(&part.part_id);
     let mut mesh = bake_limb_with_tip(&part.part_id, profile, joints, chain, size, coat);
+    if coat.pattern == CoatPattern::Mask && part.design.pigment.is_none() && joints.len() > 1 {
+        let distal = (joints.len() - 1) as f32;
+        for ((color, indices), weights) in mesh.colors.iter_mut().zip(&mesh.joint_indices).zip(&mesh.joint_weights) {
+            let t = indices.iter().zip(weights).map(|(&i, &w)| i as f32 * w).sum::<f32>() / distal;
+            let shade = 1. - 0.4 * ((t - 0.42) / 0.58).clamp(0., 1.);
+            for channel in &mut color[..3] {
+                *channel *= shade;
+            }
+        }
+    }
+    // Soft bands at the actual elbow and knee bends, fixed in bind space.
+    if coat.surface == crate::SurfaceTexture::SmoothSkin && joints.len() > 2 {
+        for (i, &joint) in joints[1..joints.len() - 1].iter().enumerate() {
+            let r = chain.segments.get(i).map_or(0.06, |segment| segment.end_radius * size).max(0.005);
+            let a = normalize_or(sub(joints[i], joint), [0., 1., 0.]);
+            let b = normalize_or(sub(joints[i + 2], joint), [0., -1., 0.]);
+            let bend = normalize_or(add(a, b), [0., 0., 1.]);
+            let axis = normalize_or(sub(a, b), a);
+            for (p, color) in mesh.positions.iter().zip(&mut mesh.colors) {
+                let delta = scale(sub(*p, joint), 1. / r);
+                let front = dot(delta, bend).clamp(0., 1.);
+                let crease = (dot(delta, axis) * 10.).cos().max(0.).powi(3);
+                let gain = 1. - 0.18 * front * crease * (1. - dot(delta, delta) / 4.).max(0.);
+                for c in &mut color[..3] {
+                    *c *= gain;
+                }
+            }
+        }
+    }
     let mut pivots = bind_grip(&mut mesh, joints, chain, size);
     if let (Some(tip), Some(&origin)) = (part.design.tip_transform, joints.last()) {
         let q = tip.rotation(mirrored);

@@ -201,6 +201,9 @@ fn evaluate(bp: &CreatureBlueprint) -> Option<Surface> {
     }
     let sdf = SpineSdf::from_blueprint_spine_only(bp);
     let mut mesh = src.bake(sdf.nodes(), &bp.coat);
+    if bp.design.style.has_pattern_edits() {
+        src.colorize_styled(&mut mesh, &bp.coat, &bp.design.style);
+    }
     if mesh.is_empty() {
         return None;
     }

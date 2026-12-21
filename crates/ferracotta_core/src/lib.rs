@@ -7,7 +7,8 @@ pub use classification::{PartCategory, PartTag};
 pub mod design;
 pub mod edit;
 pub use design::{
-    AttachmentFrame, BodyDesign, BrushKind, FinishMask, PartDesign, SourceMesh, Stamp, MAX_SOURCE_VERTICES, MAX_STAMPS,
+    AttachmentFrame, BodyDesign, BrushKind, FinishMask, FinishSettings, PaintStyle, PartDesign, SourceMesh, Stamp,
+    MAX_SOURCE_VERTICES, MAX_STAMPS,
 };
 pub mod genetics;
 pub mod glb;

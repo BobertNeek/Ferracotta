@@ -320,7 +320,10 @@ impl Menu {
                 | C::MirrorAcross
                 | C::Categories
                 | C::Browse(_) => self.rules.build,
-                C::Brush(_)
+                C::Paint(palette::Action::Save | palette::Action::Recall(_)) => false,
+                C::Paint(palette::Action::Daylight) => self.rules.lighting,
+                C::Paint(_)
+                | C::Brush(_)
                 | C::BrushSize(_)
                 | C::PartPaint
                 | C::PickColor

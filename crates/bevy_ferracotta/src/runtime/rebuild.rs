@@ -13,16 +13,18 @@ pub(super) enum Finish {
     Hard(Handle<StandardMaterial>),
 }
 
-type ShellKey = (SurfaceTexture, u32, bool, [u32; 32]);
+type Finishes = [ferracotta_core::FinishSettings; 12];
+type ShellKey = (SurfaceTexture, u32, bool, [u32; 32], [u8; 3], ferracotta_core::FinishSettings);
 
 #[derive(Resource, Default)]
 pub(super) struct Materials {
-    surface: HashMap<(SurfaceTexture, u32), Handle<CreatureSurfaceMaterial>>,
+    surface: HashMap<(SurfaceTexture, u32, Finishes), Handle<CreatureSurfaceMaterial>>,
     shell: HashMap<ShellKey, Option<Handle<CreatureFurShellMaterial>>>,
 }
 
 #[derive(SystemParam)]
 pub(super) struct Baker<'w, 's> {
+    finishes: Local<'s, Finishes>,
     commands: Commands<'w, 's>,
     library: Res<'w, CreatureTextureLibrary>,
     registry: Res<'w, CreaturePartRegistry>,
@@ -38,15 +40,14 @@ pub(super) struct Baker<'w, 's> {
 
 impl Baker<'_, '_> {
     fn surface(&mut self, c: &CoatAppearance) -> Finish {
-        let key = (c.surface, c.fur_fluff.to_bits());
+        let key = (c.surface, c.fur_fluff.to_bits(), *self.finishes);
         if self.palettes.surface.len() >= 128 {
             self.palettes.surface.clear();
         }
-        let mat = self
-            .palettes
-            .surface
-            .entry(key)
-            .or_insert_with(|| create_surface_material(c, &self.library, &mut self.surfaces));
+        let mat =
+            self.palettes.surface.entry(key).or_insert_with(|| {
+                crate::textures::styled_surface(c, &self.finishes, &self.library, &mut self.surfaces)
+            });
         Finish::Coat(mat.clone())
     }
     fn shell_material(
@@ -55,7 +56,15 @@ impl Baker<'_, '_> {
         clear: [Vec4; 8],
         instanced: bool,
     ) -> Option<Handle<CreatureFurShellMaterial>> {
-        let key = (c.surface, c.fur_fluff.to_bits(), instanced, std::array::from_fn(|i| clear[i / 4][i % 4].to_bits()));
+        let finish = self.finishes[c.surface as usize];
+        let key = (
+            c.surface,
+            c.fur_fluff.to_bits(),
+            instanced,
+            std::array::from_fn(|i| clear[i / 4][i % 4].to_bits()),
+            c.accent_rgb,
+            finish,
+        );
         if self.palettes.shell.len() >= 128 {
             self.palettes.shell.clear();
         }
@@ -64,8 +73,12 @@ impl Baker<'_, '_> {
             .entry(key)
             .or_insert_with(|| {
                 let handle = create_fur_shell_material(c, clear, &self.library, &mut self.furs)?;
+                let mat = &mut self.furs.get_mut(&handle)?.extension;
+                mat.fur_params.x *= 1. + finish.depth as f32 * 0.12;
+                mat.fur_params.y *= 2f32.powf(-finish.size as f32 / 4.);
+                mat.fur_style.z *= 1. + finish.gloss as f32 * 0.1;
                 if instanced {
-                    self.furs.get_mut(&handle)?.extension.fur_params.w = -(FUR_SHELL_LAYERS as f32);
+                    mat.fur_params.w = -(FUR_SHELL_LAYERS as f32);
                 }
                 Some(handle)
             })
@@ -387,9 +400,30 @@ pub(super) fn sync_creature_blueprints(
                 .map(|l| (Vec3::from_array(l.joints[1]) - Vec3::from_array(l.joints[0])).normalize_or(Vec3::NEG_Y))
                 .collect();
         }
+        *bake.finishes = bp.design.style.finishes;
         let finish = bake.surface(&bp.coat);
+        let mut loft = bp.coat;
+        if !crate::mesh_convert::lofted(loft.surface) {
+            let patch = bp
+                .design
+                .style
+                .order
+                .iter()
+                .rev()
+                .map(|&i| i as usize)
+                .filter(|&i| !bp.design.style.hidden[i])
+                .flat_map(|i| bp.design.layer(i).iter().rev())
+                .find_map(|s| match s.kind {
+                    ferracotta_core::BrushKind::Material(m, _) if crate::mesh_convert::lofted(m) => Some(m),
+                    _ => None,
+                });
+            if let Some(m) = patch {
+                loft.surface = m;
+                loft.fur_fluff = loft.fur_fluff.max(0.52);
+            }
+        }
         let fur =
-            if tier.layers() > 0 { bake.shell_material(&bp.coat, clearance(bp, &sdf, &pose), instanced) } else { None };
+            if tier.layers() > 0 { bake.shell_material(&loft, clearance(bp, &sdf, &pose), instanced) } else { None };
         bake.install(&mut piece, body, finish, fur, tier.layers(), instanced);
         let shared = piece.skin.as_ref().filter(|_| !regions.is_empty()).cloned();
         parts.insert(PartKey::Body, piece);

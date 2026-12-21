@@ -69,6 +69,7 @@ pub(super) enum Command {
     PartPaint,
     PickColor,
     CustomColor,
+    Paint(palette::Action),
     SetColor([u8; 3]),
     ClearPaint,
     StampPair,
@@ -108,6 +109,7 @@ pub(super) struct Tools {
     pub part_paint: bool,
     pub dropper: bool,
     pub picker: bool,
+    pub kit: palette::Kit,
     pub paint: [u8; 3],
     pub last_stamp: Option<Vec3>,
     pub pending: Option<FileAction>,
@@ -168,6 +170,7 @@ impl Default for Tools {
             part_paint: false,
             dropper: false,
             picker: false,
+            kit: default(),
             paint: [250, 246, 238],
             last_stamp: None,
             pending: None,
@@ -255,7 +258,7 @@ pub(super) fn apply(
         Finish(accept) => t.finish = Some(accept),
         QuickHelp => t.quick_help = !t.quick_help,
         Frame => t.frame = true,
-        Light => t.light = (t.light + 1) % 3,
+        Light => t.light = (t.light + 1) % 4,
         Plans => t.plans = !t.plans,
         Name => {
             t.rename = Some(entry::TextEntry::selected((), bp.blueprint.name.clone()));
@@ -381,7 +384,10 @@ pub(super) fn apply(
                 }
             }
         }
+        Paint(action) => palette::apply(action, state, history, bp),
         Brush(kind) => {
+            t.kit.gradient = false;
+            t.kit.page = if kind.is_some() { palette::Page::Brushes } else { palette::Page::Colors };
             t.brush = kind;
             t.part_paint = false;
             t.dropper = false;
@@ -389,6 +395,7 @@ pub(super) fn apply(
         }
         BrushSize(delta) => t.radius = (t.radius * delta).clamp(0.015, 0.42),
         PartPaint => {
+            t.kit.page = palette::Page::Colors;
             t.part_paint = !t.part_paint;
             t.brush = None;
             t.dropper = false;
@@ -398,6 +405,7 @@ pub(super) fn apply(
             t.picker = false;
         }
         CustomColor => {
+            t.kit.page = palette::Page::Colors;
             t.dropper = false;
             t.picker = !t.picker;
         }
@@ -419,11 +427,11 @@ pub(super) fn apply(
                 part.surface = None;
                 part.pigment = None;
             } else {
-                if bp.blueprint.design.paint.is_empty() {
+                if bp.blueprint.design.layer(t.kit.layer).is_empty() {
                     return;
                 }
                 history.push(bp.blueprint.clone());
-                bp.blueprint.design.paint.clear();
+                bp.blueprint.design.layer_mut(t.kit.layer).clear();
             }
             bp.mark_dirty();
         }
@@ -466,7 +474,7 @@ pub(super) fn advance(
         With<StudioCreatureRoot>,
     >,
     mut background: Query<(&stage::Backdrop, &mut MeshMaterial3d<StandardMaterial>)>,
-    mut key: Query<&mut DirectionalLight, With<stage::Key>>,
+    mut key: Query<(&stage::Key, &mut DirectionalLight)>,
 ) {
     let Ok((mut driver, mut tier, comp)) = subject.single_mut() else { return };
     for (bg, mut material) in &mut background {
@@ -474,9 +482,15 @@ pub(super) fn advance(
             material.0 = bg.0[state.tools.light].clone();
         }
     }
-    for mut light in &mut key {
-        let c = [Color::srgb(1., 0.883, 0.738), Color::srgb(1., 0.738, 0.555), Color::srgb(0.83, 0.972, 1.)]
-            [state.tools.light];
+    for (kind, mut light) in &mut key {
+        let c = match (state.tools.light, kind.0) {
+            (3, _) => Color::WHITE,
+            (_, 1) => Color::srgb(0.74, 0.79, 1.),
+            (_, 2) => Color::srgb(0.97, 0.883, 0.774),
+            (1, _) => Color::srgb(1., 0.738, 0.555),
+            (2, _) => Color::srgb(0.83, 0.972, 1.),
+            _ => Color::srgb(1., 0.883, 0.738),
+        };
         if light.color != c {
             light.color = c;
         }

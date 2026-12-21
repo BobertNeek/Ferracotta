@@ -52,6 +52,7 @@ pub(super) fn backdrop(style: &StudioTheme, light: usize) -> Image {
             mix(style.halo, [30, 111, 118], 0.8),
             mix(style.floor, [24, 67, 85], 0.78),
         ),
+        3 => ([59, 59, 59], [157, 157, 157], [84, 84, 84]),
         _ => (style.backdrop, style.halo, style.floor),
     };
     let (wall, halo, floor) = (v(wall), v(halo), v(floor));

@@ -28,9 +28,10 @@ Hand (1)    Build. Drag a piece over the body to see it in place.
             Use the spark for free dragging, copies or splitting a pair.
             Roll the dice for another variation of the same design.
             To breed, choose two parents at the lower left and click the heart.
-Brush (2)   Paint. Pick a surface for the whole coat. To paint a patch,
-            choose a brush first, then a color. To recolor one part,
-            click the target, the part and a swatch.
+Brush (2)   Paint. Use Colors for the wheel, hex values and palettes.
+            Try Materials for finishes and Patterns for markings.
+            In Brushes, pick a layer and drag to paint color or texture.
+            To recolor one part, click the target, the part and a swatch.
 Runner (3)  Test Drive. Choose the mountain and click a destination.
             Use the buttons to sprint, jump and pause.
 
