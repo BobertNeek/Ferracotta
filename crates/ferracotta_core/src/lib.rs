@@ -24,6 +24,7 @@ mod part;
 pub mod regions;
 pub use regions::{bake_regions, SurfacePiece, SurfaceRegion};
 pub mod topology;
+pub mod variation;
 pub use part::{PartBlueprint, SocketAlignment};
 #[cfg(any(feature = "metrics", test))]
 pub mod metrics;

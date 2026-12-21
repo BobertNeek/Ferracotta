@@ -352,30 +352,7 @@ pub(super) fn apply(
             let a = &mut bp.blueprint.attachments[idx];
             // Mirroring a pair swaps its sides. Keep the same physical side selected.
             let swap = cmd == MirrorAcross && a.symmetry == SymmetryMode::BilateralX;
-            if cmd == Flip {
-                if let Some(chain) = &mut a.limb_chain {
-                    if a.design.joint_directions.is_empty() {
-                        chain.pole_dir = math::scale(chain.pole_dir, -1.);
-                    } else {
-                        a.turn_bend(std::f32::consts::PI);
-                    }
-                } else {
-                    a.design.flipped = !a.design.flipped;
-                }
-            } else {
-                topology::mirror(&mut a.anchor);
-                if let Some(chain) = &mut a.limb_chain {
-                    chain.pole_dir = math::mirror_x(chain.pole_dir);
-                    for d in &mut a.design.joint_directions {
-                        *d = math::mirror_x(*d);
-                    }
-                }
-                a.rotation_xyz[1] *= -1.;
-                a.rotation_xyz[2] *= -1.;
-                if let Some(tip) = &mut a.design.tip_transform {
-                    tip.yaw *= -1.;
-                }
-            }
+            ferracotta_core::topology::reflect(a, cmd == Flip);
             if bp.blueprint != before {
                 history.push(before);
                 bp.mark_dirty();

@@ -269,7 +269,7 @@ pub(super) fn list(lib: &PartLibrary, query: &str) -> Result<Value, String> {
     Ok(json!({"parts":rows,"warnings":warnings}))
 }
 
-fn active(family: &CreatureBlueprint, form: CreatureFormId) -> &CreatureBlueprint {
+pub(super) fn active(family: &CreatureBlueprint, form: CreatureFormId) -> &CreatureBlueprint {
     let Some(forms) = &family.variants else { return family };
     match form {
         CreatureFormId::AdultFemale => family,
@@ -292,7 +292,7 @@ pub(super) fn inspect(family: &CreatureBlueprint, form: CreatureFormId) -> Value
                 "tag":a.design.tag,"region":bp.design.region(a),"morph":a.design.morph,"pigment":a.design.pigment,
                 "surface":a.design.surface,"frame":a.design.frame,"flipped":a.design.flipped,"limb":a.limb_chain,
                 "joint_directions":a.design.joint_directions,
-                "tip_profile":a.design.tip_profile,
+                "tip_profile":a.design.tip_profile,"tip_transform":a.design.tip_transform,"palette":a.design.palette,
                 "vertices":a.design.source.as_ref().map(|s|s.vertices.len()),
                 "segments":a.limb_chain.as_ref().map(|c|c.segments.len())
             })
@@ -300,7 +300,7 @@ pub(super) fn inspect(family: &CreatureBlueprint, form: CreatureFormId) -> Value
         .collect();
     json!({"ok":true,"schema":bp.schema_version,"name":bp.name,"digest":family.digest_hex(),"form":form,"coat":bp.coat,
         "forms":if family.variants.is_some(){5}else{1},"core":bp.core,
-        "body_vertices":bp.design.source.as_ref().map(|s|s.vertices.len()),"attachments":parts})
+        "style":bp.design.style,"paint":bp.design.paint,"body_vertices":bp.design.source.as_ref().map(|s|s.vertices.len()),"attachments":parts})
 }
 
 pub(super) fn selected(bp: &CreatureBlueprint, id: Option<u32>) -> Result<PartBlueprint, String> {
@@ -350,6 +350,16 @@ pub(super) fn bundle(
     result
 }
 
+pub(super) fn starter(id: &str) -> Result<CreatureBlueprint, String> {
+    if let Some(bp) = CreatureBlueprint::starter(id) {
+        Ok(bp)
+    } else if samples().ids().any(|name| name == id) {
+        samples().open(id)
+    } else {
+        Err(format!("Choose a starter from {}", starter_ids().join(", ")))
+    }
+}
+
 pub(super) enum Launch {
     Done,
     Start {
@@ -375,10 +385,25 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         guide["starters"] = json!(starter_ids());
         guide["commands"] = json!(HELP);
         guide["model_import"] = import::guide();
+        guide["session"] = session::guide();
+        guide["view_defaults"] = json!(ViewOptions::default());
+        guide["poses"] = json!([
+            "idle",
+            "moving",
+            "inspecting",
+            "interacting",
+            "resting",
+            "sleeping",
+            "signaling",
+            "hurt",
+            "afraid",
+            "curious"
+        ]);
         println!("{guide}");
         return Ok(Launch::Done);
     }
-    let file_outputs = [options.export.as_ref(), options.sheet.as_ref(), options.capture.as_ref()];
+    let file_outputs =
+        [options.export.as_ref(), options.sheet.as_ref(), options.capture.as_ref(), options.render.as_ref()];
     for p in file_outputs.into_iter().flatten() {
         check_output_preflight(p, false)?;
     }
@@ -391,19 +416,9 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
     if let Some(p) = &options.showcase {
         check_showcase_preflight(p)?;
     }
-    let outputs = [
-        options.export.as_ref(),
-        options.sheet.as_ref(),
-        options.capture.as_ref(),
-        options.bundle.as_ref(),
-        options.showcase.as_ref(),
-    ];
+    let output = options.outputs().next();
     if let Some(p) = options.input.as_deref().filter(|p| suffix(p) == "fpart" && options.inspect) {
-        if outputs.iter().any(|p| p.is_some())
-            || options.apply.is_some()
-            || !options.add.is_empty()
-            || options.form.is_some()
-        {
+        if output.is_some() || options.apply.is_some() || !options.add.is_empty() || options.form.is_some() {
             return Err("Use --attach FILE.fpart with a creature to edit or export it".into());
         }
         let item = bevy_ferracotta::open_part(p)?;
@@ -421,8 +436,7 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         );
         return Ok(Launch::Done);
     }
-    let headless =
-        options.smoke || options.inspect || options.showcase.is_some() || outputs.iter().any(|p| p.is_some());
+    let headless = options.smoke || options.inspect || output.is_some();
     let scripted = options.apply.is_some() || !options.add.is_empty();
     let input = options.input.as_deref();
     let deferred = !headless
@@ -434,7 +448,7 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         && options.plan_out.is_none();
     let source = input.filter(|_| !deferred);
     let model = source.is_some_and(is_model);
-    let part_out = options.export.as_deref().is_some_and(|p| suffix(p) == "fpart");
+    let part_out = options.exports_part();
     let model_part = model
         && (options.mode.as_deref() == Some("part")
             || part_out && options.part_id.is_none() && options.mode.is_none() && !scripted);
@@ -450,16 +464,6 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
     }
     use bevy_ferracotta::editor::blender::Imported;
     if let Some((draft, plan)) = proposal.as_ref().filter(|(_, p)| p.mode == ferracotta_core::ImportMode::Part) {
-        if options.export.is_some() && !part_out
-            || scripted
-            || options.sheet.is_some()
-            || options.bundle.is_some()
-            || options.capture.is_some()
-            || options.part_id.is_some()
-            || options.showcase.is_some()
-        {
-            return Err("A single part can be saved to .fpart or opened with --review".into());
-        }
         let persist_lib = !options.dry && !options.inspect;
         let Imported::Part(item) = (if persist_lib { lib.commit_import(draft, plan)? } else { draft.resolve(plan)? })
         else {
@@ -483,14 +487,7 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
             open_blueprint(path).map_err(|e| format!("Could not open {} • {e}", path.display()))?
         }
     } else {
-        let id = options.starter.as_deref().unwrap_or("kilnivore");
-        if let Some(bp) = CreatureBlueprint::starter(id) {
-            bp
-        } else if samples().ids().any(|name| name == id) {
-            samples().open(id)?
-        } else {
-            return Err(format!("Choose a starter from {}", starter_ids().join(", ")));
-        }
+        starter(options.starter.as_deref().unwrap_or("kilnivore"))?
     };
     // Studio materializes the four additional forms before opening a
     // document. Use the same snapshot for inspection, dry runs and writes
@@ -509,7 +506,19 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         keep = edited.parts;
     }
     bp.validate().map_err(|e| e.to_string())?;
+    if options.session {
+        session::run(bp, form, &lib, style, std::io::stdin().lock(), std::io::stdout().lock())?;
+        return Ok(Launch::Done);
+    }
     let subject = active(&bp, form);
+    let camera = options.camera();
+    let diagnostics = if options.diagnose {
+        Some(bevy_ferracotta::editor::diagnose(subject, camera.pose, camera.time, camera.speed)?)
+    } else {
+        None
+    };
+    let image =
+        options.render.as_ref().map(|_| bevy_ferracotta::editor::render_view(subject, &camera, style)).transpose()?;
     let extracted = if part_out { Some(selected(subject, options.part_id)?) } else { None };
     let mut ids = vec![];
     if !options.dry && !options.inspect {
@@ -536,12 +545,21 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         let bytes = view_sheet_with_theme(subject, 384, style)?;
         write_new_atomic(path, &bytes)?;
     }
+    if let (Some(path), Some(bytes)) = (&options.render, image) {
+        write_new_atomic(path, &bytes)?;
+    }
     let receipt = if headless || scripted || options.mode.is_some() || options.plan_in.is_some() {
         let mut report = inspect(&bp, form);
+        if let Some(d) = diagnostics {
+            report["diagnostics"] = d;
+        }
+        if options.render.is_some() {
+            report["view"] = json!(camera);
+        }
         report["aliases"] = json!(aliases);
         report["stored_parts"] = json!(ids);
         report["dry_run"] = json!(options.dry);
-        if let Some(path) = outputs.iter().find_map(|p| *p) {
+        if let Some(path) = output {
             report["output"] = json!(path.to_string_lossy());
         }
         Some(report)

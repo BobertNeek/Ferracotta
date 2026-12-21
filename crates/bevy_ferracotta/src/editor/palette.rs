@@ -87,7 +87,7 @@ impl Kit {
         self.saved = read_book(path).unwrap_or_default();
     }
 }
-fn read_book(path: &std::path::Path) -> Result<Vec<Colors>, String> {
+pub(super) fn read_book(path: &std::path::Path) -> Result<Vec<Colors>, String> {
     let file = path.with_file_name("paint-palettes.json");
     match std::fs::read(file) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
@@ -95,7 +95,7 @@ fn read_book(path: &std::path::Path) -> Result<Vec<Colors>, String> {
         Err(e) => Err(e.to_string()),
     }
 }
-fn save(path: &std::path::Path, colors: Colors) -> Result<Vec<Colors>, String> {
+pub(super) fn save(path: &std::path::Path, colors: Colors) -> Result<Vec<Colors>, String> {
     let mut book = read_book(path)?;
     book.retain(|item| *item != colors);
     book.insert(0, colors);
@@ -106,17 +106,7 @@ fn save(path: &std::path::Path, colors: Colors) -> Result<Vec<Colors>, String> {
     files::persist(&file, &serde_json::to_vec(&book).map_err(|e| e.to_string())?)?;
     Ok(book)
 }
-pub(super) fn colors(c: &CoatAppearance) -> Colors {
-    [c.primary_rgb, c.secondary_rgb, c.accent_rgb, c.iris_rgb]
-}
-pub(super) fn set_colors(coat: &mut CoatAppearance, picked: Colors, locks: [bool; 4]) {
-    let targets = [&mut coat.primary_rgb, &mut coat.secondary_rgb, &mut coat.accent_rgb, &mut coat.iris_rgb];
-    for ((target, color), locked) in targets.into_iter().zip(picked).zip(locks) {
-        if !locked {
-            *target = color;
-        }
-    }
-}
+pub(super) use ferracotta_core::variation::{colors, set_colors};
 pub(super) fn parse(text: &str) -> Option<Rgb> {
     let value = text.trim().trim_start_matches('#');
     if value.len() != 6 || !value.bytes().all(|v| v.is_ascii_hexdigit()) {
@@ -260,9 +250,7 @@ pub(super) fn apply(
             *value = (*value + d).clamp(-limit, limit);
         }
         Anatomy => {
-            coat.pattern = CoatPattern::Mask;
-            coat.marking_density = 0.8;
-            coat.belly_patch = 0.74;
+            anatomy(coat);
         }
         Harmony | Recall(_) => {
             let picked = if let Recall(i) = action {
@@ -271,13 +259,7 @@ pub(super) fn apply(
                 };
                 rgb
             } else {
-                let [r, g, b] = coat.primary_rgb;
-                let hsv = Hsva::from(Color::srgb_u8(r, g, b));
-                let color = |angle: f32, s: f32, v: f32| {
-                    let c = Srgba::from(Color::hsv((hsv.hue + angle).rem_euclid(360.), s, v));
-                    [c.red, c.green, c.blue].map(|v| (v * 255.).round() as u8)
-                };
-                [coat.primary_rgb, color(-22., 0.62, hsv.value * 0.48), color(32., 0.26, 0.99), color(180., 0.82, 0.94)]
+                harmonized(coat)
             };
             set_colors(coat, picked, style.locks);
         }
@@ -287,4 +269,22 @@ pub(super) fn apply(
         history.push(before);
         bp.mark_dirty();
     }
+}
+
+/// Studio's four complementary colors, before applying channel locks.
+pub fn harmonized(coat: &CoatAppearance) -> [[u8; 3]; 4] {
+    let [r, g, b] = coat.primary_rgb;
+    let hsv = Hsva::from(Color::srgb_u8(r, g, b));
+    let color = |angle: f32, s: f32, v: f32| {
+        let c = Srgba::from(Color::hsv((hsv.hue + angle).rem_euclid(360.), s, v));
+        [c.red, c.green, c.blue].map(|v| (v * 255.).round() as u8)
+    };
+    [coat.primary_rgb, color(-22., 0.62, hsv.value * 0.48), color(32., 0.26, 0.99), color(180., 0.82, 0.94)]
+}
+
+/// Apply the Anatomy pattern preset.
+pub fn anatomy(coat: &mut CoatAppearance) {
+    coat.pattern = CoatPattern::Mask;
+    coat.marking_density = 0.8;
+    coat.belly_patch = 0.74;
 }

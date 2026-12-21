@@ -6,6 +6,9 @@ mod appearance;
 mod import;
 #[path = "desktop/parts.rs"]
 mod parts;
+#[path = "desktop/session.rs"]
+mod session;
+use bevy_ferracotta::editor::ViewOptions;
 
 use bevy::{
     app::AppExit,
@@ -103,6 +106,16 @@ Model import and .blend export require Blender.
                           nova, riptide, caldera, blank, biped, quadruped, serpent or glider
   --export FILE           Write .json, .png, .fpart, .glb or .blend, then exit
   --bundle DIR            New folder with JSON, editable card, rigged GLB and CPU views
+  --export-skill ROOT     Write the bundled ferracotta-use skill under ROOT
+  --session               Keep a family open for JSON lines on stdin (see --schema)
+  --diagnose              Inspect posed geometry, contacts, symmetry and joint issues
+  --render FILE.png       Single CPU view, default 960x760, no window
+  --elevation DEGREES     Camera height angle for --render (-90..90)
+  --roll DEGREES          Rotate the rendered image
+  --zoom FACTOR           Scale the fitted view (0.05..100)
+  --focus ID              Center on an attachment, add --mirrored for its other side
+  --center X,Y,Z          Center on a posed creature-local point instead
+  --speed NUMBER          Speed for --render and --diagnose (0..1.5)
   --sheet FILE.png        Four-view CPU preview without a graphics device
   --list-parts            Print catalog, example and saved parts as JSON
   --search WORD           Filter the part list by name, category or ID
@@ -131,11 +144,11 @@ Model import and .blend export require Blender.
   --list-icons            List built-in sets and valid icon keys as JSON
   --export-icons DIR      Extract the built-in set as editable PNG masks
   --view VIEW             front, three-quarter, side, back or degrees from front
-  --pose ACTIVITY         Fixed activity for --capture, e.g. signaling
-  --time SECONDS          Fixed pose clock for --capture
+  --pose ACTIVITY         Activity for capture, render or diagnosis, e.g. signaling
+  --time SECONDS          Fixed pose clock in seconds
   --capture FILE.png      Save a hidden-window screenshot, then exit
   --capture-showcase DIR  Capture the example poses in a new or empty directory
-  --size WIDTHxHEIGHT     Window size, default 1280x760
+  --size WIDTHxHEIGHT     Window (1280x760) or CPU render dimensions
   --clean                 Hide the editor controls
   --smoke                 Render six hidden frames, then exit
   -h, --help              Print this help and exit
@@ -168,6 +181,17 @@ struct Options {
     query: Option<String>,
     dry: bool,
     schema: bool,
+    export_skill: Option<PathBuf>,
+    session: bool,
+    diagnose: bool,
+    render: Option<PathBuf>,
+    elevation: Option<f32>,
+    roll: Option<f32>,
+    zoom: Option<f32>,
+    speed: Option<f32>,
+    focus: Option<u32>,
+    center: Option<[f32; 3]>,
+    mirrored: bool,
     sheet: Option<PathBuf>,
     bundle: Option<PathBuf>,
     pose: Option<AnimationActivity>,
@@ -182,10 +206,38 @@ struct Options {
     smoke: bool,
 }
 
+impl Options {
+    fn outputs(&self) -> impl Iterator<Item = &PathBuf> {
+        [&self.export, &self.sheet, &self.capture, &self.bundle, &self.showcase, &self.render].into_iter().flatten()
+    }
+
+    fn exports_part(&self) -> bool {
+        self.export.as_deref().is_some_and(|p| parts::suffix(p) == "fpart")
+    }
+
+    fn camera(&self) -> ViewOptions {
+        let defaults = ViewOptions::default();
+        ViewOptions {
+            yaw: self.view.map_or(defaults.yaw, |v| (std::f32::consts::PI - v).to_degrees()),
+            elevation: self.elevation.unwrap_or(defaults.elevation),
+            roll: self.roll.unwrap_or(defaults.roll),
+            zoom: self.zoom.unwrap_or(defaults.zoom),
+            focus: self.focus,
+            center: self.center,
+            mirrored: self.mirrored,
+            pose: self.pose.unwrap_or_default(),
+            time: self.phase.unwrap_or(defaults.time),
+            speed: self.speed.unwrap_or(defaults.speed),
+            size: self.size.map_or(defaults.size, |(w, h)| [w as usize, h as usize]),
+        }
+    }
+}
+
 fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, String> {
     let mut args = args.into_iter();
     let mut options = Options::default();
     let mut preview_options = true;
+    let mut skill_only = true;
     while let Some(arg) = args.next() {
         let flag = arg.to_string_lossy();
         let mut value = || {
@@ -193,6 +245,7 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
                 .filter(|v| !v.is_empty() && !v.to_string_lossy().starts_with("--"))
                 .ok_or_else(|| format!("{flag} needs a value"))
         };
+        skill_only &= flag == "--export-skill";
         preview_options &= matches!(flag.as_ref(), "--template" | "--size" | "--capture" | "--smoke" | "--view");
         match flag.as_ref() {
             "--template" if options.template.is_none() => options.template = Some(value()?.into()),
@@ -215,6 +268,36 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
             }
             "--type" if options.kind.is_none() => options.kind = Some(value()?.to_string_lossy().into_owned()),
             "--pair" | "--no-pair" if options.paired.is_none() => options.paired = Some(flag == "--pair"),
+            "--export-skill" if options.export_skill.is_none() => options.export_skill = Some(value()?.into()),
+            "--session" if !options.session => options.session = true,
+            "--diagnose" if !options.diagnose => options.diagnose = true,
+            "--render" if options.render.is_none() => options.render = Some(value()?.into()),
+            "--mirrored" if !options.mirrored => options.mirrored = true,
+            "--focus" if options.focus.is_none() => {
+                options.focus = Some(value()?.to_string_lossy().parse().map_err(|_| "Expected numeric attachment ID")?)
+            }
+            "--center" if options.center.is_none() => {
+                let raw = value()?;
+                let coords = raw
+                    .to_string_lossy()
+                    .split(',')
+                    .map(str::parse::<f32>)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| "Expected X,Y,Z")?;
+                options.center = Some(coords.try_into().map_err(|_| "Expected X,Y,Z")?);
+            }
+            "--elevation" | "--roll" | "--zoom" | "--speed" => {
+                let field = match flag.as_ref() {
+                    "--elevation" => &mut options.elevation,
+                    "--roll" => &mut options.roll,
+                    "--zoom" => &mut options.zoom,
+                    _ => &mut options.speed,
+                };
+                if field.is_some() {
+                    return Err(format!("Repeated {flag}"));
+                }
+                *field = Some(value()?.to_string_lossy().parse().map_err(|_| format!("Expected number for {flag}"))?);
+            }
             "--inspect" => options.inspect = true,
             "--form" if options.form.is_none() => {
                 options.form = Some(
@@ -287,8 +370,8 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
                 let raw = raw.to_string_lossy();
                 let pair = raw.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                 options.size = Some(
-                    pair.filter(|(w, h)| (480..=4096).contains(w) && (320..=4096).contains(h))
-                        .ok_or("--size expects WIDTHxHEIGHT from 480x320 to 4096x4096")?,
+                    pair.filter(|(w, h)| (64..=4096).contains(w) && (64..=4096).contains(h))
+                        .ok_or("--size expects WIDTHxHEIGHT from 64x64 to 4096x4096")?,
                 );
             }
             "--clean" => options.clean = true,
@@ -296,6 +379,9 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
             path if !path.starts_with('-') && options.input.is_none() => options.input = Some(arg.into()),
             _ => return Err(format!("Unexpected argument {flag}")),
         }
+    }
+    if options.export_skill.is_some() && !skill_only {
+        return Err("Use --export-skill ROOT by itself".into());
     }
     if options.template.is_some() && !preview_options {
         return Err("Use --template on its own or with --capture, --view, --smoke or --size".into());
@@ -306,13 +392,58 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
     if options.apply.is_some() && !options.add.is_empty() {
         return Err("Use attach operations inside the edit program".into());
     }
-    if options.capture.is_none() && (options.pose.is_some() || options.phase.is_some() || options.view.is_some()) {
-        return Err("Use --capture for view and pose controls".into());
+    if options.render.is_none() {
+        if options.size.is_some_and(|(w, h)| w < 480 || h < 320) {
+            return Err("Window size must be at least 480x320".into());
+        }
+        if options.elevation.is_some()
+            || options.roll.is_some()
+            || options.zoom.is_some()
+            || options.focus.is_some()
+            || options.mirrored
+            || options.center.is_some()
+        {
+            return Err("Use --render for camera framing".into());
+        }
+        if options.capture.is_none() && options.view.is_some() {
+            return Err("Use --capture or --render with --view".into());
+        }
+        if !options.diagnose
+            && (options.speed.is_some()
+                || options.capture.is_none() && (options.pose.is_some() || options.phase.is_some()))
+        {
+            return Err(
+                "Use --render or --diagnose for speed, or --capture, --render or --diagnose for pose and time".into()
+            );
+        }
     }
-    let outputs = [&options.capture, &options.showcase, &options.export, &options.sheet, &options.bundle]
-        .iter()
-        .filter(|p| p.is_some())
-        .count();
+    if options.render.is_some() || options.diagnose {
+        options.camera().validate()?;
+    }
+    if options.diagnose || options.session {
+        if options.plan_out.is_some()
+            || options.review
+            || options.capture.is_some()
+            || options.showcase.is_some()
+            || options.input.as_deref().is_some_and(|p| parts::suffix(p) == "fpart")
+        {
+            return Err("Sessions and diagnostics require a creature and no interactive review or capture".into());
+        }
+        if options.session
+            && (options.inspect
+                || options.diagnose
+                || options.apply.is_some()
+                || !options.add.is_empty()
+                || options.export.is_some()
+                || options.sheet.is_some()
+                || options.bundle.is_some()
+                || options.render.is_some())
+        {
+            return Err("Send edits and outputs as session commands".into());
+        }
+        options.inspect = true;
+    }
+    let outputs = options.outputs().count();
     if options.dry && outputs != 0 {
         return Err("A dry run does not write output files".into());
     }
@@ -358,8 +489,9 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
         || options.sheet.is_some()
         || options.bundle.is_some()
         || ((options.inspect || options.dry) && options.capture.is_none() && options.showcase.is_none());
-    if no_window && (options.clean || options.size.is_some()) {
-        return Err("--clean and --size apply only when opening a window or capture".into());
+    if (no_window || options.render.is_some()) && (options.clean || options.size.is_some() && options.render.is_none())
+    {
+        return Err("--clean needs a window and --size needs a window or --render".into());
     }
     if options.form.is_some()
         && (options.apply.is_some()
@@ -367,7 +499,6 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
             || options.plan_out.is_some()
             || options.list
             || options.schema
-            || options.mode.as_deref() == Some("part")
             || options.showcase.is_some()
             || (outputs == 0 && !options.inspect && options.add.is_empty()))
     {
@@ -397,23 +528,16 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
     if let Some(path) = options.sheet.as_ref() {
         parts::validate_output_name(path, false)?;
     }
-    let part_output = options.export.as_ref().is_some_and(|p| parts::suffix(p) == "fpart");
-    if options.part_id.is_some() && !part_output {
+    if options.part_id.is_some() && !options.exports_part() {
         return Err("Use --part-id with --export NAME.fpart".into());
     }
-    if !options.review
-        && options.mode.as_deref() == Some("part")
-        && (outputs > 0 && !part_output
-            || !options.add.is_empty()
-            || options.apply.is_some()
-            || options.part_id.is_some())
-    {
-        return Err("A model imported as a part can be exported to .fpart".into());
+    if options.mode.as_deref() == Some("part") {
+        import::validate_part(&options)?;
     }
     if outputs > 1 {
         return Err("Choose one output per run".into());
     }
-    if let Some(path) = options.capture.as_ref().or(options.sheet.as_ref()) {
+    if let Some(path) = options.capture.as_ref().or(options.sheet.as_ref()).or(options.render.as_ref()) {
         if !path.extension().is_some_and(|s| s.eq_ignore_ascii_case("png")) {
             return Err("Use .png for a screenshot".into());
         }
@@ -428,14 +552,16 @@ fn help_or_version_arg(args: &[std::ffi::OsString]) -> Option<&'static str> {
         match s.as_ref() {
             "--help" | "-h" => return Some(HELP),
             "--version" => return Some(env!("CARGO_PKG_VERSION")),
-            "--template" | "--theme" | "--icons" | "--export-icons" | "--open" | "--starter" | "--export"
-            | "--capture" | "--capture-showcase" | "--plan-in" | "--plan-out" | "--label" | "--category" | "--type"
-            | "--form" | "--search" | "--apply" | "--library" | "--bundle" | "--sheet" | "--as" | "--part-id"
-            | "--attach" | "--at" | "--pose" | "--time" | "--view" | "--size" => {
+            "--export-skill" | "--template" | "--theme" | "--icons" | "--export-icons" | "--open" | "--starter"
+            | "--export" | "--capture" | "--capture-showcase" | "--plan-in" | "--plan-out" | "--label"
+            | "--category" | "--type" | "--form" | "--search" | "--apply" | "--library" | "--bundle" | "--sheet"
+            | "--as" | "--part-id" | "--render" | "--focus" | "--center" | "--zoom" | "--speed" | "--roll"
+            | "--elevation" | "--attach" | "--at" | "--pose" | "--time" | "--view" | "--size" => {
                 let _ = iter.next();
             }
             "--print-theme" | "--list-icons" | "--review" | "--pair" | "--no-pair" | "--inspect" | "--schema"
-            | "--list-parts" | "--dry-run" | "--single" | "--clean" | "--smoke" => {}
+            | "--session" | "--diagnose" | "--mirrored" | "--list-parts" | "--dry-run" | "--single" | "--clean"
+            | "--smoke" => {}
             other if !other.starts_with('-') => {}
             _ => return None,
         }
@@ -467,6 +593,11 @@ pub fn run(desktop: bool, dialogs: bool) -> AppExit {
 }
 
 fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
+    if let Some(root) = &options.export_skill {
+        let path = session::export_skill(root)?;
+        println!("{}", serde_json::json!({"ok":true,"skill":"ferracotta-use","directory":path}));
+        return Ok(AppExit::Success);
+    }
     if let Some(folder) = &options.template {
         use bevy_ferracotta::{StudioSession, StudioTemplate};
         let mut template = StudioTemplate::from_directory(folder)?;
@@ -1132,6 +1263,28 @@ mod tests {
     #[test]
     fn desktop_accepts_a_dropped_path_and_requires_unambiguous_actions() {
         let args = |s: &[&str]| parse(s.iter().map(|s| std::ffi::OsString::from(*s)));
+        assert!(
+            args(&["--render", "detail.png", "--size", "128x128", "--focus", "2", "--mirrored", "--diagnose"]).is_ok()
+        );
+        assert!(args(&["--session", "--form", "baby"]).is_ok());
+        assert!(args(&["--export-skill", ".agents/skills"]).is_ok());
+        assert!(args(&["--export-skill", "skills", "--session"]).is_err());
+        for bad in [
+            &["--session", "--apply", "-"][..],
+            &["--session", "--diagnose"],
+            &["--session", "--export", "a.png"],
+            &["--diagnose", "--speed", "NaN"],
+            &["--render", "a.png", "--zoom", "0"],
+            &["--render", "a.png", "--center", "1,2,3", "--focus", "3"],
+            &["--render", "a.png", "--mirrored"],
+            &["--render", "a.png", "--elevation", "91"],
+            &["--render", "a.png", "--sheet", "b.png"],
+            &["--open", "ear.blend", "--as", "part", "--render", "preview.png"],
+        ] {
+            assert!(args(bad).is_err(), "{bad:?}");
+        }
+        assert!(args(&["ear.blend", "--as", "part", "--review", "--capture", "preview.png"]).is_ok());
+        assert!(args(&["ear.blend", "--as", "part", "--export", "ear.fpart"]).is_ok());
         let opts = args(&["my fox.blend", "--export", "fox.json"]).unwrap();
         assert_eq!(opts.input, Some(PathBuf::from("my fox.blend")));
         assert_eq!(opts.export, Some(PathBuf::from("fox.json")));

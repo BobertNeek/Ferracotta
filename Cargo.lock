@@ -2265,6 +2265,7 @@ dependencies = [
  "ferracotta_core",
  "find-msvc-tools",
  "rfd",
+ "serde",
  "serde_json",
  "winit",
 ]

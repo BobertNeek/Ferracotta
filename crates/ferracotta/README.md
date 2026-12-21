@@ -21,6 +21,8 @@ ferracotta glider.png --inspect
 ferracotta glider.png --export glider.glb
 ```
 
+For agent workflows, `ferracotta --export-skill .agents/skills` writes the bundled [ferracotta-use skill](https://github.com/BobertNeek/Ferracotta/blob/main/crates/ferracotta/skills/ferracotta-use/SKILL.md) into a project. Run `ferracotta --schema` to discover supported operations and `ferracotta --session` for a persistent JSON-lines session. Check `--help` for availability in older builds.
+
 Everything runs locally. Sculpting, painting, procedural animation, and rigged GLB export work out of the box with no Blender installed. Install Blender only if you want to import 3D models (`.blend`, `.glb`, `.gltf`, `.obj`, `.fbx`) or export native `.blend` files.
 
 [Controls & Blender](https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md) · [CLI reference](https://github.com/BobertNeek/Ferracotta/blob/main/CLI.md) · [Embed in a Bevy game](https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md) · [Bevy plugin](https://github.com/BobertNeek/Ferracotta/tree/main/crates/bevy_ferracotta)

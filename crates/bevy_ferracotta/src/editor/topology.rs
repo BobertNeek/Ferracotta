@@ -1,8 +1,6 @@
 //! Gesture state and the undo boundary for the shared topology operations.
 use super::*;
-pub(super) use ferracotta_core::topology::{
-    delete, duplicate, mirror, mirror_in, place, spine, tip_for, unpair, Change,
-};
+pub(super) use ferracotta_core::topology::{delete, duplicate, mirror_in, place, spine, tip_for, unpair, Change};
 
 pub(super) fn commit<T>(
     bp: &mut CreatureBlueprintComponent,

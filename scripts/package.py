@@ -103,12 +103,53 @@ def check_windows_icons(entry, cli):
                         destroy(icon)
 
 
+def bundle_skill(folder, exe):
+    """Use the installed CLI's copy, including on hosts that install with Cargo."""
+    root = folder / "skills"
+    result = json.loads(subprocess.check_output([exe, "--export-skill", root], cwd=folder, timeout=60))
+    skill = root / "ferracotta-use"
+    if not result["ok"] or Path(result["directory"]) != skill:
+        raise RuntimeError("Could not export the Ferracotta skill")
+    for name in ("SKILL.md", "agents/openai.yaml"):
+        source = ROOT / "crates" / "ferracotta" / "skills" / "ferracotta-use" / name
+        if (skill / name).read_bytes() != source.read_bytes():
+            raise RuntimeError(f"Bundled skill differs from its source in {name}")
+
+
+def check_session(folder, exe, tmp):
+    """Replay a document edit, posed preview, surface pick and recovery over one pipe."""
+    view = {"yaw": 25, "elevation": 15, "pose": "signaling", "time": 0.8, "size": [240, 180]}
+    preview = tmp / "pose.png"
+    commands = [
+        {"cmd": "inspect"},
+        {"cmd": "apply", "program": {"version": 1, "operations": [{"op": "theme", "index": 1}]}},
+        {"cmd": "render", "view": view, "path": str(preview)},
+        {"cmd": "pick", "view": view, "pixel": [120, 90]},
+        {"cmd": "diagnose"},
+        {"cmd": "undo"},
+        {"cmd": "redo"},
+        {"cmd": "quit"},
+    ]
+    lines = "".join(json.dumps(cmd) + "\n" for cmd in commands)
+    raw = subprocess.check_output([exe, "--session", "--library", tmp / "Library"], cwd=folder,
+                                  input=lines.encode(), timeout=120)
+    replies = [json.loads(line) for line in raw.splitlines()]
+    if len(replies) != len(commands) or not all(r["ok"] for r in replies):
+        raise RuntimeError(f"Session failed: {[r.get('error') for r in replies]}")
+    before, after = replies[0]["digest"], replies[1]["digest"]
+    if before == after or replies[5]["digest"] != before or replies[6]["digest"] != after:
+        raise RuntimeError("Session history lost a document change")
+    if not preview.read_bytes().startswith(b"\x89PNG") or not replies[3]["hit"] or not replies[4]["diagnostics"]["instances"]:
+        raise RuntimeError("Missing session preview, surface hit or geometry")
+
+
 def check(folder, exe, tmp):
     """Use the packaged CLI outside the repository, with no existing library."""
     def cli(*args):
         raw = subprocess.check_output([exe, "--library", tmp / "Library", *args], cwd=folder, timeout=120)
         return json.loads(raw)
 
+    check_session(folder, exe, tmp)
     original = cli("kilnivore.png", "--inspect")
     if original["name"] != "Kilnivore" or not original["attachments"]:
         raise RuntimeError("Invalid example card")
@@ -193,6 +234,7 @@ def main():
             entry = folder / ("Ferracotta Studio.exe" if OS == "Windows" else "ferracotta-studio")
             shutil.copy2(studio, entry)
         shutil.copyfile(ROOT / "CLI.md", tools / "CLI.md")
+        bundle_skill(folder, cli)
         if OS == "Linux":
             shutil.copyfile(ROOT / "art/studio.png", folder / "ferracotta.png")
         for name in ("kilnivore.png", "cinders.fedit"):

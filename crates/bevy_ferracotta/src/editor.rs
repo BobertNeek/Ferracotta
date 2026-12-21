@@ -29,9 +29,11 @@ mod scaling;
 pub use joints::DraggingLimbJoint;
 mod thumbnail;
 pub use files::{decode_card, encode_card, encode_card_with_theme, write_with_theme as save_blueprint_with_theme};
-pub use thumbnail::{view_sheet, view_sheet_with_theme};
+pub use thumbnail::{diagnose, pick_view, render_view, view_sheet, view_sheet_with_theme, ViewOptions};
 mod drive;
 mod gizmo;
+pub use gizmo::sculpt_body;
+pub use palette::{anatomy, harmonized};
 mod stage;
 #[cfg(test)]
 mod tests;
@@ -579,153 +581,7 @@ enum StudioAction {
     TogglePause,
 }
 
-pub struct CoatTheme {
-    pub label: &'static str,
-    pub coat: CoatAppearance,
-}
-
-pub const COAT_THEMES: [CoatTheme; 10] = [
-    CoatTheme {
-        label: "Amber Fox",
-        coat: CoatAppearance {
-            primary_rgb: [212, 118, 48],
-            secondary_rgb: [64, 34, 24],
-            accent_rgb: [250, 246, 238],
-            iris_rgb: [44, 194, 196],
-            surface: SurfaceTexture::Fur,
-            pattern: CoatPattern::BellyFade,
-            marking_density: 0.48,
-            fur_fluff: 0.76,
-            belly_patch: 0.88,
-        },
-    },
-    CoatTheme {
-        label: "Panda Kin",
-        coat: CoatAppearance {
-            primary_rgb: [240, 236, 228],
-            secondary_rgb: [34, 32, 38],
-            accent_rgb: [252, 250, 246],
-            iris_rgb: [228, 168, 42],
-            surface: SurfaceTexture::Fur,
-            pattern: CoatPattern::Mask,
-            marking_density: 0.78,
-            fur_fluff: 0.86,
-            belly_patch: 0.90,
-        },
-    },
-    CoatTheme {
-        label: "Woolly Cloud",
-        coat: CoatAppearance {
-            primary_rgb: [232, 236, 242],
-            secondary_rgb: [96, 112, 138],
-            accent_rgb: [252, 252, 255],
-            iris_rgb: [64, 196, 248],
-            surface: SurfaceTexture::Woolly,
-            pattern: CoatPattern::Saddle,
-            marking_density: 0.45,
-            fur_fluff: 0.92,
-            belly_patch: 0.85,
-        },
-    },
-    CoatTheme {
-        label: "Jungle Viper",
-        coat: CoatAppearance {
-            primary_rgb: [52, 164, 96],
-            secondary_rgb: [20, 56, 46],
-            accent_rgb: [244, 242, 214],
-            iris_rgb: [244, 152, 32],
-            surface: SurfaceTexture::Scales,
-            pattern: CoatPattern::Spotted,
-            marking_density: 0.65,
-            fur_fluff: 0.0,
-            belly_patch: 0.78,
-        },
-    },
-    CoatTheme {
-        label: "Slime Ooze",
-        coat: CoatAppearance {
-            primary_rgb: [64, 214, 168],
-            secondary_rgb: [26, 112, 128],
-            accent_rgb: [228, 252, 238],
-            iris_rgb: [252, 216, 62],
-            surface: SurfaceTexture::Slime,
-            pattern: CoatPattern::Dappled,
-            marking_density: 0.55,
-            fur_fluff: 0.0,
-            belly_patch: 0.55,
-        },
-    },
-    CoatTheme {
-        label: "Ember Beetle",
-        coat: CoatAppearance {
-            primary_rgb: [192, 48, 44],
-            secondary_rgb: [34, 22, 48],
-            accent_rgb: [248, 226, 182],
-            iris_rgb: [74, 232, 196],
-            surface: SurfaceTexture::Chitin,
-            pattern: CoatPattern::Banded,
-            marking_density: 0.58,
-            fur_fluff: 0.0,
-            belly_patch: 0.45,
-        },
-    },
-    CoatTheme {
-        label: "Reef Frog",
-        coat: CoatAppearance {
-            primary_rgb: [46, 148, 216],
-            secondary_rgb: [22, 42, 92],
-            accent_rgb: [248, 244, 228],
-            iris_rgb: [244, 92, 68],
-            surface: SurfaceTexture::SmoothSkin,
-            pattern: CoatPattern::Dappled,
-            marking_density: 0.66,
-            fur_fluff: 0.0,
-            belly_patch: 0.82,
-        },
-    },
-    CoatTheme {
-        label: "Orchid Owl",
-        coat: CoatAppearance {
-            primary_rgb: [152, 94, 188],
-            secondary_rgb: [46, 28, 72],
-            accent_rgb: [248, 242, 250],
-            iris_rgb: [246, 206, 56],
-            surface: SurfaceTexture::Feathery,
-            pattern: CoatPattern::Striped,
-            marking_density: 0.56,
-            fur_fluff: 0.72,
-            belly_patch: 0.86,
-        },
-    },
-    CoatTheme {
-        label: "Forest Bark",
-        coat: CoatAppearance {
-            primary_rgb: [118, 92, 64],
-            secondary_rgb: [56, 78, 44],
-            accent_rgb: [218, 226, 178],
-            iris_rgb: [238, 186, 48],
-            surface: SurfaceTexture::Bark,
-            pattern: CoatPattern::Striped,
-            marking_density: 0.62,
-            fur_fluff: 0.0,
-            belly_patch: 0.40,
-        },
-    },
-    CoatTheme {
-        label: "Crystal Golem",
-        coat: CoatAppearance {
-            primary_rgb: [104, 176, 238],
-            secondary_rgb: [68, 54, 152],
-            accent_rgb: [238, 248, 255],
-            iris_rgb: [248, 114, 186],
-            surface: SurfaceTexture::Crystal,
-            pattern: CoatPattern::Saddle,
-            marking_density: 0.55,
-            fur_fluff: 0.0,
-            belly_patch: 0.50,
-        },
-    },
-];
+pub use ferracotta_core::variation::{CoatTheme, COAT_THEMES};
 
 const COLOR_SWATCHES: [[u8; 3]; 18] = [
     [244, 240, 232],
@@ -1220,10 +1076,7 @@ fn apply_studio_action(
         }
         StudioAction::ApplyTheme(idx) => {
             if let Some(theme) = COAT_THEMES.get(*idx) {
-                let doc = &mut bp_comp.blueprint;
-                let mut coat = theme.coat;
-                palette::set_colors(&mut coat, palette::colors(&doc.coat), doc.design.style.locks.map(|v| !v));
-                doc.coat = coat;
+                ferracotta_core::variation::apply_theme(&mut bp_comp.blueprint, theme);
                 bp_comp.mark_dirty();
                 state.status_message = format!(
                     "Applied '{}' ({}, {})",

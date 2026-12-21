@@ -174,7 +174,7 @@ struct Eyelids {
     step: u8,
 }
 
-fn lid_step(activity: AnimationActivity, time: f32) -> u8 {
+pub(crate) fn lid_step(activity: AnimationActivity, time: f32) -> u8 {
     let relaxed = match activity {
         AnimationActivity::Sleeping => return 10,
         AnimationActivity::Resting => 0.56,

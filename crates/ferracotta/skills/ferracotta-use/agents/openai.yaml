@@ -1,0 +1,3 @@
+interface:
+  display_name: "Ferracotta"
+  short_description: "Edit, render and verify Ferracotta creatures"
