@@ -348,11 +348,11 @@ pub(super) fn paint(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlue
             for (i, p) in CoatPattern::ALL.into_iter().enumerate() {
                 l.add(
                     30. + 67. * (i % 4) as f32,
-                    y + 58. * (i / 4) as f32,
+                    y + 65. * (i / 4) as f32,
                     61.,
-                    54.,
+                    62.,
                     Shape::Flat,
-                    Art::Pattern(i, [coat.primary_rgb, coat.secondary_rgb, coat.accent_rgb]),
+                    Art::Pattern(p, [coat.primary_rgb, coat.secondary_rgb, coat.accent_rgb]),
                     Act::SetPattern(p),
                     p.label(),
                     coat.pattern == p,
@@ -360,7 +360,7 @@ pub(super) fn paint(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlue
             }
             l.add(
                 30.,
-                y + 120.,
+                y + 132.,
                 263.,
                 35.,
                 Shape::Tile,
@@ -379,7 +379,7 @@ pub(super) fn paint(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlue
             {
                 adjust(
                     l,
-                    y + 163. + 40. * i as f32,
+                    y + 173. + 38. * i as f32,
                     name,
                     v,
                     paint_cmd(Paint::Adjust(key, -1)),
@@ -388,7 +388,7 @@ pub(super) fn paint(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlue
             }
             adjust(
                 l,
-                y + 283.,
+                y + 287.,
                 "Density",
                 format!("{:.0}%", coat.marking_density * 100.),
                 Act::AdjustDensity(-0.08),
@@ -396,7 +396,7 @@ pub(super) fn paint(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlue
             );
             adjust(
                 l,
-                y + 323.,
+                y + 325.,
                 "Belly",
                 format!("{:.0}%", coat.belly_patch * 100.),
                 Act::AdjustBellyPatch(-0.08),

@@ -11,6 +11,7 @@ use bevy::{
 use std::collections::HashMap;
 use tools::FileAction;
 mod layout;
+mod pattern;
 use layout::layout;
 use theme::{mix, rgb};
 
@@ -109,7 +110,7 @@ enum Art {
     Ball(usize),
     Surface(usize, [u8; 3]),
     Label(String),
-    Pattern(usize, [[u8; 3]; 3]),
+    Pattern(CoatPattern, [[u8; 3]; 3]),
     Plan(usize),
     Swatch([u8; 3]),
     Spectrum,
@@ -161,6 +162,14 @@ fn wheel(uv: Vec2, value: f32) -> [u8; 3] {
 }
 
 fn ball(a: &Art) -> Vec<u8> {
+    let marking = match a {
+        Art::Pattern(p, colors) => Some(pattern::Preview::new(*p, *colors)),
+        Art::Ball(i) => {
+            let c = COAT_THEMES[*i].coat;
+            Some(pattern::Preview::new(c.pattern, [c.primary_rgb, c.secondary_rgb, c.accent_rgb]))
+        }
+        _ => None,
+    };
     let mut pixels = Vec::with_capacity(128 * 128 * 4);
     for j in 0..128 {
         for i in 0..128 {
@@ -186,45 +195,44 @@ fn ball(a: &Art) -> Vec<u8> {
             let n = Vec3::new(x, y, z);
             let mut coat = COAT_THEMES[0].coat;
             let mut variation = 1.;
-            match a {
-                Art::Ball(idx) => coat = COAT_THEMES[*idx].coat,
-                Art::Surface(idx, color) => {
-                    coat.surface = SurfaceTexture::ALL[*idx];
-                    coat.primary_rgb = *color;
-                    coat.pattern = CoatPattern::Solid;
-                    coat.belly_patch = 0.;
-                    let a = x * 19.;
-                    let b = y * 18.;
-                    variation = match coat.surface {
-                        SurfaceTexture::SmoothSkin => 1.,
-                        SurfaceTexture::Metal => 0.95 + 0.24 * (b * 0.36).cos() + 0.13 * (b * 9. + a.sin()).sin(),
-                        SurfaceTexture::Chitin => 0.93 + 0.21 * (b * 1.6).sin(),
-                        SurfaceTexture::Feathery => 1. + 0.25 * (a.abs() * 2. + b * 3.).cos(),
-                        SurfaceTexture::Terracotta => 1. + 0.06 * (a * 4. + b.cos()).cos() * (b * 5.).sin(),
-                        SurfaceTexture::Fur => 1. + 0.18 * (a * 5. + b.sin()).sin(),
-                        SurfaceTexture::Woolly => 1. + 0.16 * (a * 2. + b.sin() * 4.).cos() * (b * 2.).cos(),
-                        SurfaceTexture::Scales => 1. + 0.24 * (b + 1.9 * a.cos()).sin(),
-                        SurfaceTexture::Bark => 1. + 0.28 * (a + b.sin()).sin(),
-                        SurfaceTexture::Slime => 1. + 0.20 * (a * 0.45 + b.sin()).cos(),
-                        _ => 1. + 0.19 * (a.cos() * b.sin()),
-                    };
-                }
-                Art::Pattern(i, colors) => {
-                    [coat.primary_rgb, coat.secondary_rgb, coat.accent_rgb] = *colors;
-                    coat.pattern = CoatPattern::ALL[*i];
-                    coat.belly_patch = if *i == 1 { 0.9 } else { 0. };
-                    coat.marking_density = 0.86;
-                }
-                _ => {}
+            if let Art::Surface(idx, color) = a {
+                coat.surface = SurfaceTexture::ALL[*idx];
+                coat.primary_rgb = *color;
+                coat.pattern = CoatPattern::Solid;
+                coat.belly_patch = 0.;
+                let a = x * 19.;
+                let b = y * 18.;
+                variation = match coat.surface {
+                    SurfaceTexture::SmoothSkin => 1.,
+                    SurfaceTexture::Metal => 0.95 + 0.24 * (b * 0.36).cos() + 0.13 * (b * 9. + a.sin()).sin(),
+                    SurfaceTexture::Chitin => 0.93 + 0.21 * (b * 1.6).sin(),
+                    SurfaceTexture::Feathery => 1. + 0.25 * (a.abs() * 2. + b * 3.).cos(),
+                    SurfaceTexture::Terracotta => 1. + 0.06 * (a * 4. + b.cos()).cos() * (b * 5.).sin(),
+                    SurfaceTexture::Fur => 1. + 0.18 * (a * 5. + b.sin()).sin(),
+                    SurfaceTexture::Woolly => 1. + 0.16 * (a * 2. + b.sin() * 4.).cos() * (b * 2.).cos(),
+                    SurfaceTexture::Scales => 1. + 0.24 * (b + 1.9 * a.cos()).sin(),
+                    SurfaceTexture::Bark => 1. + 0.28 * (a + b.sin()).sin(),
+                    SurfaceTexture::Slime => 1. + 0.20 * (a * 0.45 + b.sin()).cos(),
+                    _ => 1. + 0.19 * (a.cos() * b.sin()),
+                };
             }
-            let mut rgba =
-                ferracotta_core::evaluate_coat_color(&coat, [x * 0.23, y * 0.53, -z * 0.21], [x, y, -z], 1. - v);
-            if let Art::Swatch(c) = a {
-                rgba = [c[0] as f32 / 255., c[1] as f32 / 255., c[2] as f32 / 255., 1.];
-            }
-            let light =
-                if matches!(a, Art::Swatch(_)) { 1. } else { 0.72 + 0.44 * n.dot(Vec3::new(-0.45, 0.72, 0.52)) };
-            let glint = n.dot(Vec3::new(-0.30, 0.45, 0.84)).max(0.).powi(37) * 0.36;
+            let rgba = if let Some(preview) = &marking {
+                preview.color(x, y).extend(1.).to_array()
+            } else if let Art::Swatch(c) = a {
+                [c[0] as f32 / 255., c[1] as f32 / 255., c[2] as f32 / 255., 1.]
+            } else {
+                ferracotta_core::evaluate_coat_color(&coat, [x * 0.23, y * 0.53, -z * 0.21], [x, y, -z], 1. - v)
+            };
+            let diffuse = n.dot(Vec3::new(-0.45, 0.72, 0.52));
+            let light = if marking.is_some() {
+                0.84 + 0.23 * diffuse
+            } else if matches!(a, Art::Swatch(_)) {
+                1.
+            } else {
+                0.72 + 0.44 * diffuse
+            };
+            let glint =
+                n.dot(Vec3::new(-0.30, 0.45, 0.84)).max(0.).powi(37) * if marking.is_some() { 0.15 } else { 0.36 };
             for c in &rgba[..3] {
                 pixels.push((255. * (c * light * variation + glint)).clamp(0., 255.) as u8);
             }
@@ -331,8 +339,11 @@ fn art_size(key: &Art, shape: Shape, r: Rect, s: f32) -> Vec2 {
         Art::Swatch(_) => 0.83,
         _ => 0.93,
     };
-    let side =
-        if matches!(key, Art::Value | Art::Spectrum) { r.size() } else { Vec2::splat(r.width().min(r.height())) };
+    let side = match key {
+        Art::Value | Art::Spectrum => r.size(),
+        Art::Pattern(..) => Vec2::splat((r.height() - 18. * s).min(r.width()).max(0.)),
+        _ => Vec2::splat(r.width().min(r.height())),
+    };
     let inner = (r.size() - Vec2::splat(2. * outline(s, true))).max(Vec2::ZERO);
     (side * fraction).min(inner)
 }
@@ -653,6 +664,8 @@ pub(super) fn render(
                 node.row_gap = px(6. * s);
             } else if matches!(cell.art, Some(Art::Choice { .. })) {
                 node.column_gap = px(10. * s);
+            } else if matches!(cell.art, Some(Art::Pattern(..))) {
+                node.flex_direction = FlexDirection::Column;
             }
             let mut e = commands.spawn((
                 node,
@@ -751,6 +764,16 @@ pub(super) fn render(
                     Pickable::IGNORE,
                     ChildOf(parent),
                 ));
+                if let Art::Pattern(p, _) = key {
+                    let label = if *p == CoatPattern::BellyFade { "Belly" } else { p.label() };
+                    commands.spawn((
+                        Text::new(label),
+                        TextFont::from(fonts.bold.clone()).with_font_size(13. * s),
+                        TextColor(rgb(theme.text)),
+                        Pickable::IGNORE,
+                        ChildOf(parent),
+                    ));
+                }
                 if matches!(key, Art::Spectrum | Art::Value) {
                     if let Some([r, g, b]) = paint_target(&state, &bp.blueprint) {
                         let hsv = Hsva::from(Color::srgb_u8(r, g, b));
@@ -1046,7 +1069,7 @@ mod tests {
             for (w, h, art) in [
                 (39., 45., Art::Surface(0, [170, 80, 60])),
                 (46., 45., Art::Ball(0)),
-                (59., 49., Art::Pattern(0, [[150, 100, 90]; 3])),
+                (61., 62., Art::Pattern(CoatPattern::Solid, [[150, 100, 90]; 3])),
                 (249., 34., Art::Value),
             ] {
                 let c = cell(w * s, h * s, art);

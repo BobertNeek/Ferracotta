@@ -236,7 +236,8 @@ pub(crate) fn styled_surface(
     materials.add(CreatureSurfaceMaterial {
         base: StandardMaterial {
             base_color: Color::WHITE,
-            alpha_mode: if coat.surface == SurfaceTexture::Slime { AlphaMode::Blend } else { AlphaMode::Opaque },
+            // The coat is the creature's skin. Even wet finishes must occlude internal geometry.
+            alpha_mode: AlphaMode::Opaque,
             perceptual_roughness: response.x,
             metallic: response.y,
             ..default()
@@ -693,6 +694,17 @@ mod tests {
             slime_gloss_material: Handle::default(),
             glow_bulb_material: Handle::default(),
         }
+    }
+
+    #[test]
+    fn slime_is_glossy_and_occludes_the_underlying_parts() {
+        let mut surfaces = Assets::<CreatureSurfaceMaterial>::default();
+        let coat = CoatAppearance { surface: SurfaceTexture::Slime, ..default() };
+        let handle = create_surface_material(&coat, &library(), &mut surfaces);
+        let skin = &surfaces.get(&handle).unwrap().base;
+        assert_eq!(skin.alpha_mode, AlphaMode::Opaque);
+        assert_eq!(skin.base_color.alpha(), 1.0);
+        assert!(skin.perceptual_roughness < 0.2);
     }
 
     #[test]

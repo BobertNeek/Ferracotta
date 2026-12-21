@@ -162,7 +162,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Soft fur velvet rim & optional iridescent beetle sheen.
     let v = unit(view.world_position - in.world_position.xyz);
     let fresnel = pow(max(1.0 - clamp(dot(pbr.N, v), 0.0, 1.0), 1e-5), 2.8);
-    // Thin gel scatters the backdrop light into the edge and deepens toward the core.
+    // Simulate depth with a bright gel rim over opaque skin.
     let scatter = gel * (0.13 + 0.6 * fresnel) * (0.55 + detail.r);
     lit = vec4<f32>(lit.rgb + scatter * mix(pigment, vec3<f32>(0.72,0.94,1.),fresnel),lit.a);
     if velvet > 0.01 {
@@ -174,7 +174,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         lit = vec4<f32>(lit.rgb + shift * fresnel * irid * 0.28, lit.a);
     }
 
-    lit.a = 1.0 - gel * (0.18 - 0.16 * fresnel);
+    lit.a = 1.0;
     out.color = main_pass_post_lighting_processing(pbr, lit);
     return out;
 }
