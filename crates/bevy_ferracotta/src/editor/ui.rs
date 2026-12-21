@@ -1,5 +1,5 @@
 //! One visual layout drives both drawing and hit testing, including on
-//! resized, high-DPI windows. No labels are drawn outside the tooltip.
+//! resized, high-DPI windows.
 use super::StudioAction as Act;
 use super::ToolCommand as Cmd;
 use super::*;
@@ -11,6 +11,7 @@ use bevy::{
 use std::collections::HashMap;
 use tools::FileAction;
 mod layout;
+mod material;
 mod pattern;
 use layout::layout;
 use theme::{mix, rgb};
@@ -108,7 +109,7 @@ enum Art {
     Glyph(&'static str),
     Part(String),
     Ball(usize),
-    Surface(usize, [u8; 3]),
+    Surface(SurfaceTexture, [u8; 3]),
     Label(String),
     Pattern(CoatPattern, [[u8; 3]; 3]),
     Plan(usize),
@@ -120,6 +121,20 @@ enum Art {
     Prompt { title: String, body: String },
     Choice { icon: &'static str, label: String },
 }
+impl Art {
+    // Keep short labels inside the swatch. Tooltips show each full name.
+    fn swatch_label(&self) -> Option<&'static str> {
+        match self {
+            Self::Surface(SurfaceTexture::Terracotta, _) => Some("Clay"),
+            Self::Surface(SurfaceTexture::Metal, _) => Some("Metal"),
+            Self::Surface(surface, _) => Some(surface.label()),
+            Self::Pattern(CoatPattern::BellyFade, _) => Some("Belly"),
+            Self::Pattern(pattern, _) => Some(pattern.label()),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Default, Resource)]
 pub(super) struct Artwork(HashMap<Art, Handle<Image>>);
 
@@ -193,48 +208,19 @@ fn ball(a: &Art) -> Vec<u8> {
             }
             let z = h.sqrt();
             let n = Vec3::new(x, y, z);
-            let mut coat = COAT_THEMES[0].coat;
-            let mut variation = 1.;
-            if let Art::Surface(idx, color) = a {
-                coat.surface = SurfaceTexture::ALL[*idx];
-                coat.primary_rgb = *color;
-                coat.pattern = CoatPattern::Solid;
-                coat.belly_patch = 0.;
-                let a = x * 19.;
-                let b = y * 18.;
-                variation = match coat.surface {
-                    SurfaceTexture::SmoothSkin => 1.,
-                    SurfaceTexture::Metal => 0.95 + 0.24 * (b * 0.36).cos() + 0.13 * (b * 9. + a.sin()).sin(),
-                    SurfaceTexture::Chitin => 0.93 + 0.21 * (b * 1.6).sin(),
-                    SurfaceTexture::Feathery => 1. + 0.25 * (a.abs() * 2. + b * 3.).cos(),
-                    SurfaceTexture::Terracotta => 1. + 0.06 * (a * 4. + b.cos()).cos() * (b * 5.).sin(),
-                    SurfaceTexture::Fur => 1. + 0.18 * (a * 5. + b.sin()).sin(),
-                    SurfaceTexture::Woolly => 1. + 0.16 * (a * 2. + b.sin() * 4.).cos() * (b * 2.).cos(),
-                    SurfaceTexture::Scales => 1. + 0.24 * (b + 1.9 * a.cos()).sin(),
-                    SurfaceTexture::Bark => 1. + 0.28 * (a + b.sin()).sin(),
-                    SurfaceTexture::Slime => 1. + 0.20 * (a * 0.45 + b.sin()).cos(),
-                    _ => 1. + 0.19 * (a.cos() * b.sin()),
-                };
-            }
-            let rgba = if let Some(preview) = &marking {
-                preview.color(x, y).extend(1.).to_array()
+            let color = if let Some(preview) = &marking {
+                preview.color(x, y)
             } else if let Art::Swatch(c) = a {
-                [c[0] as f32 / 255., c[1] as f32 / 255., c[2] as f32 / 255., 1.]
+                Vec3::from_array(c.map(f32::from)) / 255.
             } else {
-                ferracotta_core::evaluate_coat_color(&coat, [x * 0.23, y * 0.53, -z * 0.21], [x, y, -z], 1. - v)
+                unreachable!("only color swatches and patterns use ball shading");
             };
             let diffuse = n.dot(Vec3::new(-0.45, 0.72, 0.52));
-            let light = if marking.is_some() {
-                0.84 + 0.23 * diffuse
-            } else if matches!(a, Art::Swatch(_)) {
-                1.
-            } else {
-                0.72 + 0.44 * diffuse
-            };
+            let light = if marking.is_some() { 0.84 + 0.23 * diffuse } else { 1. };
             let glint =
                 n.dot(Vec3::new(-0.30, 0.45, 0.84)).max(0.).powi(37) * if marking.is_some() { 0.15 } else { 0.36 };
-            for c in &rgba[..3] {
-                pixels.push((255. * (c * light * variation + glint)).clamp(0., 255.) as u8);
+            for c in color.to_array() {
+                pixels.push((255. * (c * light + glint)).clamp(0., 255.) as u8);
             }
             pixels.push(255);
         }
@@ -273,6 +259,7 @@ impl Artwork {
                         let bp = files::starter(*i);
                         thumbnail::portrait(&bp, 128, None)
                     }
+                    Art::Surface(surface, tint) => material::pixels(*surface, *tint),
                     _ => ball(key),
                 };
                 images.add(image(128, 128, rgba))
@@ -341,7 +328,7 @@ fn art_size(key: &Art, shape: Shape, r: Rect, s: f32) -> Vec2 {
     };
     let side = match key {
         Art::Value | Art::Spectrum => r.size(),
-        Art::Pattern(..) => Vec2::splat((r.height() - 18. * s).min(r.width()).max(0.)),
+        _ if key.swatch_label().is_some() => Vec2::splat((r.height() - 18. * s).min(r.width()).max(0.)),
         _ => Vec2::splat(r.width().min(r.height())),
     };
     let inner = (r.size() - Vec2::splat(2. * outline(s, true))).max(Vec2::ZERO);
@@ -664,7 +651,7 @@ pub(super) fn render(
                 node.row_gap = px(6. * s);
             } else if matches!(cell.art, Some(Art::Choice { .. })) {
                 node.column_gap = px(10. * s);
-            } else if matches!(cell.art, Some(Art::Pattern(..))) {
+            } else if cell.art.as_ref().and_then(Art::swatch_label).is_some() {
                 node.flex_direction = FlexDirection::Column;
             }
             let mut e = commands.spawn((
@@ -764,8 +751,7 @@ pub(super) fn render(
                     Pickable::IGNORE,
                     ChildOf(parent),
                 ));
-                if let Art::Pattern(p, _) = key {
-                    let label = if *p == CoatPattern::BellyFade { "Belly" } else { p.label() };
+                if let Some(label) = key.swatch_label() {
                     commands.spawn((
                         Text::new(label),
                         TextFont::from(fonts.bold.clone()).with_font_size(13. * s),
@@ -1067,7 +1053,7 @@ mod tests {
         assert_eq!(ends, [0, 255]);
         for s in [0.34, 1., 2.5] {
             for (w, h, art) in [
-                (39., 45., Art::Surface(0, [170, 80, 60])),
+                (61., 57., Art::Surface(SurfaceTexture::Fur, [170, 80, 60])),
                 (46., 45., Art::Ball(0)),
                 (61., 62., Art::Pattern(CoatPattern::Solid, [[150, 100, 90]; 3])),
                 (249., 34., Art::Value),

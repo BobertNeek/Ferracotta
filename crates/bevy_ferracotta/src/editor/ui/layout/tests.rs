@@ -381,6 +381,42 @@ fn press(w: &mut World, actor: Entity, win: Entity, action: Act) {
 }
 
 #[test]
+fn material_swatches_have_unique_labels_and_distinct_shading_at_brush_size() {
+    let mut labels = std::collections::HashSet::new();
+    for surface in SurfaceTexture::ALL {
+        let label = Art::Surface(surface, [0; 3]).swatch_label().unwrap();
+        assert!(!label.is_empty() && labels.insert(label));
+    }
+    for tint in [[0; 3], [255; 3], [35, 172, 151]] {
+        let icons = SurfaceTexture::ALL.map(|surface| {
+            let rgba = material::pixels(surface, tint);
+            assert_eq!(rgba.len(), 128 * 128 * 4);
+            // Sample luminance at the small material brush's display size.
+            let mut shades = Vec::new();
+            for y in 0..36 {
+                for x in 0..36 {
+                    let i = ((2 * y + 1) * 128 / 72 * 128 + (2 * x + 1) * 128 / 72) * 4;
+                    let [r, g, b] = [rgba[i], rgba[i + 1], rgba[i + 2]].map(u16::from);
+                    shades.push((r + 2 * g + b) / 4);
+                }
+            }
+            shades
+        });
+        for (i, a) in icons.iter().enumerate() {
+            for (j, b) in icons[..i].iter().enumerate() {
+                let changed = a.iter().zip(b).filter(|(x, y)| x.abs_diff(**y) > 25).count();
+                assert!(
+                    changed > 120,
+                    "{:?} resembles {:?} at {tint:?}",
+                    SurfaceTexture::ALL[i],
+                    SurfaceTexture::ALL[j]
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn part_finish_cannot_erase_body_strokes_or_recolor_the_coat_even_after_undo() {
     let (mut app, win, actor, _) = crate::editor::tests::pointer_fixture();
     let w = app.world_mut();

@@ -36,15 +36,16 @@ fn swatch_grid(l: &mut Rail, y: f32, target: Option<Rgb>) {
     }
 }
 fn materials(l: &mut Rail, y: f32, coat: &CoatAppearance, brush: bool, selected: Option<SurfaceTexture>) {
+    let row = if brush { 60. } else { 65. };
     for (i, m) in SurfaceTexture::ALL.into_iter().enumerate() {
         let act = if brush { paint_cmd(Paint::Material(m)) } else { Act::SetSurface(m) };
         l.add(
             30. + 67. * (i % 4) as f32,
-            y + 60. * (i / 4) as f32,
+            y + row * (i / 4) as f32,
             61.,
-            55.,
-            Shape::Tile,
-            Art::Surface(i, coat.primary_rgb),
+            row - 3.,
+            Shape::Flat,
+            Art::Surface(m, coat.primary_rgb),
             act,
             m.label(),
             Some(m) == selected,
@@ -312,7 +313,7 @@ pub(super) fn paint(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlue
         Page::Materials => {
             let f = style.finishes[coat.surface as usize];
             materials(l, y, &coat, false, Some(coat.surface));
-            caption(l, 30., y + 180., 263., 31., coat.surface.label());
+            caption(l, 30., y + 193., 263., 22., coat.surface.label());
             for (i, (name, key, v)) in [
                 ("Texture size", Size, f.size),
                 ("Depth", Depth, f.depth),
