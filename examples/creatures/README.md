@@ -12,7 +12,7 @@ ferracotta --library Library --open Library/Sculptiary/Pip.png
 
 | [![Nova with goggles and a flying scarf](Nova.png)](Nova.png) | [![Riptide with a curling blue mane](Riptide.png)](Riptide.png) | [![Caldera spreading ember-edged wings](Caldera.png)](Caldera.png) |
 | --- | --- | --- |
-| [Nova](Nova.png) is a human sky courier. Try her [face](Parts/nova-face.fpart), [hair with goggles](Parts/nova-hair.fpart) and [compass scarf](Parts/nova-scarf.fpart). | [Riptide](Riptide.png) is a horse with a breaking wave for a mane. Reuse the [blazed head](Parts/riptide-head.fpart), [mane](Parts/riptide-mane.fpart) and [seafoam tail](Parts/riptide-tail.fpart). | [Caldera](Caldera.png) is a volcanic dragon. Try the [basalt head](Parts/caldera-head.fpart), [swept horns](Parts/caldera-horn.fpart) and [furnace wings](Parts/caldera-wing.fpart). |
+| [Nova](Nova.png) is a human sky courier with Pilot Boots and a hand-sculpted male form. Try the [face](Parts/nova-face.fpart), [hair with goggles](Parts/nova-hair.fpart) and [compass scarf](Parts/nova-scarf.fpart). | [Riptide](Riptide.png) is a horse with a breaking wave for a mane. Reuse the [blazed head](Parts/riptide-head.fpart), [mane](Parts/riptide-mane.fpart) and [seafoam tail](Parts/riptide-tail.fpart). | [Caldera](Caldera.png) is a volcanic dragon. Try the [basalt head](Parts/caldera-head.fpart), [swept horns](Parts/caldera-horn.fpart) and [furnace wings](Parts/caldera-wing.fpart). |
 
 | Whole model | Rebuilt for Test Drive |
 | --- | --- |

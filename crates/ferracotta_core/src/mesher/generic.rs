@@ -10,10 +10,47 @@ pub(super) fn sculpt(id: &str, primary: V3, secondary: V3, accent: V3, iris: V3)
         "tongue-round" | "tongue-forked" => tongue(id == "tongue-forked", accent),
         "tooth-fang" | "tooth-incisor" => tooth(id == "tooth-fang", accent),
         "ear-bear" => teddy_ear(primary, secondary, accent),
+        "foot-boot" => pilot_boot(primary, secondary, accent),
         "gill-external" => gill(primary, accent),
         "wing-dragonfly" | "wing-butterfly" => wing(id == "wing-butterfly", primary, secondary, accent, iris),
         _ => return None,
     })
+}
+
+// Ankle at the origin, toes along +Y, sole at +Z. The flat-foot binding
+// keeps the sole level while the shin bends and when planting on a slope.
+fn pilot_boot(primary: V3, secondary: V3, accent: V3) -> BakedMesh {
+    let leather = lerp3(primary, [0.47, 0.20, 0.10], 0.65);
+    let trim = lerp3(leather, [0.85, 0.43, 0.13], 0.48);
+    let sole = scale(secondary, 0.58);
+    let mut m = bake_curved_tube(
+        &[
+            ([0., 0.034, 0.028], [0.056, 0.092], leather),
+            ([0., 0.034, 0.032], [0.062, 0.097], trim),
+            ([0., 0.034, 0.037], [0.062, 0.097], trim),
+            ([0., 0.034, 0.039], [0.063, 0.098], sole),
+            ([0., 0.034, 0.049], [0.063, 0.098], sole),
+            ([0., 0.034, 0.052], [0.058, 0.093], sole),
+        ],
+        24,
+    );
+    m.append(&bake_ellipsoid([0., 0.039, 0.018], [0.059, 0.089, 0.033], leather, 24, 14));
+    m.append(&bake_curved_tube(
+        &[
+            ([0., 0., -0.092], [0.061, 0.062], secondary),
+            ([0., 0., -0.087], [0.068, 0.069], trim),
+            ([0., 0., -0.065], [0.066, 0.067], leather),
+            ([0., 0., -0.061], [0.058, 0.059], secondary),
+            ([0., 0., -0.039], [0.056, 0.057], leather),
+            ([0., 0., -0.036], [0.059, 0.060], trim),
+            ([0., 0., -0.019], [0.059, 0.060], trim),
+            ([0., 0., -0.016], [0.055, 0.057], leather),
+            ([0., 0., 0.028], [0.056, 0.058], leather),
+        ],
+        20,
+    ));
+    m.append(&bake_ellipsoid([0., 0.06, -0.028], [0.016, 0.007, 0.013], accent, 12, 8));
+    m
 }
 
 fn sweep(steps: usize, section: impl Fn(f32) -> (V3, [f32; 2], V3)) -> BakedMesh {

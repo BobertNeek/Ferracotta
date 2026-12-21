@@ -1598,7 +1598,7 @@ pub fn bake_limb_with_tip(
     if joints.len() != chain.segments.len() + 1 {
         return BakedMesh::empty();
     }
-    let mut mesh = limb::shaft(id, joints, chain, r_scale, primary, secondary, accent);
+    let mut mesh = limb::shaft(id, tip_profile, joints, chain, r_scale, [primary, secondary, accent]);
     let limb_id = id;
     let id = tip_profile;
     if let (Some(&tip), Some(last_seg)) = (joints.last(), chain.segments.last()) {
@@ -1615,6 +1615,7 @@ pub fn bake_limb_with_tip(
                 let (foot_id, z_tuck) = match chain.end_effector {
                     EndEffectorKind::Talon => ("foot-talon", 0.16),
                     EndEffectorKind::Webbed => ("foot-webbed", 0.28),
+                    EndEffectorKind::Pad if id == "foot-boot" => ("foot-boot", 0.),
                     _ => ("foot-pad", 0.18),
                 };
                 let mut m = sculpt_part(foot_id, PartRole::LocomotionLimb, coat);

@@ -733,7 +733,7 @@ impl PartCatalog {
         );
 
         // ------------------------------------------------------------------
-        // 7. FEET & HOOVES (6 — snap onto limb tips or body!)
+        // 7. FEET & HOOVES (7 — snap onto limb tips or body!)
         // ------------------------------------------------------------------
         add(
             "foot-paw",
@@ -804,6 +804,20 @@ impl PartCatalog {
             0.25,
             0.05,
             0.0,
+        );
+        add(
+            "foot-boot",
+            "Pilot Boot",
+            "Feet",
+            PartRole::ArmorOrOrnament,
+            SymmetryMode::BilateralX,
+            [1.0; 3],
+            0.014,
+            None,
+            0.0016,
+            0.,
+            0.18,
+            0.,
         );
         add(
             "foot-flipper",

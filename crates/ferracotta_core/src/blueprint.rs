@@ -330,6 +330,7 @@ impl ModularAttachment {
                     | "foot-talon"
                     | "foot-webbed"
                     | "foot-pad"
+                    | "foot-boot"
                     | "foot-flipper"
             )
     }

@@ -27,12 +27,11 @@ fn profile(id: &str, tip: EndEffectorKind, i: usize, u: f32, t: f32) -> (f32, f3
 
 pub(super) fn shaft(
     id: &str,
+    tip_profile: &str,
     joints: &[[f32; 3]],
     chain: &LimbChain,
     size: f32,
-    primary: [f32; 3],
-    secondary: [f32; 3],
-    accent: [f32; 3],
+    [primary, secondary, accent]: [[f32; 3]; 3],
 ) -> BakedMesh {
     let count = chain.segments.len().min(joints.len().saturating_sub(1));
     if count == 0 {
@@ -80,6 +79,14 @@ pub(super) fn shaft(
             (lerp(a, b, t * t * (3. - 2. * t)) + (m0 * (1. - t) - m1 * t) * t * (1. - t)).max(a.min(b) * 0.6) * size
         } else {
             lerp(a, b, t) * size * wrist
+        };
+        // Tuck the shin inside the boot. The cuff extends 1.77 ankle radii
+        // above the foot and stays upright as the knee bends.
+        let radius = if tip_profile == "foot-boot" && i + 1 == count {
+            let height = (1. - t) * seg.length / seg.end_radius;
+            radius * lerp(0.60, 1., companions::smoothstep(1.2, 2.55, height))
+        } else {
+            radius
         };
         let (rx, ry) = profile(id, chain.end_effector, i, u, t);
         // Ease the axial line into the neighbouring segment without rounding

@@ -484,7 +484,7 @@ pub fn tip_for(desc: &crate::PartDescriptor) -> Option<EndEffectorKind> {
         "foot-hoof" => Hoof,
         "foot-talon" => Talon,
         "foot-webbed" => Webbed,
-        "foot-pad" => Pad,
+        "foot-pad" | "foot-boot" => Pad,
         "foot-flipper" => Flipper,
         _ if desc.default_role == crate::PartRole::ManipulatorLimb => desc.default_limb_chain.as_ref()?.end_effector,
         _ => return None,
@@ -682,8 +682,9 @@ mod tests {
         let mut bp = CreatureBlueprint::preset_biped();
         let count = bp.attachments.len();
         let catalog = crate::PartCatalog::starter_library();
-        for (i, id) in
-            ["foot-paw", "foot-hoof", "foot-talon", "foot-webbed", "foot-pad", "foot-flipper"].into_iter().enumerate()
+        for (i, id) in ["foot-paw", "foot-hoof", "foot-talon", "foot-webbed", "foot-pad", "foot-boot", "foot-flipper"]
+            .into_iter()
+            .enumerate()
         {
             let d = catalog.get(id).unwrap();
             assert_eq!(place(&mut bp, d, None, mount(5, 1), SymmetryMode::BilateralX), Ok(5));

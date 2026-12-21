@@ -171,8 +171,7 @@ fn main() -> Result<(), String> {
     for name in ["Pip", "Bramble", "Ochre", "Forest", "Nova", "Riptide", "Caldera"] {
         let file = format!("{name}.png");
         let mut bp = open_blueprint(&root.join(&file))?;
-        if write {
-            bp.variants = None;
+        if write && bp.variants.is_none() {
             bp.auto_generate_variants();
             let refreshed = encode_card(&bp)?;
             publish(&root.join(&file), &refreshed, true)?;
@@ -181,11 +180,15 @@ fn main() -> Result<(), String> {
         // The portable download retains all five forms. Keep only one
         // form in the executable if developing the others is lossless.
         bp.variants = None;
-        let bytes = encode_card(&bp)?;
+        let mut bytes = encode_card(&bp)?;
         let mut roundtrip = decode_card(&bytes)?;
         roundtrip.auto_generate_variants();
         if roundtrip.digest() != digest {
-            return Err(format!("{name} needs its authored forms"));
+            // Preserve hand-edited forms (e.g. Nova's pilot) in the bundled starter.
+            bytes = fs::read(root.join(&file)).map_err(|e| e.to_string())?;
+            if decode_card(&bytes)?.digest() != digest {
+                return Err(format!("{name} did not round-trip with its authored forms"));
+            }
         }
         println!("{name}: {} attachments, {} bytes", bp.attachments.len(), bytes.len());
         publish(&target.join(file), &bytes, write)?;

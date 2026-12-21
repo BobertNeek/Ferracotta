@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn all_starter_catalog_parts_bake_non_empty_procedural_meshes() {
         let catalog = PartCatalog::starter_library();
-        assert_eq!(catalog.len(), 110);
+        assert_eq!(catalog.len(), 111);
         for cat in STARTER_PART_CATEGORIES {
             let count = catalog.iter_category(cat).count();
             assert!(count >= 6, "category '{cat}' has only {count} starter parts");
@@ -595,7 +595,7 @@ mod tests {
         let coat = CoatAppearance::default();
 
         // 3. Standalone feet extend forward (+Y) and downward (+Z) in dorsal_frame_quat space.
-        for id in ["foot-paw", "foot-hoof", "foot-talon", "foot-webbed", "foot-pad", "foot-flipper"] {
+        for id in ["foot-paw", "foot-hoof", "foot-talon", "foot-webbed", "foot-pad", "foot-boot", "foot-flipper"] {
             let m = bake_procedural_part_mesh(id, PartRole::ArmorOrOrnament, &coat);
             assert!(m.bounds_max[1] > 0.05, "{id} toes must extend forward along +Y, got {:?}", m.bounds_max);
             assert!(m.bounds_max[2] > 0.03, "{id} must have downward depth along +Z, got {:?}", m.bounds_max);
@@ -608,6 +608,7 @@ mod tests {
             (EndEffectorKind::Paw, "foot-paw"),
             (EndEffectorKind::Webbed, "foot-webbed"),
             (EndEffectorKind::Pad, "foot-pad"),
+            (EndEffectorKind::Pad, "foot-boot"),
             (EndEffectorKind::Talon, "foot-talon"),
             (EndEffectorKind::Flipper, "foot-flipper"),
             (EndEffectorKind::Hoof, "foot-hoof"),

@@ -568,27 +568,65 @@ mod tests {
     use super::*;
 
     #[test]
+    fn nova_keeps_the_authored_pilot_and_boots() {
+        let nova = samples().open("nova").unwrap();
+        assert!(nova.variants.is_some());
+        for label in ["Sky pilot hair", "Courier face"] {
+            let sculpt = |form: CreatureFormId| {
+                active(&nova, form)
+                    .attachments
+                    .iter()
+                    .find(|a| a.design.tag.as_ref().is_some_and(|tag| tag.label == label))
+                    .unwrap()
+                    .design
+                    .source
+                    .as_deref()
+                    .unwrap()
+            };
+            assert!(sculpt(CreatureFormId::AdultFemale) != sculpt(CreatureFormId::AdultMale), "{label}");
+        }
+        for form in CreatureFormId::ALL {
+            let legs = active(&nova, form).attachments.iter().find(|a| a.role == PartRole::LocomotionLimb).unwrap();
+            assert_eq!(legs.design.tip_profile.as_deref(), Some("foot-boot"));
+            assert_eq!(legs.limb_chain.as_ref().unwrap().end_effector, ferracotta_core::EndEffectorKind::Pad);
+        }
+    }
+
+    #[test]
     fn sample_cards_walk_and_strip_back_to_a_bare_spine() {
         use ferracotta_core::{solve_creature_pose, topology};
         for name in samples().ids() {
             let quadruped = matches!(name, "riptide" | "caldera");
-            let source = samples().open(name).unwrap();
+            let mut source = samples().open(name).unwrap();
+            if source.variants.is_none() {
+                source.auto_generate_variants();
+            }
             for form in CreatureFormId::ALL {
-                let mut bp = source.generate_form(form);
+                let mut bp = active(&source, form).clone();
+                bp.variants = None;
                 bp.validate().unwrap();
                 let step = |time| {
                     let pose = solve_creature_pose(&bp, AnimationActivity::Moving, time, 1., 0.);
                     let limbs = |role| pose.limbs.iter().filter(move |l| l.role == role);
                     assert_eq!(limbs(PartRole::ManipulatorLimb).count(), if quadruped { 0 } else { 2 });
-                    let feet: Vec<_> =
-                        limbs(PartRole::LocomotionLimb).map(|leg| leg.joints.last().unwrap()[1]).collect();
+                    let feet: Vec<_> = limbs(PartRole::LocomotionLimb).map(|leg| *leg.joints.last().unwrap()).collect();
                     assert_eq!(feet.len(), if quadruped { 4 } else { 2 });
-                    feet.as_chunks::<2>().0.iter().map(|[left, right]| left - right).collect::<Vec<_>>()
+                    feet
                 };
                 let quarter = std::f32::consts::FRAC_PI_2 / 7.2;
-                for (pair, (up, down)) in step(quarter).into_iter().zip(step(3. * quarter)).enumerate() {
-                    let phase = if pair == 0 { 1. } else { -1. };
-                    assert!(up * phase > 0.02 && down * phase < -0.02, "{name} {form:?} legs {pair}");
+                for half in 0..2 {
+                    let mid = (1. + 2. * half as f32) * quarter;
+                    let before = step(mid - quarter * 0.5);
+                    let peak = step(mid);
+                    let after = step(mid + quarter * 0.5);
+                    for pair in 0..peak.len() / 2 {
+                        let swing = 2 * pair + (pair + half) % 2;
+                        let stance = swing ^ 1;
+                        assert!(peak[swing][1] > peak[stance][1] + 0.02, "{name} {form:?} lift {swing}");
+                        // In body space the raised foot advances toward -Z while the support foot pushes back.
+                        assert!(after[swing][2] < before[swing][2], "{name} {form:?} swing {swing}");
+                        assert!(after[stance][2] > before[stance][2], "{name} {form:?} stance {stance}");
+                    }
                 }
                 while let Some(a) = bp.attachments.last() {
                     let id = a.id;

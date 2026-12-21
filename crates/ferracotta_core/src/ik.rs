@@ -586,7 +586,8 @@ pub fn solve_creature_pose(
                         AnimationActivity::Moving => {
                             let stride = total_len * 0.34 * spd.max(0.55);
                             let lift = gait_phase.sin().max(0.0) * total_len * 0.22;
-                            [rest_foot[0], rest_foot[1] + lift, rest_foot[2] - gait_phase.cos() * stride]
+                            // Forward is -Z. Swing from behind the hip to the front while lifted.
+                            [rest_foot[0], rest_foot[1] + lift, rest_foot[2] + gait_phase.cos() * stride]
                         }
                         AnimationActivity::Resting | AnimationActivity::Sleeping => {
                             [rest_foot[0], root[1] - total_len * 0.45, rest_foot[2] - total_len * 0.35]
