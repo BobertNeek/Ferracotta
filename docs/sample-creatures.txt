@@ -1,6 +1,6 @@
 Ferracotta sample creatures
 
-The main branch build includes these seven cards and 19 curated parts. Open the
+The main branch build includes these seven cards and 21 curated parts. Open the
 Sculptiary or drop a PNG from Library/Sculptiary into Studio. Keep the
 original PNG when you share it. A resized image loses the editable model.
 

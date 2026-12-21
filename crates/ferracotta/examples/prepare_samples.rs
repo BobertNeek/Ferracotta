@@ -338,6 +338,19 @@ fn main() -> Result<(), String> {
     pack.insert("forest-head".to_owned(), forest_head);
     pack.insert("forest-mane".to_owned(), forest_mane);
     let dir = root.join("Parts");
+    // Standalone accessories have no parent card. Preserve the socket and
+    // pairing authored in the downloadable recipe.
+    for (id, category, symmetry) in [
+        ("pegasus-wing", PartCategory::Wings, SymmetryMode::BilateralX),
+        ("unicorn-horn", PartCategory::Horns, SymmetryMode::Centerline),
+    ] {
+        let item = open_part(&dir.join(format!("{id}.fpart")))?;
+        if item.category() != category || item.part.symmetry != symmetry {
+            return Err(format!("Expected {category:?} with {symmetry:?} symmetry for {id}"));
+        }
+        check_closed(id, item.part.design.source.as_deref().ok_or("Missing accessory mesh")?)?;
+        pack.insert(id.to_owned(), item);
+    }
     for (id, item) in &pack {
         let bytes = serde_json::to_vec(item).map_err(|e| e.to_string())?;
         publish(&dir.join(format!("{id}.fpart")), &bytes, write)?;

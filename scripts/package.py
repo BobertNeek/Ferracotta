@@ -145,7 +145,7 @@ def check(folder, exe, tmp):
     tidepool = sorted((folder / "tidepool" / "Parts").glob("*.fpart"))
     expected = {"sample-" + part.stem for part in parts}
     expected.add("sample-tidepool-sail")
-    if len(parts) != 19 or len(tidepool) < 6 or samples != expected:
+    if len(parts) != 21 or len(tidepool) < 6 or samples != expected:
         raise RuntimeError("The Studio tray must match the curated download and the Tidepool sail")
     for part in tidepool:
         trial = cli("--starter", "blank", "--attach", part, "--dry-run")
