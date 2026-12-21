@@ -469,14 +469,14 @@
           <a class="btn btn-ghost" href="https://github.com/BobertNeek/Ferracotta/discussions">Share Creatures</a>
         </div>
 
-        <div class="cmd-box" aria-label="Cargo install commands">
+        <div class="cmd-box" aria-label="Ferracotta 0.2.0 Cargo commands">
           <div class="cmd-tabs" role="tablist">
-            <button class="cmd-tab active" type="button" role="tab" aria-selected="true" aria-controls="cargo-cmd" data-cmd="cargo install --locked --git https://github.com/BobertNeek/Ferracotta ferracotta">Studio &amp; CLI</button>
-            <button class="cmd-tab" type="button" role="tab" aria-selected="false" aria-controls="cargo-cmd" data-cmd="cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta --features editor">In-Game Editor</button>
-            <button class="cmd-tab" type="button" role="tab" aria-selected="false" aria-controls="cargo-cmd" data-cmd="cargo add bevy_ferracotta --git https://github.com/BobertNeek/Ferracotta">Runtime Only</button>
+            <button class="cmd-tab active" type="button" role="tab" aria-selected="true" aria-controls="cargo-cmd" data-cmd="cargo install --locked --version '=0.2.0' ferracotta">Studio &amp; CLI</button>
+            <button class="cmd-tab" type="button" role="tab" aria-selected="false" aria-controls="cargo-cmd" data-cmd="cargo add bevy_ferracotta@0.2.0 --features editor">In-Game Editor</button>
+            <button class="cmd-tab" type="button" role="tab" aria-selected="false" aria-controls="cargo-cmd" data-cmd="cargo add bevy_ferracotta@0.2.0">Runtime Only</button>
           </div>
           <div class="cmd-line">
-            <code id="cargo-cmd">cargo install --locked --git https://github.com/BobertNeek/Ferracotta ferracotta</code>
+            <code id="cargo-cmd">cargo install --locked --version '=0.2.0' ferracotta</code>
             <button class="copy-btn" type="button" id="copy-btn">Copy</button>
           </div>
         </div>
@@ -523,10 +523,10 @@
         </article>
       </div>
 
-      <h2>New on the main branch</h2>
+      <h2>New in Ferracotta 0.2.0</h2>
       <p class="section-sub">
         Meet Nova the sky courier, Riptide the wave-maned horse and Caldera the volcanic dragon among nine featured creatures. The tray includes 110 catalog parts and 22 curated sample pieces. Drag a part over your creature to preview it. Release to keep it.
-        <a href="https://github.com/BobertNeek/Ferracotta#try-studio-right-now">Build from source</a> to try them before the next release.
+        <a href="https://crates.io/crates/ferracotta/0.2.0">Install Studio 0.2.0 with Cargo</a> to try them. The prebuilt downloads below are still 0.1.0.
       </p>
       <div class="grid-2" style="margin-bottom: 24px;">
         <figure class="media-card" style="margin: 0;">
@@ -605,7 +605,9 @@ fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
         Desktop packages require no Rust, Bevy, or Blender. Each includes Studio, the <code>ferracotta</code> CLI,
         Kilnivore's editable PNG card, a JSON edit example, and the original Tidepool menu template.
         <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/SHA256SUMS">SHA-256 checksums</a> ·
-        <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md#install-studio">Install notes</a>.
+        <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md#install-studio">Install notes</a> ·
+        <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md#uninstall-studio">Uninstall Studio</a> ·
+        <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/code-signing.md">Code signing policy</a>.
       </p>
 
       <div class="dl-grid">

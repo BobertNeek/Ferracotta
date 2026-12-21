@@ -16,11 +16,14 @@ Try Nova the sky courier, Riptide the wave-maned horse or Caldera the
 volcanic dragon. Move a head to carry the eyes along. All seven creatures
 have jointed limbs. Press 3 for Test Drive or F1 to see the controls.
 
-Use a build from the main branch for these examples. Studio 0.1.0
+Use Studio 0.2.0 for these examples. Studio 0.1.0
 predates several of the paws, eyes and other parts used here.
 With Rust and the Bevy build dependencies installed, run
 
-    cargo install --locked --git https://github.com/BobertNeek/Ferracotta ferracotta
+    cargo install --locked --version '=0.2.0' ferracotta
+
+To remove Studio and the CLI, run cargo uninstall ferracotta.
+Keep your library and any changes you made to the examples.
 
 https://github.com/BobertNeek/Ferracotta#try-studio-right-now
 
