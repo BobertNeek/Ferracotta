@@ -32,15 +32,42 @@ struct Run {
     modifications: usize,
     gpu: [Vec<f64>; 4],
     starter: CreatureBlueprint,
+    tier: RenderTier,
 }
 
-fn arg(name: &str) -> Option<usize> {
-    std::env::var(name).ok()?.parse().ok()
+fn positive(name: &str, value: &str) -> Result<usize, String> {
+    value
+        .parse::<std::num::NonZeroUsize>()
+        .map(|v| v.get())
+        .map_err(|_| format!("{name} must be a positive integer, got {value:?}"))
 }
 
-fn main() {
+fn arg(name: &str) -> Result<Option<usize>, String> {
+    match std::env::var(name) {
+        Ok(value) => positive(name, &value).map(Some),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(_) => Err(format!("{name} must be a positive integer")),
+    }
+}
+
+fn main() -> Result<(), String> {
+    let counts = arg("FERRACOTTA_COUNT")?.map_or_else(|| vec![1, 10, 25, 50], |n| vec![n]);
+    let frames = arg("FERRACOTTA_FRAMES")?.unwrap_or(90);
+    if counts.iter().any(|&count| count > u32::MAX as usize) {
+        return Err("FERRACOTTA_COUNT exceeds Bevy's 32-bit entity range".into());
+    }
+    frames.checked_add(WARMUP).ok_or("FERRACOTTA_FRAMES overflows the frame counter with warmup")?;
+    let tier = match std::env::var("FERRACOTTA_TIER").as_deref() {
+        Ok("studio") => RenderTier::Studio,
+        Ok("interactive") => RenderTier::Interactive,
+        Ok("near") => RenderTier::Near,
+        Ok("mid") => RenderTier::Mid,
+        Ok("far") => RenderTier::Far,
+        Ok("auto") | Err(std::env::VarError::NotPresent) => RenderTier::Auto,
+        _ => return Err("FERRACOTTA_TIER must be auto, studio, interactive, near, mid or far".into()),
+    };
     let id = std::env::var("FERRACOTTA_STARTER").unwrap_or_else(|_| "kilnivore".into());
-    let starter = CreatureBlueprint::starter(&id).unwrap_or_else(|| panic!("Unknown starter {id}"));
+    let starter = CreatureBlueprint::starter(&id).ok_or_else(|| format!("Unknown starter {id}"))?;
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -59,8 +86,8 @@ fn main() {
     .insert_resource(WinitSettings::continuous())
     .add_plugins((RenderDiagnosticsPlugin, MeshAllocatorDiagnosticPlugin, FerracottaRuntimePlugin::default()))
     .insert_resource(Run {
-        counts: arg("FERRACOTTA_COUNT").map_or_else(|| vec![1, 10, 25, 50], |n| vec![n.clamp(1, 100)]),
-        frames: arg("FERRACOTTA_FRAMES").unwrap_or(90).clamp(5, 5000),
+        counts,
+        frames,
         index: 0,
         frame: 0,
         previous: Instant::now(),
@@ -68,11 +95,17 @@ fn main() {
         modifications: 0,
         gpu: default(),
         starter,
+        tier,
     })
     .add_systems(Startup, setup)
     .add_systems(Last, sample);
-    app.run();
+    match app.run() {
+        AppExit::Success => Ok(()),
+        AppExit::Error(code) => Err(format!("herd exited with code {code}")),
+    }
 }
+
+const WARMUP: usize = 24;
 
 fn setup(mut commands: Commands) {
     let mut camera = commands.spawn((Camera3d::default(), Transform::default()));
@@ -83,7 +116,9 @@ fn setup(mut commands: Commands) {
         DirectionalLight { illuminance: 10500., ..default() },
         Transform::from_xyz(-2., 4., -3.).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    println!("creatures,mode,frame_median_ms,frame_p95_ms,meshes,shell_entities,mesh_changes_per_frame,mesh_allocator_bytes,opaque_gpu_ms,transparent_gpu_ms,opaque_fragments,transparent_fragments");
+    println!(
+        "creatures,mode,frame_median_ms,frame_p95_ms,meshes,shell_entities,mesh_changes_per_frame,mesh_allocator_bytes,opaque_gpu_ms,transparent_gpu_ms,opaque_fragments,transparent_fragments,requested_creatures,requested_frames,sampled_frames"
+    );
 }
 
 fn percentile(samples: &mut [f64], q: f64) -> f64 {
@@ -122,14 +157,7 @@ fn sample(
             let rows = count.div_ceil(width);
             let d = width as f32;
             **camera = Transform::from_xyz(0., 0.7 + 0.87 * d, -2.6 * d).looking_at(Vec3::Y * 0.7, Vec3::Y);
-            let tier = match std::env::var("FERRACOTTA_TIER").as_deref() {
-                Ok("studio") => RenderTier::Studio,
-                Ok("interactive") => RenderTier::Interactive,
-                Ok("near") => RenderTier::Near,
-                Ok("mid") => RenderTier::Mid,
-                Ok("far") => RenderTier::Far,
-                _ => RenderTier::Auto,
-            };
+            let tier = run.tier;
             for i in 0..count {
                 let x = (i % width) as f32 - (width - 1) as f32 / 2.;
                 let z = (i / width) as f32 - (rows - 1) as f32 / 2.;
@@ -162,7 +190,13 @@ fn sample(
     }
     run.frame += 1;
     // Let pipeline compilation, scene changes and delayed GPU queries settle.
-    if run.frame <= 24 {
+    if run.frame <= WARMUP {
+        return;
+    }
+    let actual = actors.iter().count();
+    if actual != count {
+        eprintln!("Requested {count} creatures but observed {actual} during sampling");
+        exit.write(AppExit::error());
         return;
     }
     run.elapsed.push(ms);
@@ -200,19 +234,32 @@ fn sample(
         .and_then(|d| d.value())
         .unwrap_or(f64::NAN);
     println!(
-        "{},{},{:.3},{:.3},{},{},{:.2},{:.0},{opaque:.3},{transparent:.3},{opaque_fs:.0},{transparent_fs:.0}",
-        count,
+        "{},{},{:.3},{:.3},{},{},{:.2},{:.0},{opaque:.3},{transparent:.3},{opaque_fs:.0},{transparent_fs:.0},{},{},{}",
+        actual,
         if paused { "paused" } else { "moving" },
         percentile(&mut run.elapsed, 0.5),
         percentile(&mut run.elapsed, 0.95),
         meshes.iter().count(),
         meshes.iter().flatten().count(),
         run.modifications as f64 / run.frames as f64,
-        bytes
+        bytes,
+        count,
+        run.frames,
+        run.elapsed.len()
     );
     run.frame = 0;
     run.index += 1;
     if run.index == run.counts.len() * 2 {
         exit.write(AppExit::Success);
+    }
+}
+
+#[test]
+fn workload_inputs_are_exact_or_rejected() {
+    for value in [1, 4, 100, 200, 5001] {
+        assert_eq!(positive("COUNT", &value.to_string()), Ok(value));
+    }
+    for bad in ["", "0", "-1", "2.5", "lots"] {
+        assert!(positive("COUNT", bad).unwrap_err().contains("COUNT"));
     }
 }

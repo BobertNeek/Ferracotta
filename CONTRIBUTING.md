@@ -43,6 +43,8 @@ cargo run --locked --release -p ferracotta --example prepare_samples
 
 For a quick mouse test, launch `cargo run --locked --release --bin ferracotta -- --library target/studio-test --size 960x600`. Open a starter, drag a pair of ears onto its head, then cancel a second pair. Switch to Body and pull a foot below the stand. Check the view from the side. Change the finish on one part and reset it. Rename the creature in Sculptiary, save a card and reopen it. Check all five forms.
 
+For reported interaction problems, use a narrated recording if available. Reproduce the exact gesture, including the camera angle and selection. After the fix, repeat it through pose, undo, save and reopen in both lighting presets. Compare the same moment and preserve the original input.
+
 The Blender tests are opt-in. With Blender installed, set `BLENDER_BIN` if it is outside the usual locations. Use disposable test inputs.
 
 ```sh
@@ -57,7 +59,7 @@ cargo run --locked --release --bin ferracotta -- --capture-showcase captures
 cargo run --locked --release -p bevy_ferracotta --features window --example herd
 ```
 
-The herd example measures 1, 10, 25 and 50 distinct moving and paused creatures. Set `FERRACOTTA_FRAMES`, `FERRACOTTA_COUNT` or `FERRACOTTA_TIER` (`studio`, `near`, `mid`, `far`) to control the workload. `FERRACOTTA_LAYERS=entities` enables the ordinary shell path for comparison. Timing is hardware and build dependent. Mesh allocator bytes cover Bevy's mesh buffers only. Missing GPU diagnostics are reported as unavailable. Entity counts do not measure GPU draw calls.
+The herd example measures 1, 10, 25 and 50 distinct moving and paused creatures. Set `FERRACOTTA_FRAMES`, `FERRACOTTA_COUNT` or `FERRACOTTA_TIER` (`auto`, `studio`, `interactive`, `near`, `mid`, `far`) to control the workload. Counts and measured frames must be positive integers. Explicit values run as requested or produce an error. Each moving or paused run has 24 additional warmup frames. Compare the observed creature count and sampled frames with the requested columns in the CSV. `FERRACOTTA_LAYERS=entities` enables the ordinary shell path for comparison. Timing is hardware and build dependent. Mesh allocator bytes cover Bevy's mesh buffers only. Missing GPU diagnostics are reported as unavailable. Entity counts do not measure GPU draw calls.
 
 ## Releases
 
