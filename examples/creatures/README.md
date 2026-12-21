@@ -16,10 +16,10 @@ ferracotta --library Library --open Library/Sculptiary/Pip.png
 
 | Whole model | Rebuilt for Test Drive |
 | --- | --- |
-| [![Ochre with a raised hand](https://raw.githubusercontent.com/BobertNeek/Ferracotta/main/docs/ochre.png)](Ochre.png) | [![Pip with a golden tuft and a lifted tail](https://raw.githubusercontent.com/BobertNeek/Ferracotta/main/docs/pip.png)](Pip.png) |
-| [Ochre.png](Ochre.png) has 11 separate pieces. Try adjusting a brow or the fingers on the raised hand. | [Pip.png](Pip.png) combines Ochre’s ears, crest and tail with the Whisker smile and Relaxed paws. Try a wave in Test Drive. |
+| [![Ochre with wide ears and a cream belly](https://raw.githubusercontent.com/BobertNeek/Ferracotta/main/docs/ochre.png)](Ochre.png) | [![Pip with a golden tuft and a lifted tail](https://raw.githubusercontent.com/BobertNeek/Ferracotta/main/docs/pip.png)](Pip.png) |
+| [Ochre.png](Ochre.png) has 12 attachments. Try adjusting a brow or the angle of an ear. | [Pip.png](Pip.png) combines Ochre’s ears, crest and tail with the Whisker smile and Relaxed paws. Try a wave in Test Drive. |
 | [![Forest with a mane and a broad tail](https://raw.githubusercontent.com/BobertNeek/Ferracotta/main/docs/forest.png)](Forest.png) | [![Bramble with a rust-colored mask and a ringed tail](https://raw.githubusercontent.com/BobertNeek/Ferracotta/main/docs/bramble.png)](Bramble.png) |
-| [Forest.png](Forest.png) has six attached pieces and 10 regions on a shared skin. Moving the head carries the eyes, ears, brow and combined hair and beard. Resize a paw to see how the wrist stays joined. | [Bramble.png](Bramble.png) uses Forest’s ears, crown, neck ruff and plume. The coat and tail markings are new. |
+| [Forest.png](Forest.png) has 10 attachments, including jointed arms and legs. Moving the head carries the eyes, ears, brow and combined hair and beard. Resize a paw to see how the wrist stays joined. | [Bramble.png](Bramble.png) uses Forest’s ears, crown, neck ruff and plume. The coat and tail markings are new. |
 
 ## Try a part
 

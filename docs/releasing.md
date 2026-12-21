@@ -97,3 +97,16 @@ The starter builds the two menus against the registry with no local patches.
 Its output directory must be free of an earlier starter archive. Test Studio
 and the two menus before distributing desktop downloads. Update the source
 installation notes and link the new release only once it exists.
+
+## Check the public downloads and screenshots
+
+Download the release archives and verify each against `SHA256SUMS`. Run
+both launchers from the extracted package and compare `--version`,
+`--list-parts` and each featured starter’s `--inspect` digest with a fresh
+local build. Check the example ZIP on Pages against `examples/creatures`.
+
+Use the packaged CLI’s `--capture` and `--capture-showcase` options for
+the screenshots and animated tour. Check the README, Studio and embedding
+guides, sample gallery and Pages on desktop and mobile. GitHub stores the
+repository social preview separately. If `docs/social-preview.png` changes,
+upload it under repository **Settings → General → Social preview** as well.

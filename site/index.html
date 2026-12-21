@@ -354,6 +354,9 @@
       font-size: 0.94rem;
     }
 
+    #embed .grid-2 > div {
+      min-width: 0;
+    }
     pre {
       margin: 0;
       padding: 16px;
@@ -500,9 +503,12 @@
       </div>
 
       <figure class="stage-frame" style="margin: 0;">
-        <img src="demo.gif" alt="Ferracotta Studio tour with Kilnivore and the Sculptiary">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="studio.png">
+          <img src="demo.gif" width="832" height="494" alt="Ferracotta Studio opens with Kilnivore. The tour shows the Sculptiary, painting Pip, a custom game menu and Riptide walking.">
+        </picture>
         <figcaption class="stage-caption">
-          <span>Captured in Ferracotta Studio.</span>
+          <span>Captured in Studio 0.2.0.</span>
           <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md">Controls &amp; shortcuts →</a>
         </figcaption>
       </figure>
@@ -552,7 +558,7 @@
         </figure>
         <figure class="media-card" style="margin: 0;">
           <img loading="lazy" src="pip-studio.png" alt="Pip, a golden creature with wide ears, a cream chest and a whiskered smile">
-          <figcaption><strong>Pip</strong> pairs a whiskered smile and relaxed paws with ears, a crest and a tail from an imported sculpt. <a href="https://github.com/BobertNeek/Ferracotta/tree/main/examples/creatures">See both pairs</a> or <a href="Ferracotta-Examples.zip" download>download the cards and parts</a>.</figcaption>
+          <figcaption><strong>Pip</strong> pairs a whiskered smile and relaxed paws with ears, a crest and a tail from an imported sculpt. <a href="https://github.com/BobertNeek/Ferracotta/tree/main/examples/creatures">Meet all seven samples</a> or <a href="Ferracotta-Examples.zip" download>download the cards and parts</a>.</figcaption>
         </figure>
       </div>
 
@@ -610,7 +616,7 @@ fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
           <figcaption><strong>Kilnivore</strong> opens in the kiln by default. Try transplanting the horns or the firebox onto another body.</figcaption>
         </figure>
         <figure class="media-card" style="margin: 0;">
-          <img src="import.png" alt="Identify parts review screen slicing an imported Blender model">
+          <img src="import.png" alt="Pip’s right ear selected in Identify parts after importing a Blender model">
           <figcaption><strong>Identify parts</strong> lets you adjust the proposed cuts before you save a whole creature. Studio uses local Blender for model conversion.</figcaption>
         </figure>
       </div>

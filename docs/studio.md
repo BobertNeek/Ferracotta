@@ -23,6 +23,8 @@ Close Studio and back up your [library](#library-and-appearance) and any work in
 
 ## First creature
 
+![Kilnivore on the turntable with the parts tray open on the left](../studio.png)
+
 These controls are available in Studio 0.2.0. The original 0.1.0 download has a fixed category grid and lacks the direct joint handles described below.
 
 1. Start with **Kilnivore** or click the framed face at the top to open the **Sculptiary**. The nine featured creatures share the front shelf. The spine at the far left starts a blank body. The cube below it shows the older body plans.
@@ -87,7 +89,7 @@ Drop a trusted `.blend`, `.glb`, `.gltf`, `.obj` or `.fbx` on Studio, or press *
 * **Whole creature** (Enter) opens **Identify parts**. Select a suggested region in the list or on the model. **N** adds a new selection. Assign triangles with **B**, erase back to the body with **E**, and return to picking with **V**. The brush affects visible faces by default. **T** toggles painting through the mesh. Use brackets or Shift + wheel for brush size. Right drag rotates, middle drag pans, the wheel zooms and **F** resets the view.
 * Use **Ctrl + Z** and **Ctrl + Y** to revise the selections. Leave some triangles on the body. Each new selection needs faces and enough interior vertices to move. Escape dismisses a text field or menu first, then cancels the review. Confirming saves a creature card, adds reusable shapes to My Parts and replaces the current subject in one undo step. Cancelling review leaves the library alone.
 
-![An evaluated Blender model with its right ear selected for review.](../import.png)
+![Pip’s right ear selected in Identify parts after importing a Blender model.](../import.png)
 
 Studio fits an editable seven-node spine to an imported body. Separate pieces get their own sockets. Regions cut from one connected surface share positions, normals and bone weights along their boundaries. Moving or reshaping a region pulls its interior while the boundary stays joined. Duplicate a region to place a free copy elsewhere. Edits do not reconstruct the original animation rig. A tagged leg on a sculpture is a region of skin. For a walking limb with a knee, use a procedural leg.
 
@@ -96,6 +98,8 @@ The converter reads evaluated geometry, vertex colors, simple material colors an
 Studio 0.2.0 narrows simple hair ribbons using the opacity in their texture. The result is solid geometry. Complex shading networks, strand hair and Blender's lighting still need a new finish in Studio. A fitted body keeps its face in proportion when you generate a baby. You can then resize eyes or ears by hand.
 
 All [seven sample creatures](../examples/creatures/) have editable limbs and spines. Move Nova’s head to carry the goggles along, or put Caldera’s wings on Riptide. Try changing the coat and testing the walk in Test Drive.
+
+![Caldera with outstretched wings in Studio’s Build mode](caldera.png)
 
 With symmetry on, the eye under the pointer keeps its original shape. The opposite eye mirrors it. Drop on the other side of the face to reverse the expression.
 
