@@ -71,7 +71,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let pow_n = n2 * n2;
     let blend = pow_n / max(pow_n.x + pow_n.y + pow_n.z, 1e-5);
 
-    let base_id = i32(params.x);
+    var base_id = i32(params.x);
+@if(VERTEX_UVS_A && !SKINNED) {
+    // Keep inherited scales off thin membranes and inlays. Only change
+    // the substrate so an explicit material stroke can still cover it.
+    base_id = select(base_id, 4, base_id == 3 && in.uv.y < -1.5);
+}
     var id = base_id;
     var coverage = 0.0;
 @if(VERTEX_COLORS && VERTEX_UVS_A && VERTEX_UVS_B) {
@@ -90,7 +95,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.material.metallic = response.y;
     pbr.material.reflectance *= response.z;
     let weather = response.w;
-    let detail = mix(triplanar_sample(base_id, sample_pos, blend, base.x), triplanar_sample(id, sample_pos, blend, overlay_profile.x), coverage);
+    var detail = mix(triplanar_sample(base_id, sample_pos, blend, base.x), triplanar_sample(id, sample_pos, blend, overlay_profile.x), coverage);
+    var belly = 0.;
+    var slope = 0.;
+@if(VERTEX_UVS_A && SKINNED) {
+    if base_id == 3 && in.uv.y < -1. {
+        // Wide overlapping scutes follow the throat around to the underside.
+        // Slightly bow each rim away from the midline.
+        belly = smoothstep(0., 0.74, -in.uv.y - 1.) * (1. - coverage);
+        let t = fract((sample_pos.y - sample_pos.z + 1.8 * sample_pos.x * sample_pos.x) * base.x * 4.5);
+        let lip = smoothstep(0., 0.15, t);
+        let shade = smoothstep(0.53, 1., t);
+        let height = 0.18 + 0.53 * lip - 0.18 * t - 0.35 * shade;
+        detail.r = mix(detail.r, height, belly);
+        slope = base.y * (0.4 * shade - 0.75 * (1. - lip));
+    }
+}
     // Negative velvet values specify pigment contrast on fired clay.
     // Flecks of dark grog should read as colour, not deep craters.
     let clay = max(0., -velvet);
@@ -104,7 +124,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Bark fissures trap light. Keep the outer flakes close to the chosen pigment.
     let bark = mix(select(0., 1., base_id == 8), select(0., 1., id == 8), coverage);
     let bark_ao = 0.16 + 0.50 * smoothstep(0.08, 0.54, detail.r) + 0.60 * detail.r;
-    let shade = mix(ao_mod, bark_ao, bark);
+    let scales = mix(select(0., 1., base_id == 3), select(0., 1., id == 3), coverage);
+    let scale_ao = 0.40 + 0.36 * smoothstep(0.10, 0.50, detail.r) + 0.46 * detail.r;
+    let shade = mix(mix(ao_mod, bark_ao, bark), scale_ao, scales);
     pbr.material.base_color = vec4<f32>(pigment * mix(shade, 1.07, enamel), pbr.material.base_color.a);
 
     // Modulate roughness with per-texel micro-roughness.
@@ -115,9 +137,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     );
 
     // Apply triplanar micro-bump in local space, then transform back to world space.
-    let local_bumped = unit(mix(
+    var local_bumped = unit(mix(
         triplanar_normal(base_id, sample_pos, local_n, blend, base.x, base.y * (1. - enamel)),
         triplanar_normal(id, sample_pos, local_n, blend, overlay_profile.x, overlay_profile.y * (1. - enamel)), coverage));
+    let plate_n = unit(local_n + vec3<f32>(3.6 * sample_pos.x, 1., -1.) * slope);
+    local_bumped = mix(local_bumped, plate_n, belly);
     pbr.N = select(unit((cof0 * local_bumped.x + cof1 * local_bumped.y + cof2 * local_bumped.z) * inv_det), world_n, singular);
 
     pbr.material.perceptual_roughness = mix(pbr.material.perceptual_roughness, 0.31, enamel);

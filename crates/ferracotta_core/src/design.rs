@@ -446,8 +446,7 @@ impl PartDesign {
             let p = mesh.positions[i];
             let u = (p[axis] - mesh.bounds_min[axis]) / span[axis].max(0.001);
             let mut palette = *coat;
-            let warm = rgb[0] as f32 > rgb[2] as f32 * 1.25;
-            let reference = if warm {
+            let reference = if src.is_accent(i) {
                 palette.primary_rgb = self.pigment.unwrap_or(coat.accent_rgb);
                 accent
             } else {
@@ -530,6 +529,12 @@ impl PartDesign {
 }
 
 impl SourceMesh {
+    /// Palette-mapped sculpts use the original warm region for membrane,
+    /// teeth and inlays. Repainting either swatch must preserve this split.
+    pub fn is_accent(&self, vertex: usize) -> bool {
+        self.colors.get(vertex).is_some_and(|rgb| rgb[0] as f32 > rgb[2] as f32 * 1.25)
+    }
+
     /// Refresh after changing bind vertices. Also useful for hand-built models.
     pub fn fit_contacts(&mut self) {
         self.contacts.clear();

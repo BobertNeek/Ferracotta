@@ -55,11 +55,29 @@ pub(crate) fn lofted(m: SurfaceTexture) -> bool {
 }
 
 fn painted_skin(field: &BakedMesh, masks: &[ferracotta_core::FinishMask], bp: &CreatureBlueprint) -> Mesh {
-    let mesh = baked_skin_to_mesh(field);
-    if bp.design.stamp_count() == 0 {
-        return mesh;
+    let mut mesh = baked_skin_to_mesh(field);
+    let painted = bp.design.stamp_count() > 0;
+    if painted {
+        mesh = painted_mesh(mesh, field, masks, bp.coat.surface);
     }
-    painted_mesh(mesh, field, masks, bp.coat.surface)
+    if bp.coat.surface == SurfaceTexture::Scales && bp.coat.belly_patch > 0.01 {
+        // Reserve [-2, -1] beneath the fur range for ventral plate coverage.
+        // Read the original spine coordinate even when a brush uses the UVs.
+        if let Some(bevy::mesh::VertexAttributeValues::Float32x2(uv)) = mesh.attribute_mut(Mesh::ATTRIBUTE_UV_0) {
+            for (i, slot) in uv.iter_mut().enumerate() {
+                if !painted || slot[1] <= -1. {
+                    slot[1] = -1.
+                        - ferracotta_core::mesher::belly_mask(
+                            &bp.coat,
+                            field.positions[i],
+                            field.normals[i],
+                            field.uvs[i][1],
+                        );
+                }
+            }
+        }
+    }
+    mesh
 }
 
 fn painted_mesh(
@@ -103,7 +121,8 @@ fn painted_mesh(
                         _ if !lofted(surface) => 0.,
                         _ => 1.,
                     };
-                    [uv_x, m.fur * loft * (1. - m.wetness) - 1.]
+                    let height = if uv[1] < -1. && loft == 0. { uv[1] } else { m.fur * loft * (1. - m.wetness) - 1. };
+                    [uv_x, height]
                 })
                 .collect::<Vec<_>>(),
         );
@@ -283,6 +302,7 @@ impl CreatureMeshCache {
         }
         let geo = *digest.finalize().as_bytes();
         body_pigment(&mut digest, &bp.coat);
+        digest.update(&[(bp.coat.surface == SurfaceTexture::Scales) as u8]);
         let patches = ferracotta_core::mesher::mask_patches(bp, sdf);
         digest.update(&(patches.len() as u32).to_le_bytes());
         for &(p, r) in &patches {
@@ -358,6 +378,7 @@ impl CreatureMeshCache {
         let design = source.map_or(&blank, |(a, _)| &a.design);
         let mut digest = part_key(id, role, coat, mirrored, design);
         let sculpt = source.filter(|_| design.source.is_some());
+        let scaled = design.palette.is_some() && design.surface.is_none() && coat.surface == SurfaceTexture::Scales;
         let painted = sculpt.filter(|(a, bp)| {
             (0..4).any(|i| bp.design.layer(i).iter().any(|s| s.target.is_some_and(|(owner, _)| owner == a.id)))
         });
@@ -369,6 +390,7 @@ impl CreatureMeshCache {
                     style.width as u8,
                     style.direction as u8,
                     design.pigment.is_some() as u8,
+                    scaled as u8,
                 ]);
             }
         }
@@ -382,7 +404,15 @@ impl CreatureMeshCache {
             return m.clone();
         }
         let mut baked = if let (Some(src), Some((_, bp))) = (&design.source, sculpt) {
-            design.bake_sculpt(src, coat, &bp.design.style)
+            let mut mesh = design.bake_sculpt(src, coat, &bp.design.style);
+            if scaled {
+                // Below the grooming range [-1, 0], UV.y selects a smooth
+                // substrate. Brush coverage and wetness remain independent.
+                for (i, uv) in mesh.uvs.iter_mut().enumerate() {
+                    uv[1] = if src.is_accent(i) { -2. } else { -1. };
+                }
+            }
+            mesh
         } else {
             bake_fixed_part(id, role, coat)
         };
@@ -544,6 +574,77 @@ impl CreatureMeshCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switching_to_scales_adds_belly_plates_without_remeshing() {
+        let mut cache = CreatureMeshCache::default();
+        let mut meshes = Assets::<Mesh>::default();
+        let mut bp = CreatureBlueprint::preset_biped();
+        bp.coat.surface = SurfaceTexture::SmoothSkin;
+        bp.coat.belly_patch = 1.;
+        let plain = cache.get_or_bake_body(&bp, MeshConfig::INTERACTIVE, &mut meshes);
+        bp.coat.surface = SurfaceTexture::Scales;
+        let scaled = cache.get_or_bake_body(&bp, MeshConfig::INTERACTIVE, &mut meshes);
+        assert_ne!(plain, scaled);
+        let has_plates = |mesh: &Mesh| {
+            matches!(mesh.attribute(Mesh::ATTRIBUTE_UV_0),
+                Some(bevy::mesh::VertexAttributeValues::Float32x2(uv)) if uv.iter().any(|p| p[1] < -1.5))
+        };
+        assert!(has_plates(meshes.get(&scaled).unwrap()));
+        bp.coat.belly_patch = 0.;
+        let unmarked = cache.get_or_bake_body(&bp, MeshConfig::INTERACTIVE, &mut meshes);
+        assert!(!has_plates(meshes.get(&unmarked).unwrap()));
+        assert_eq!(cache.field_bakes, 1);
+    }
+
+    #[test]
+    fn inherited_scales_respect_sculpt_regions_and_explicit_paint() {
+        let mut bp = CreatureBlueprint::preset_biped();
+        bp.coat.surface = SurfaceTexture::Scales;
+        let mut wing = bp.attachments[0].clone();
+        wing.role = PartRole::WingOrFin;
+        wing.design.palette = Some([[52, 53, 74], [255, 153, 60]]);
+        wing.design.source = Some(
+            SourceMesh {
+                vertices: vec![[0.; 3], [1., 0., 0.], [0., 1., 0.]],
+                triangles: vec![[0, 1, 2]],
+                colors: vec![[210, 40, 20], [42, 42, 64], [76, 21, 37]],
+                rest: vec![],
+                contacts: vec![],
+            }
+            .into(),
+        );
+        let mut cache = CreatureMeshCache::default();
+        let mut meshes = Assets::<Mesh>::default();
+        let mut bake = |a: &ferracotta_core::ModularAttachment, bp: &CreatureBlueprint| {
+            let h = cache.accessory("mesh", a.role, true, &a.coat(&bp.coat), Some((a, bp)), &mut meshes);
+            let mesh = meshes.get(&h).unwrap();
+            let Some(bevy::mesh::VertexAttributeValues::Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0) else {
+                panic!("missing finish coordinates");
+            };
+            uv.clone()
+        };
+        let inherited = bake(&wing, &bp);
+        assert_eq!(inherited, [[0., -2.], [0., -1.], [0., -2.]]);
+        wing.design.surface = Some(SurfaceTexture::Scales);
+        assert!(bake(&wing, &bp).iter().all(|uv| uv[1] >= -1.));
+        wing.design.surface = None;
+        bp.coat.accent_rgb = [20, 120, 240];
+        assert_eq!(bake(&wing, &bp), inherited);
+        bp.design.paint.push(ferracotta_core::Stamp {
+            target: Some((wing.id, true)),
+            kind: ferracotta_core::BrushKind::Material(SurfaceTexture::Scales, 80),
+            center: [0.; 3],
+            radius: 0.2,
+            strength: 1.,
+            angle: 0.,
+            rgb: [255; 3],
+            bilateral: false,
+        });
+        let painted = bake(&wing, &bp);
+        assert_eq!(painted[0], [SurfaceTexture::Scales as u8 as f32, -2.]);
+        assert_eq!(painted[1..], inherited[1..]);
+    }
 
     #[test]
     fn painting_or_moving_an_eye_cannot_remesh_the_body_or_change_a_sibling() {

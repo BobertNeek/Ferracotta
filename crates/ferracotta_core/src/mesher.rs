@@ -453,21 +453,13 @@ impl crate::PaintStyle {
     }
 }
 
-fn pattern_color(
-    coat: &CoatAppearance,
-    pos: [f32; 3],
-    normal: [f32; 3],
-    spine_u: f32,
-    [freq, width, angle]: [f32; 3],
-) -> [f32; 4] {
-    let smoothstep = |edge0: f32, edge1: f32, x: f32| -> f32 {
-        let t = ((x - edge0) / (edge1 - edge0).max(1.0e-5)).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
-    let primary = rgb_u8_to_srgb_f32(coat.primary_rgb);
-    let secondary = rgb_u8_to_srgb_f32(coat.secondary_rgb);
-    let accent = rgb_u8_to_srgb_f32(coat.accent_rgb);
-    let density = coat.marking_density.clamp(0.0, 1.0);
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0).max(1.0e-5)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Ventral patch shared by countershading and the broad scales on the chest.
+pub fn belly_mask(coat: &CoatAppearance, pos: [f32; 3], normal: [f32; 3], spine_u: f32) -> f32 {
     let belly_strength = coat.belly_patch.clamp(0.0, 1.0);
 
     // Universal ventral chest + belly + throat countershading (works on BOTH upright bipeds
@@ -479,14 +471,27 @@ fn pattern_color(
     let torso_span = smoothstep(0.02, 0.14, spine_u) * (1.0 - smoothstep(0.76, 0.89, spine_u));
     let organic_edge = ((pos[1] * 18.0 + pos[2] * 11.0).sin() * (pos[0] * 14.0).cos()) * 0.055;
     let raw_belly = facing * (0.28 + 0.72 * midline) * torso_span + organic_edge;
-    let belly_mask = if belly_strength > 0.01 {
+    if belly_strength > 0.01 {
         let lo = 0.44 - belly_strength * 0.24;
         let hi = lo + 0.24;
         smoothstep(lo, hi, raw_belly) * (0.35 + 0.65 * belly_strength)
     } else {
         0.0
-    };
+    }
+}
 
+fn pattern_color(
+    coat: &CoatAppearance,
+    pos: [f32; 3],
+    normal: [f32; 3],
+    spine_u: f32,
+    [freq, width, angle]: [f32; 3],
+) -> [f32; 4] {
+    let primary = rgb_u8_to_srgb_f32(coat.primary_rgb);
+    let secondary = rgb_u8_to_srgb_f32(coat.secondary_rgb);
+    let accent = rgb_u8_to_srgb_f32(coat.accent_rgb);
+    let density = coat.marking_density.clamp(0.0, 1.0);
+    let belly_mask = belly_mask(coat, pos, normal, spine_u);
     let (sin, cos) = angle.sin_cos();
     let axis = spine_u * cos + pos[0] * sin;
     let [x, y, z] = [pos[0] * cos - pos[1] * sin, pos[1] * cos + pos[0] * sin, pos[2]].map(|v| v * freq);
@@ -540,6 +545,8 @@ fn pattern_color(
     let marked = lerp3(primary, secondary, (mark_mask * (1.0 - belly_mask * 0.85)).clamp(0.0, 0.92));
     let bib = if coat.pattern == CoatPattern::BellyFade {
         // Continue the light throat into the underside of the cheeks.
+        let front_chest = (-normal[2]).clamp(0.0, 1.0);
+        let belly_strength = coat.belly_patch.clamp(0.0, 1.0);
         smoothstep(0.72, 0.975, spine_u) * smoothstep(0.05, 0.53, -normal[1] + 0.19 * front_chest) * belly_strength
     } else {
         0.

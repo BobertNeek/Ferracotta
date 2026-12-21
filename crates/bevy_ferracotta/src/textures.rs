@@ -210,7 +210,7 @@ pub(crate) fn styled_surface(
             SurfaceTexture::Woolly => {
                 ((0.80 + fluff * 0.16).clamp(0.60, 0.98), 0.0, 5.2, 0.48, 0.55 + fluff * 0.35, 0.0)
             }
-            SurfaceTexture::Scales => (0.28, 0.08, 4.8, 0.55, 0.08, 0.22),
+            SurfaceTexture::Scales => (0.52, 0.0, 2.95, 0.34, 0.0, 0.06),
             SurfaceTexture::SmoothSkin => (0.32, 0.02, 3.6, 0.16, 0.18, 0.05),
             SurfaceTexture::Slime => (0.06, 0.05, 3.4, 0.28, 0.22, 0.45),
             SurfaceTexture::Chitin => (0.16, 0.22, 3.2, 0.42, 0.06, 0.68),
@@ -403,6 +403,36 @@ fn bark_plate(u: f32, v: f32) -> (f32, f32) {
     (second.sqrt() - nearest.sqrt(), tone)
 }
 
+fn scale_detail(u: f32, v: f32) -> (f32, f32) {
+    // Warp the whole sheet so adjacent plates still share an edge. An even
+    // number of staggered rows keeps the overlap continuous at the wrap.
+    let x = 7. * u + 0.81 * tileable_noise(u, v, 3, 83) + 0.17 * tileable_noise(u, v, 7, 89);
+    let y = 8. * v + 0.91 * tileable_noise(u, v, 3, 91) + 0.23 * tileable_noise(u, v, 8, 97);
+    let mut row = y.floor() as i32;
+    let mut col = x + 0.5 * (row & 1) as f32;
+    let mut side = (2. * col.fract() - 1.).abs();
+    // A shallow point at the tip, steepening toward the shoulders.
+    let edge = |s: f32| s * (0.21 + 0.42 * s + 0.37 * s.powi(5));
+    let mut rise = y.fract();
+    if rise < edge(side) {
+        // Below this lip we see the plate underneath, one half-step over.
+        row -= 1;
+        col = x + 0.5 * (row & 1) as f32;
+        side = 1. - side;
+        rise += 1.;
+    }
+    let tone = hash2_periodic((col.floor() as i32).rem_euclid(7), row, 8, 103);
+    let tip = rise - edge(side);
+    let root = 1. + edge(1. - side) - rise;
+    let bevel = (tip * 5.).clamp(0., 1.);
+    let shadow = (root * 2.45).clamp(0., 1.);
+    let keel = (1. - side).powi(4);
+    let grain = tileable_noise(u, v, 47, 107) - 0.5;
+    let face = 0.46 + 0.19 * tone + 0.15 * keel + 0.14 * (1. - rise) + 0.045 * grain;
+    let h = 0.16 + (face - 0.16) * (0.60 + 0.40 * bevel) * shadow;
+    (h, 0.74 - 0.36 * h + 0.08 * grain)
+}
+
 fn bark_detail(u: f32, v: f32) -> (f32, f32) {
     // Bend the grain with the plates. Smaller distortions break up straight
     // edges while preserving the direction of the fibers inside each plate.
@@ -455,24 +485,7 @@ fn generate_surface_detail_image(surface: SurfaceTexture, size: usize) -> Image 
                     let r = (0.72 - h * 0.22).clamp(0.3, 0.95);
                     (h, r)
                 }
-                SurfaceTexture::Scales => {
-                    // Overlapping diamond/hexagonal reptile scales.
-                    let cols = 10.0;
-                    let rows = 10.0;
-                    let sy = v * rows;
-                    let row = sy.floor() as i32;
-                    let shift = if row & 1 == 0 { 0.0 } else { 0.5 };
-                    let sx = (u * cols + shift).fract() - 0.5;
-                    let ly = sy.fract();
-                    let dome = 1.0 - (sx * sx * 3.4 + (ly - 0.55) * (ly - 0.55) * 2.1).sqrt();
-                    let lip = (ly - (0.86 - sx * sx * 1.46)).abs();
-                    let ridge = (dome * 1.45 + 0.26 * (-lip * 18.).exp() - 0.28 * (-(lip - 0.052).abs() * 28.).exp())
-                        .clamp(0.0, 1.0);
-                    let micro = tileable_noise(u, v, 24, 91) * 0.12;
-                    let h = (ridge * 0.88 + micro).clamp(0.0, 1.0);
-                    let r = (0.75 - ridge * 0.55).clamp(0.12, 0.9);
-                    (h, r)
-                }
+                SurfaceTexture::Scales => scale_detail(u, v),
                 SurfaceTexture::SmoothSkin => {
                     // Subtle organic skin pores + soft dermal grain.
                     let macro_n = tileable_noise(u, v, 8, 101);
@@ -721,6 +734,21 @@ mod tests {
                 seam = seam.max((at(a, 0, c) - at(a, size - 1, c)).abs()).max((at(0, a, c) - at(size - 1, a, c)).abs());
             }
             assert!(seam <= interior + 16, "{name} channel {c}: seam step {seam} exceeds interior {interior}");
+        }
+    }
+
+    #[test]
+    fn scales_have_broad_faces_and_recessed_matte_edges() {
+        let map = generate_surface_detail_image(SurfaceTexture::Scales, 192);
+        let (pixels, _) = map.data.as_ref().unwrap().as_chunks::<4>();
+        let faces = pixels.iter().filter(|p| p[0] > 120 && p[1] > 90).count();
+        let seams = pixels.iter().filter(|p| p[0] < 74 && p[1] > 140).count();
+        assert!(faces > pixels.len() / 2);
+        assert!(seams > pixels.len() / 20);
+        for i in 0..192 {
+            let t = i as f32 / 192.;
+            assert!((scale_detail(0., t).0 - scale_detail(1., t).0).abs() < 1e-4);
+            assert!((scale_detail(t, 0.).0 - scale_detail(t, 1.).0).abs() < 1e-4);
         }
     }
 
