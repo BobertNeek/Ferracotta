@@ -1,6 +1,6 @@
 Ferracotta sample creatures
 
-The main branch build includes these seven cards and 21 curated parts. Open the
+Studio 0.2.0 includes these seven cards and 21 curated parts. Open the
 Sculptiary or drop a PNG from Library/Sculptiary into Studio. Keep the
 original PNG when you share it. A resized image loses the editable model.
 
@@ -16,16 +16,17 @@ Try Nova the sky courier, Riptide the wave-maned horse or Caldera the
 volcanic dragon. Move a head to carry the eyes along. All seven creatures
 have jointed limbs. Press 3 for Test Drive or F1 to see the controls.
 
-Use Studio 0.2.0 for these examples. Studio 0.1.0
-predates several of the paws, eyes and other parts used here.
-With Rust and the Bevy build dependencies installed, run
+Get Studio for Windows, macOS or Linux at
+https://github.com/BobertNeek/Ferracotta/releases/tag/v0.2.0
+
+To install with Cargo instead, use Rust 1.100.1 and the Bevy build dependencies.
 
     cargo install --locked --version '=0.2.0' ferracotta
 
-To remove Studio and the CLI, run cargo uninstall ferracotta.
+To remove a Cargo installation, run cargo uninstall ferracotta.
 Keep your library and any changes you made to the examples.
 
-https://github.com/BobertNeek/Ferracotta#try-studio-right-now
+https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md#uninstall-studio
 
 The cards and parts are available under MIT or Apache-2.0, at your
 option. Both licenses are included.

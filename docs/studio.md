@@ -11,7 +11,7 @@ Choose the [download for your computer](https://github.com/BobertNeek/Ferracotta
 - **Ubuntu and Debian** — Open the matching `.deb` in your software installer and launch **Ferracotta Studio** from the applications menu. The CLI is on your path. Example files are in `/usr/share/doc/ferracotta`.
 - **Other Linux systems** — Extract the `.tar.gz` and run `./ferracotta-studio` from its folder. The x64 build uses Ubuntu 22.04. ARM64 uses Ubuntu 24.04. Use a desktop session with compatible system libraries and a Vulkan driver.
 
-The 0.1.0 Windows build is unsigned. The Mac app uses an ad hoc signature and has no Apple notarization. If your computer blocks it, you can [build from source](../CONTRIBUTING.md#run-from-source). Compare the archive with `SHA256SUMS` on the release page. See the [Code signing policy](code-signing.md) for details.
+The Windows executables in 0.2.0 are unsigned. The Mac app uses an ad hoc signature and has no Apple notarization. If your computer blocks it, you can [build from source](../CONTRIBUTING.md#run-from-source). Compare the archive with the [0.2.0 checksums](https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/SHA256SUMS). See the [Code signing policy](code-signing.md) for details.
 
 ## Uninstall Studio
 
@@ -23,7 +23,7 @@ Close Studio and back up your [library](#library-and-appearance) and any work in
 
 ## First creature
 
-This guide follows the current source. The original 0.1.0 download has a fixed category grid and lacks the direct joint handles described below.
+These controls are available in Studio 0.2.0. The original 0.1.0 download has a fixed category grid and lacks the direct joint handles described below.
 
 1. Start with **Kilnivore** or click the framed face at the top to open the **Sculptiary**. The nine featured creatures share the front shelf. The spine at the far left starts a blank body. The cube below it shows the older body plans.
 2. Open the category above the tray and choose **Ears**. Drag an ear over the head to see it in place. With the mirror on, you’ll see both ears. Scroll to resize them and hold the middle button while moving the mouse to turn them. Release the left button to keep them or press Esc to cancel.
@@ -93,7 +93,7 @@ Studio fits an editable seven-node spine to an imported body. Separate pieces ge
 
 The converter reads evaluated geometry, vertex colors, simple material colors and simple image textures. It simplifies heavy models to a budget of 120,000 vertices. A body supports up to 32 selections beyond the torso. Geometry beyond that limit stays on the body. Animated glTF armatures use their rest pose. Native Blender files use the evaluated visible pose.
 
-On `main` after 0.1.0, Studio narrows simple hair ribbons using the opacity in their texture. The result is solid geometry. Complex shading networks, strand hair and Blender's lighting still need a new finish in Studio. A fitted body keeps its face in proportion when you generate a baby. You can then resize eyes or ears by hand.
+Studio 0.2.0 narrows simple hair ribbons using the opacity in their texture. The result is solid geometry. Complex shading networks, strand hair and Blender's lighting still need a new finish in Studio. A fitted body keeps its face in proportion when you generate a baby. You can then resize eyes or ears by hand.
 
 All [seven sample creatures](../examples/creatures/) have editable limbs and spines. Move Nova’s head to carry the goggles along, or put Caldera’s wings on Riptide. Try changing the coat and testing the walk in Test Drive.
 

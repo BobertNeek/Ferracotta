@@ -2,7 +2,7 @@
 
 **Pip** and **Bramble** have articulated arms and legs. Open **Ochre** or **Forest** to see the imported sculpts that supplied some of their parts.
 
-[Download all seven cards and 21 curated parts](https://bobertneek.github.io/Ferracotta/Ferracotta-Examples.zip) or use the individual card links below. Use Ferracotta from the [main branch](https://github.com/BobertNeek/Ferracotta#try-studio-right-now) for these examples. The 0.1.0 release predates the eyes, paws and other parts used on the walking bodies.
+[Download all seven cards and 21 curated parts](https://bobertneek.github.io/Ferracotta/Ferracotta-Examples.zip) or use the individual card links below. Open them in [Ferracotta Studio 0.2.0](https://github.com/BobertNeek/Ferracotta/releases/tag/v0.2.0). The 0.1.0 release predates the eyes, paws and other parts used on the walking bodies.
 
 To open the collection without mixing it into your own library, unzip the download and run this from the **Creatures** folder. Press **G** to switch between the seven cards. You can also drop any PNG from `Library/Sculptiary` onto Studio.
 

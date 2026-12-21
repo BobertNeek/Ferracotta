@@ -33,7 +33,7 @@
     "applicationCategory": "DesignApplication",
     "applicationSubCategory": "3D Creature Creator & Game Development Tool",
     "operatingSystem": "Windows, macOS, Linux",
-    "softwareVersion": "0.1.0",
+    "softwareVersion": "0.2.0",
     "description": "Free, open-source Spore-style 3D creature creator, CLI, and Bevy 0.20.1 plugin written in Rust. Features smooth-min SDF spines, Surface Nets meshing, custom 3D part import (.blend, .glb, .obj, .fbx) plus a procedural part library, volumetric fur shells, 5 linked life stages, procedural IK animation, rigged glTF/GLB export, and white-label in-game embedding.",
     "url": "https://bobertneek.github.io/Ferracotta/",
     "downloadUrl": "https://github.com/BobertNeek/Ferracotta/releases/latest",
@@ -385,10 +385,27 @@
       border-top: 1px solid var(--border);
     }
 
+    #download .section-sub {
+      max-width: 95ch;
+      margin-bottom: 12px;
+    }
+    .download-notes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 20px;
+      margin-bottom: 24px;
+      font-size: 0.94rem;
+    }
     .dl-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 14px;
+    }
+    @media (max-width: 750px) {
+      .dl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 510px) {
+      .dl-grid { grid-template-columns: 1fr; }
     }
     .dl-card {
       background: var(--surface);
@@ -464,7 +481,7 @@
           Run Studio on its own, export a rigged GLB, or give your Bevy game a character creator with your own menus and parts.
         </p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="#download">Download Studio v0.1.0</a>
+          <a class="btn btn-primary" href="#download">Download Studio v0.2.0</a>
           <a class="btn btn-ghost" href="https://github.com/BobertNeek/Ferracotta">Source on GitHub</a>
           <a class="btn btn-ghost" href="https://github.com/BobertNeek/Ferracotta/discussions">Share Creatures</a>
         </div>
@@ -526,7 +543,7 @@
       <h2>New in Ferracotta 0.2.0</h2>
       <p class="section-sub">
         Meet Nova the sky courier, Riptide the wave-maned horse and Caldera the volcanic dragon among nine featured creatures. The tray includes 110 catalog parts and 22 curated sample pieces. Drag a part over your creature to preview it. Release to keep it.
-        <a href="https://crates.io/crates/ferracotta/0.2.0">Install Studio 0.2.0 with Cargo</a> to try them. The prebuilt downloads below are still 0.1.0.
+        <a href="#download">Download Studio</a> or <a href="https://crates.io/crates/ferracotta/0.2.0">install it with Cargo</a> to try them.
       </p>
       <div class="grid-2" style="margin-bottom: 24px;">
         <figure class="media-card" style="margin: 0;">
@@ -576,8 +593,8 @@ fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
     Ok(())
 }</code></pre>
           <p style="margin-top: 16px; color: var(--muted);">
-            Try it in a small game. <a href="https://github.com/BobertNeek/Ferracotta/tree/main/templates">Build the Bevy 0.20.1 starter</a>
-            and run <code>cargo run --locked --release</code>, or read the
+            Try it in a small game. <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-Bevy-starter.zip">Download the Bevy 0.20.1 starter</a>,
+            extract the ZIP and run <code>cargo run --locked --release</code> in <code>Tidepool</code>. See the
             <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md">full embedding guide</a>.
           </p>
         </div>
@@ -600,59 +617,62 @@ fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
     </section>
 
     <section id="download">
-      <h2>Download Ferracotta Studio v0.1.0</h2>
+      <h2>Download Ferracotta Studio v0.2.0</h2>
       <p class="section-sub">
-        Desktop packages require no Rust, Bevy, or Blender. Each includes Studio, the <code>ferracotta</code> CLI,
-        Kilnivore's editable PNG card, a JSON edit example, and the original Tidepool menu template.
-        <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/SHA256SUMS">SHA-256 checksums</a> ·
-        <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md#install-studio">Install notes</a> ·
-        <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md#uninstall-studio">Uninstall Studio</a> ·
-        <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/code-signing.md">Code signing policy</a>.
+        Each desktop package includes Studio, the <code>ferracotta</code> CLI, editable creature cards and the Tidepool template.
+        You can start sculpting without Rust, Bevy or Blender. The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization.
       </p>
+      <nav class="download-notes" aria-label="Release information">
+        <a href="https://github.com/BobertNeek/Ferracotta/releases/tag/v0.2.0">Release notes</a>
+        <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/SHA256SUMS">SHA-256 checksums</a>
+        <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md#install-studio">Install notes</a>
+        <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/studio.md#uninstall-studio">Uninstall Studio</a>
+        <a href="https://github.com/BobertNeek/Ferracotta/blob/main/docs/code-signing.md">Code signing policy</a>
+      </nav>
 
       <div class="dl-grid">
         <div class="dl-card">
           <strong>Windows</strong>
           <span>Intel / AMD (x86_64) · Portable ZIP</span>
           <div class="dl-links">
-            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Windows-x86_64.zip">Download .zip</a>
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-Windows-x86_64.zip" aria-label="Download Ferracotta Studio for Windows x86_64 (.zip)">Download .zip</a>
           </div>
         </div>
         <div class="dl-card">
           <strong>macOS · Apple Silicon</strong>
-          <span>M1 / M2 / M3 / M4 (aarch64)</span>
+          <span>M-series (aarch64)</span>
           <div class="dl-links">
-            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-macOS-aarch64.zip">Download .zip</a>
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-macOS-aarch64.zip" aria-label="Download Ferracotta Studio for Mac with Apple silicon (.zip)">Download .zip</a>
           </div>
         </div>
         <div class="dl-card">
           <strong>macOS · Intel</strong>
           <span>x86_64</span>
           <div class="dl-links">
-            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-macOS-x86_64.zip">Download .zip</a>
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-macOS-x86_64.zip" aria-label="Download Ferracotta Studio for Intel Mac (.zip)">Download .zip</a>
           </div>
         </div>
         <div class="dl-card">
           <strong>Linux · x86_64</strong>
           <span>Vulkan · glibc 2.35+</span>
           <div class="dl-links">
-            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-x86_64.deb">.deb</a>
-            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-x86_64.tar.gz">.tar.gz</a>
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-Linux-x86_64.deb" aria-label="Download Ferracotta Studio for Linux x86_64 (.deb)">.deb</a>
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-Linux-x86_64.tar.gz" aria-label="Download Ferracotta Studio for Linux x86_64 (.tar.gz)">.tar.gz</a>
           </div>
         </div>
         <div class="dl-card">
           <strong>Linux · ARM64</strong>
           <span>Vulkan · glibc 2.39+</span>
           <div class="dl-links">
-            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-aarch64.deb">.deb</a>
-            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-aarch64.tar.gz">.tar.gz</a>
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-Linux-aarch64.deb" aria-label="Download Ferracotta Studio for Linux ARM64 (.deb)">.deb</a>
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-Linux-aarch64.tar.gz" aria-label="Download Ferracotta Studio for Linux ARM64 (.tar.gz)">.tar.gz</a>
           </div>
         </div>
         <div class="dl-card">
           <strong>Bevy 0.20.1 Starter</strong>
-          <span>Runnable host-game example</span>
+          <span>Tidepool · Rust 1.100.1</span>
           <div class="dl-links">
-            <a href="https://github.com/BobertNeek/Ferracotta/tree/main/templates">Starter source</a>
+            <a href="https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-Bevy-starter.zip" aria-label="Download the Tidepool Bevy starter (.zip)">Download .zip</a>
           </div>
         </div>
       </div>

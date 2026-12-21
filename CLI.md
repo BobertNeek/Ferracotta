@@ -15,7 +15,7 @@ ferracotta --starter kilnivore --inspect
 ferracotta --open kilnivore.png --form baby --inspect
 ```
 
-On `main`, the Sculptiary features `kilnivore`, `pip`, `bramble`, `ripple`, `ochre`, `forest`, `nova`, `riptide` and `caldera`. You can also start from `blank`, `biped`, `quadruped`, `serpent` or `glider`. Run `ferracotta --schema` for the IDs in your build. The 0.1.0 release predates the newer starters and sample parts.
+In 0.2.0 the Sculptiary features `kilnivore`, `pip`, `bramble`, `ripple`, `ochre`, `forest`, `nova`, `riptide` and `caldera`. You can also start from `blank`, `biped`, `quadruped`, `serpent` or `glider`. Run `ferracotta --schema` for the IDs in your build. The 0.1.0 release predates the newer starters and sample parts.
 
 ```sh
 ferracotta --starter pip --inspect
@@ -107,7 +107,7 @@ ferracotta --template tidepool
 ferracotta --template tidepool --capture preview.png --size 1280x760
 ```
 
-The preview reads only the template. Combine it with `--size`, `--smoke` or `--capture`. On `main` after 0.1.0, pass `--view 34` with `--capture` to override the opening angle in degrees from the front. Use the [game integration guide](https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md) to set the starter, menu, icons, tools and allowed parts.
+The preview reads only the template. Combine it with `--size`, `--smoke` or `--capture`. In 0.2.0, pass `--view 34` with `--capture` to override the opening angle in degrees from the front. Use the [game integration guide](https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md) to set the starter, menu, icons, tools and allowed parts.
 
 ## Change the studio design
 

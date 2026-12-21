@@ -21,7 +21,7 @@ Run **Ferracotta Studio** as a standalone desktop app, export rigged glTF/GLB an
 Spore's creature creator shipped in 2008, stays locked in a proprietary binary, and never did fur. Ferracotta keeps the same spine-and-parts loop and builds it as an open Rust / Bevy toolset:
 
 - **Smooth-min SDF spines & Surface Nets meshing** — Drag vertebrae to bend, thicken, or elongate a body; the torso meshes cleanly on the fly in pure Rust (`ferracotta_core`) with no external engine lock-in.
-- **Import your own 3D parts (+ 132 in the tray on `main`)** — Drop a `.blend`, `.glb`, `.gltf`, `.obj`, or `.fbx` onto Studio to save a reusable, bilaterally mirrored `.fpart` in your tray, or register external Bevy `.glb` scenes in code. Drag any part onto the body for a live 3D preview before placing it. Turn off the built-in catalog (`"builtin_parts": false`) to ship a game with 100% your own art — or start from 110 visible catalog parts and 22 curated sample pieces (74 built-in parts in v0.1.0).
+- **Import your own 3D parts or choose from 132 in the tray** — Drop a `.blend`, `.glb`, `.gltf`, `.obj`, or `.fbx` onto Studio to save a reusable, bilaterally mirrored `.fpart` in your tray, or register external Bevy `.glb` scenes in code. Drag any part onto the body for a live 3D preview before placing it. Turn off the built-in catalog (`"builtin_parts": false`) to ship a game with 100% your own art — or start from 110 visible catalog parts and 22 curated sample pieces (74 built-in parts in v0.1.0).
 - **Coats, patterns & volumetric shell fur** — 11 surface materials (including multi-layer fur shells, woolly, feathery, scales, slime, chitin, bark, crystal, and terracotta), 8 coat patterns, wetness/trim/growth/comb brushes, and per-part finishes.
 - **Procedural IK & GPU-skinned animation** — Drag on two legs, four legs, or a coiled tail and the solver rigs the joints, keeps limbs grounded above the floor, and walks over ramps and uneven terrain.
 - **5 linked life-stage forms & the Sculptiary** — Auto-generate and hand-edit *baby, adult female, adult male, pregnant,* and *elder* variants from one blueprint, then cross-breed any two creatures in the Sculptiary.
@@ -33,15 +33,17 @@ Spore's creature creator shipped in 2008, stays locked in a proprietary binary, 
 
 No Rust, Bevy, or Blender needed for the desktop downloads. Each package includes Studio, the `ferracotta` CLI, an editable Kilnivore card, a sample edit script, and a sample in-game menu template.
 
-| Your computer | Download (v0.1.0) |
+| Your computer | Download (v0.2.0) |
 | --- | --- |
-| Windows · Intel or AMD | [Studio for Windows](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Windows-x86_64.zip) |
-| Mac · Apple silicon | [Studio for Apple silicon](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-macOS-aarch64.zip) |
-| Mac · Intel | [Studio for Intel Macs](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-macOS-x86_64.zip) |
-| Linux · Intel or AMD | [Debian / Ubuntu (.deb)](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-x86_64.deb) · [tar.gz](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-x86_64.tar.gz) |
-| Linux · ARM64 | [Debian / Ubuntu (.deb)](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-aarch64.deb) · [tar.gz](https://github.com/BobertNeek/Ferracotta/releases/download/v0.1.0/Ferracotta-Linux-aarch64.tar.gz) |
+| Windows · Intel or AMD | [Studio for Windows](https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-Windows-x86_64.zip) |
+| Mac · Apple silicon | [Studio for Apple silicon](https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-macOS-aarch64.zip) |
+| Mac · Intel | [Studio for Intel Macs](https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-macOS-x86_64.zip) |
+| Linux · Intel or AMD | [Debian / Ubuntu (.deb)](https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-Linux-x86_64.deb) · [tar.gz](https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-Linux-x86_64.tar.gz) |
+| Linux · ARM64 | [Debian / Ubuntu (.deb)](https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-Linux-aarch64.deb) · [tar.gz](https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-Linux-aarch64.tar.gz) |
 
-The 0.1.0 Windows download is unsigned. See [Install Studio](docs/studio.md#install-studio), [Uninstall Studio](docs/studio.md#uninstall-studio) and the [Code signing policy](docs/code-signing.md).
+The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization.
+
+[Release notes](https://github.com/BobertNeek/Ferracotta/releases/tag/v0.2.0) · [SHA-256 checksums](https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/SHA256SUMS) · [Install Studio](docs/studio.md#install-studio) · [Uninstall Studio](docs/studio.md#uninstall-studio) · [Code signing policy](docs/code-signing.md)
 
 ### Install 0.2.0 with Cargo
 
@@ -62,7 +64,7 @@ Every editing tool works with the mouse — shortcuts are optional and listed in
 
 ## Put a character creator inside your Bevy game
 
-Test it inside a standalone **Bevy 0.20.1** project before touching your own code. Follow the [Tidepool starter guide](templates/README.md) to build from source. Press **E** to open the editor, make an edit, and accept or cancel — your camera, lighting, and world state stay untouched. Build with `--features fixed` to compile a custom part and three locked paint swatches straight into the game binary.
+Test it inside a standalone **Bevy 0.20.1** project before touching your own code. [Download the Tidepool starter](https://github.com/BobertNeek/Ferracotta/releases/download/v0.2.0/Ferracotta-Bevy-starter.zip), extract it and run `cargo run --locked --release` in the `Tidepool` folder. See the [starter guide](templates/README.md) for setup. Press **E** to open the editor, make an edit, and accept or cancel — your camera, lighting, and world state stay untouched. Build with `--features fixed` to compile a custom part and three locked paint swatches straight into the game binary.
 
 To add the in-game creator to an existing Bevy 0.20.1 project:
 
