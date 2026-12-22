@@ -480,8 +480,7 @@
         <span class="eyebrow">Open Source · Rust &amp; Bevy 0.20.1 · MIT / Apache-2.0</span>
         <h1>Spore-style 3D creature creator built for Rust &amp; Bevy.</h1>
         <p class="lead">
-          Shape a spine, fit a pair of ears and try your creature out on a ramp. Save a PNG you can open and edit again.
-          Run Studio on its own, export a rigged GLB, or give your Bevy game a character creator with your own menus and parts.
+          Sculpt an SDF spine, snap on built-in parts or import your own <code>.blend</code>/<code>.glb</code>/<code>.obj</code>/<code>.fbx</code> meshes, brush on volumetric fur shells, and test procedural IK walking in real time. Save all five life stages inside an editable PNG card, export rigged GLB or Blender files, or embed a white-label character creator in your Bevy 0.20.1 game.
         </p>
         <div class="cta-row">
           <a class="btn btn-primary" href="#download">Download Studio v0.2.0</a>
@@ -522,19 +521,19 @@
       <div class="grid-3">
         <article class="card">
           <h3>Shape a spine</h3>
-          <p>Drag a vertebra to bend the body or scroll to thicken it. The Rust core uses Surface Nets to rebuild the skin around the spine.</p>
+          <p>Drag vertebrae to bend, stretch, or thicken the body. The pure-Rust core remeshes smooth-min SDF torsos live with Surface Nets.</p>
         </article>
         <article class="card">
           <h3>Bring your own parts</h3>
-          <p>Import a model, select an ear and save it as a <code>.fpart</code>. Drop the file onto another creature or into your game’s parts folder.</p>
+          <p>Import <code>.blend</code>, <code>.glb</code>, <code>.obj</code>, or <code>.fbx</code> models as reusable mirrored <code>.fpart</code> pieces, or slice whole creatures into editable regions.</p>
         </article>
         <article class="card">
           <h3>Paint the coat</h3>
-          <p>Choose from 11 surfaces and eight patterns. Comb the fur, trim it around the eyes and give the nose a wet finish.</p>
+          <p>11 PBR surfaces (including volumetric shell fur, scales, feathers, slime, and terracotta), 8 patterns, layered painting, and fur comb, trim, and wetness brushes.</p>
         </article>
         <article class="card">
-          <h3>Try the walk</h3>
-          <p>Add a pair of articulated legs and try a slope. Inverse kinematics finds a foothold for each foot as the creature walks.</p>
+          <h3>Test Drive with IK</h3>
+          <p>Attach two legs, four legs, or custom limb chains and test them on slopes. Procedural inverse kinematics rigs joints, grounds feet, and drives GPU skinning.</p>
         </article>
         <article class="card">
           <h3>Edit five forms</h3>
@@ -542,11 +541,11 @@
         </article>
         <article class="card">
           <h3>Share a card or rig</h3>
-          <p>Save a whole 5-form family inside a PNG portrait, export rigged GLBs with Walk &amp; Greet clips without Blender, or import <code>.blend</code>/<code>.glb</code>/<code>.obj</code>/<code>.fbx</code>.</p>
+          <p>Save a whole 5-form family inside a PNG portrait, export rigged GLBs with Walk &amp; Greet clips without Blender, or round-trip native <code>.blend</code> files.</p>
         </article>
       </div>
 
-      <h2>New in Ferracotta 0.2.0</h2>
+      <h2 style="margin-top: 44px;">New in Ferracotta 0.2.0</h2>
       <p class="section-sub">
         Meet Nova the sky courier, Riptide the wave-maned horse and Caldera the volcanic dragon among nine featured creatures. The tray includes 110 catalog parts and 22 curated sample pieces. Drag a part over your creature to preview it. Release to keep it.
         <a href="#download">Download Studio</a> or <a href="https://crates.io/crates/ferracotta/0.2.0">install it with Cargo</a> to try them.
@@ -620,6 +619,19 @@ fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
           <figcaption><strong>Identify parts</strong> lets you adjust the proposed cuts before you save a whole creature. Studio uses local Blender for model conversion.</figcaption>
         </figure>
       </div>
+    </section>
+
+    <section id="cli">
+      <h2>Script edits from the CLI</h2>
+      <p class="section-sub">
+        Every Studio edit works from the terminal through plain JSON—for batch exports, headless 4-view renders, procedural pipelines, or local coding agents.
+      </p>
+      <pre><code>ferracotta kilnivore.png --apply cinders.fedit --dry-run
+ferracotta kilnivore.png --apply cinders.fedit --bundle Cinders
+ferracotta --schema</code></pre>
+      <p style="margin-top: 14px; color: var(--muted);">
+        See the <a href="https://github.com/BobertNeek/Ferracotta/blob/main/CLI.md">CLI reference</a> for persistent JSON-lines sessions, geometry diagnostics, and the bundled <code>ferracotta-use</code> agent skill.
+      </p>
     </section>
 
     <section id="download">
