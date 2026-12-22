@@ -624,13 +624,13 @@ fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
     <section id="cli">
       <h2>Script edits from the CLI</h2>
       <p class="section-sub">
-        Every Studio edit works from the terminal through plain JSON—for batch exports, headless 4-view renders, procedural pipelines, or local coding agents.
+        Every Studio edit works from the terminal through plain JSON—v0.2.0 supports batch edits (<code>--apply</code>, <code>--dry-run</code>), export bundles (<code>--bundle</code>), schema inspection (<code>--schema</code>), and headless 4-view sheets.
       </p>
       <pre><code>ferracotta kilnivore.png --apply cinders.fedit --dry-run
 ferracotta kilnivore.png --apply cinders.fedit --bundle Cinders
 ferracotta --schema</code></pre>
       <p style="margin-top: 14px; color: var(--muted);">
-        See the <a href="https://github.com/BobertNeek/Ferracotta/blob/main/CLI.md">CLI reference</a> for persistent JSON-lines sessions, geometry diagnostics, and the bundled <code>ferracotta-use</code> agent skill.
+        See the <a href="https://github.com/BobertNeek/Ferracotta/blob/v0.2.0/CLI.md">v0.2.0 CLI reference</a>. Persistent JSON-lines sessions (<code>--session</code>), geometry diagnostics, and the bundled <code>ferracotta-use</code> agent skill are on <a href="https://github.com/BobertNeek/Ferracotta/blob/main/CLI.md"><code>main</code></a>, pending the next tagged release.
       </p>
     </section>
 
