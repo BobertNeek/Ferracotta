@@ -38,6 +38,7 @@ pub(super) enum FileAction {
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Command {
+    Rig(rigging::Action),
     Edit(Tool),
     Drag(DragMode),
     Zoom(f32),
@@ -82,6 +83,7 @@ pub(super) enum Command {
     Home,
 }
 pub(super) struct Tools {
+    pub rig: rigging::Workspace,
     pub edit: Tool,
     pub modifier: Option<DragMode>,
     pub zoom: f32,
@@ -144,6 +146,7 @@ impl Default for Tools {
     fn default() -> Self {
         Self {
             edit: Tool::Move,
+            rig: default(),
             modifier: None,
             zoom: 0.,
             sprint: false,
@@ -233,6 +236,7 @@ pub(super) fn apply(
     use self::Command::*;
     let t = &mut state.tools;
     match cmd {
+        Rig(a) => rigging::action(a, state, history, bp, driver),
         Edit(mode) => {
             let selected = state
                 .selected_attachment

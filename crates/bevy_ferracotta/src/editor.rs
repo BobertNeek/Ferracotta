@@ -23,7 +23,9 @@ mod placement;
 mod pointer;
 mod randomize;
 mod review;
+mod rigging;
 pub use review::ImportReview;
+pub use rigging::Mode as RigView;
 mod joints;
 mod scaling;
 pub use joints::DraggingLimbJoint;
@@ -135,6 +137,7 @@ impl Plugin for FerracottaEditorPlugin {
                         placement::adjust,
                         handle_viewport_sculpt_and_snap,
                         update_orbit_camera_and_wheel_sculpt,
+                        rigging::update,
                         joints::hold_pose,
                         draw_studio_gizmos,
                         ui::render,
@@ -452,6 +455,16 @@ impl StudioState {
     pub fn show_controls(&mut self, visible: bool) {
         self.tools.hidden = !visible;
     }
+    /// Open the same non-destructive rig workspace as Build → Rig.
+    pub fn open_rig(&mut self, mode: RigView) {
+        if self.tools.shelf.game.as_ref().is_some_and(|m| !m.rules.build) {
+            return;
+        }
+        self.select_tool(Tool::Move);
+        self.tools.rig.open = true;
+        self.tools.rig.mode = mode;
+        self.tools.frame = true;
+    }
     fn browse_parts(&mut self, page: usize) {
         self.tools.parts_page = page;
         self.tools.shelf.tiles.clear();
@@ -461,6 +474,7 @@ impl StudioState {
     }
 
     fn cancel_gesture(&mut self) {
+        self.tools.rig.cancel();
         self.tools.placement = None;
         self.dragging_node = None;
         self.dragging_limb_joint = None;
@@ -680,6 +694,20 @@ fn apply_studio_action(
     }
     if state.tools.shelf.game.as_ref().is_some_and(|menu| !menu.allows(action)) {
         return;
+    }
+    if state.tools.rig.open {
+        if matches!(
+            action,
+            StudioAction::SwitchTab(_) | StudioAction::Tool(ToolCommand::Edit(_) | ToolCommand::Gallery)
+        ) {
+            state.tools.rig.close(driver);
+        }
+        if matches!(action, StudioAction::SwitchForm(_) | StudioAction::UndoEdit | StudioAction::RedoEdit) {
+            state.tools.rig.cancel();
+            state.tools.rig.prompt = None;
+            state.tools.rig.field = None;
+            state.tools.rig.last = None;
+        }
     }
     if matches!(
         action,
@@ -1269,9 +1297,13 @@ fn update_orbit_camera_and_wheel_sculpt(
             && !shortcut(&keys)
             && !orbiting;
         let consumed = resize
-            && creature_q
-                .single_mut()
-                .is_ok_and(|mut bp| scaling::scroll(&mut state, &mut history, &mut bp, scroll, clock.elapsed()));
+            && creature_q.single_mut().is_ok_and(|mut bp| {
+                if state.tools.rig.open {
+                    rigging::wheel(&mut state, &mut history, &mut bp, scroll, clock.elapsed())
+                } else {
+                    scaling::scroll(&mut state, &mut history, &mut bp, scroll, clock.elapsed())
+                }
+            });
         if !consumed {
             state.tools.manual_view = true;
             history.wheel = None;
@@ -1424,6 +1456,19 @@ fn handle_viewport_sculpt_and_snap(
         }
         return;
     };
+    if state.tools.rig.open {
+        rigging::input(
+            &mut state,
+            &mut history,
+            &mut bp_comp,
+            driver,
+            camera,
+            cam_gtf,
+            cursor,
+            pointer::Left { press, held, released },
+        );
+        return;
+    }
     if let Some(mut drag) = state.dragging_limb_joint.take() {
         if held || released {
             if let Err(message) = drag.update(cursor, &mut bp_comp, &mut history) {
@@ -2163,6 +2208,24 @@ fn handle_keyboard_shortcuts(
     let shift = keys.any_pressed([ShiftLeft, ShiftRight]);
     let hit = |k| keys.just_pressed(k);
     let left = state.active_tab == StudioTab::Sculpt;
+    if state.tools.rig.open && (state.tools.rig.field.is_some() || state.tools.rig.prompt.is_some()) {
+        let mut done = None;
+        for e in typing.read().filter(|e| e.state == bevy::input::ButtonState::Pressed) {
+            match e.key_code {
+                Escape => done = Some(rigging::Action::Cancel),
+                Enter | NumpadEnter => done = Some(rigging::Action::Confirm),
+                _ => {
+                    if let Some(field) = &mut state.tools.rig.field {
+                        field.key_bytes(e, ctrl, 160);
+                    }
+                }
+            }
+        }
+        if let Some(a) = done {
+            rigging::action(a, &mut state, &mut history, &mut bp_comp, &mut driver);
+        }
+        return;
+    }
     if !state.tools.gallery || state.tools.import.is_some() {
         state.tools.rename = None;
     }
@@ -2376,6 +2439,12 @@ fn draw_studio_gizmos(
         return;
     }
 
+    if state.tools.rig.open {
+        if let Ok((cam, view)) = cam_q.single() {
+            rigging::draw(&state.tools.rig, &bp_comp.blueprint, driver, &mut gizmos, cam, view);
+        }
+        return;
+    }
     let pose = solve_creature_pose(&bp_comp.blueprint, driver.activity, driver.time_sec, driver.speed, driver.ground_y);
     let mut visual = crate::runtime::visual_transform(driver, &pose);
     if let Some(drag) = &state.dragging_limb_joint {

@@ -90,6 +90,9 @@ enum Socket {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Edit {
+    Rig {
+        edit: crate::rig::Change,
+    },
     Rename {
         name: String,
     },
@@ -314,6 +317,7 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
     fn run(&mut self, op: Edit) -> Result<(), String> {
         let flip = matches!(op, Edit::Flip { .. });
         match op {
+            Edit::Rig { edit } => crate::rig::apply(self.bp, &edit)?,
             Edit::Rename { name } => self.bp.name = name,
             Edit::Node { index, position, radius, stretch, roll } => {
                 let BodyCore::SdfSpine { nodes, .. } = &mut self.bp.core else {
@@ -669,6 +673,7 @@ pub fn apply(
 /// the editor. The executable example is also exercised by the test suite.
 pub fn guide() -> Value {
     let operations = json!({
+        "rig":crate::rig::guide(),
         "rename":"name","node":"index, position?, radius?, stretch?, roll?",
         "insert_node":"index (0 to node count)","remove_node":"index","blend":"smooth_k",
         "attach":"part, at, symmetry?, as?",
