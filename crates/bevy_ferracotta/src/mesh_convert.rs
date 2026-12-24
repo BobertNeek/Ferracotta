@@ -215,8 +215,7 @@ fn remember<K: std::hash::Hash + Eq, V>(map: &mut HashMap<K, V>, key: K, value: 
 }
 
 fn inward_socket(att: &ferracotta_core::ModularAttachment) -> bool {
-    // Imported eye sockets can point back into the parent skull.
-    // Turn the convex lid toward the outside of that socket.
+    // The visible side of an imported socket can face local -Z.
     att.design.source.is_some()
         && matches!(
             att.anchor,
@@ -226,36 +225,37 @@ fn inward_socket(att: &ferracotta_core::ModularAttachment) -> bool {
 }
 
 pub(crate) fn bake_lid(att: &ferracotta_core::ModularAttachment, coat: CoatAppearance, step: u8) -> Option<BakedMesh> {
-    let inward = inward_socket(att);
-    let baked = if let Some(src) = &att.design.source {
-        let mut lid = ferracotta_core::mesher::bake_lidded_eye("eye-round", &coat, 1.)?;
-        let mut min = Vec3::from_array(*src.vertices.first()?);
-        let mut max = min;
-        for &v in &src.vertices {
-            let v = Vec3::from_array(v);
-            min = min.min(v);
-            max = max.max(v);
+    if let Some(src) = &att.design.source {
+        // A bounding-box fit of a catalog eyelid is not a surface fit:
+        // slanted and asymmetric eyes can have the same bounds but very
+        // different silhouettes. The imported sleep cover uses the actual
+        // bind-space triangle surface, not an independently placed globe.
+        // The open mesh is replaced, never drawn underneath this cover.
+        // Keep the original bounds too, so the same nonlinear part morph
+        // and mirror used by accessory() act on identical geometry.
+        let mut lid = src.bake(&[], &coat);
+        if lid.is_empty() {
+            return None;
         }
-        let lo = Vec3::from_array(lid.bounds_min);
-        let span = Vec3::from_array(lid.bounds_max) - lo;
-        let mut scale = (max - min).max(Vec3::splat(0.001)) / span;
-        let mut origin = min;
-        if inward {
-            origin.x = max.x;
-            origin.z = max.z;
-            scale *= Vec3::new(-1., 1., -1.);
+
+        // Closure covers the iris with skin. A narrow waterline is drawn
+        // on the visible half of the sculpt; it adds no independent
+        // geometry, displaced brow or new intersection with the eye.
+        let lo = lid.bounds_min[1];
+        let height = (lid.bounds_max[1] - lo).max(0.001);
+        let skin = ferracotta_core::math::rgb_u8_to_srgb_f32(coat.primary_rgb);
+        let shade = ferracotta_core::math::rgb_u8_to_srgb_f32(coat.secondary_rgb);
+        let facing = if inward_socket(att) { -1. } else { 1. };
+        for ((p, n), color) in lid.positions.iter().zip(&lid.normals).zip(&mut lid.colors) {
+            let y = (p[1] - lo) / height;
+            let waterline = (1. - ((y - 0.45) / 0.045).abs()).clamp(0., 1.) * (n[2] * facing).max(0.);
+            let tint = ferracotta_core::math::lerp3(skin, shade, 0.8 * waterline);
+            *color = [tint[0], tint[1], tint[2], 1.];
         }
-        for (p, n) in lid.positions.iter_mut().zip(&mut lid.normals) {
-            *p = (origin + (Vec3::from_array(*p) - lo) * scale).to_array();
-            *n = (Vec3::from_array(*n) / scale).normalize_or_zero().to_array();
-        }
-        lid.bounds_min = min.to_array();
-        lid.bounds_max = max.to_array();
-        lid
+        Some(lid)
     } else {
-        ferracotta_core::mesher::bake_lidded_eye(&att.part_id, &coat, f32::from(step) / 10.)?
-    };
-    Some(baked)
+        ferracotta_core::mesher::bake_lidded_eye(&att.part_id, &coat, f32::from(step) / 10.)
+    }
 }
 
 impl CreatureMeshCache {

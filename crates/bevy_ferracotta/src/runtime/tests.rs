@@ -438,18 +438,26 @@ fn multi_creature_isolation_and_lod_auto_distance_switching() {
 }
 
 #[test]
-fn sleeping_closes_imported_eyes_and_waking_restores_the_original_mesh() {
+fn sleeping_closes_imported_eyes_without_changing_their_surface() {
     let mut app = app();
     let mut bp = CreatureBlueprint::preset_biped();
     let eye = bp.attachments.iter_mut().find(|a| a.role == PartRole::VisionOrgan).unwrap();
     eye.part_id = "mesh".into();
+    eye.symmetry = ferracotta_core::SymmetryMode::BilateralX;
+    eye.scale = [0.8, 1.15, 0.65];
+    eye.design.morph = [0.25, -0.2, 0.4];
+    eye.design.flipped = true;
     eye.design.source = Some(std::sync::Arc::new(ferracotta_core::SourceMesh {
-        vertices: vec![[-0.08, 0., 0.], [0.08, 0., 0.], [0., 0.06, 0.], [0., 0., 0.04]],
+        // An asymmetric, oblique sculpt. An AABB-fitted round template
+        // cannot preserve its four faces or its asymmetric silhouette.
+        vertices: vec![[-0.08, 0., 0.], [0.08, 0.012, 0.], [-0.01, 0.06, 0.], [0.02, 0.015, 0.04]],
         triangles: vec![[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]],
-        colors: vec![],
+        colors: vec![[15, 65, 145]; 4],
         rest: vec![],
         contacts: vec![],
     }));
+    let eye_id = eye.id;
+    let original = bp.clone();
     let actor = app
         .world_mut()
         .spawn((
@@ -461,12 +469,51 @@ fn sleeping_closes_imported_eyes_and_waking_restores_the_original_mesh() {
     app.update();
     app.update();
     let world = app.world_mut();
-    let (entity, lid) = world.query::<(Entity, &Eyelids)>().iter(world).find(|(_, l)| l.imported).unwrap();
-    let open = lid.open.clone();
+    let eyes: Vec<_> = world
+        .query::<(Entity, &CreatureAttachmentMesh, &Eyelids)>()
+        .iter(world)
+        .filter(|(_, p, l)| p.attachment_id == eye_id && l.imported)
+        .map(|(e, p, l)| (e, p.mirrored, l.open.clone()))
+        .collect();
+    assert_eq!(eyes.len(), 2);
+    assert_ne!(eyes[0].1, eyes[1].1);
+    let other_meshes: Vec<_> = world
+        .query::<(Entity, &CreatureAttachmentMesh, &Mesh3d)>()
+        .iter(world)
+        .filter(|(_, p, _)| p.attachment_id != eye_id)
+        .map(|(e, _, m)| (e, m.0.clone()))
+        .collect();
+    assert!(!other_meshes.is_empty());
+
     for activity in [AnimationActivity::Sleeping, AnimationActivity::Idle] {
         app.world_mut().get_mut::<CreatureAnimationDriver>(actor).unwrap().activity = activity;
         app.update();
-        assert_eq!(app.world().get::<Mesh3d>(entity).unwrap().0 == open, activity == AnimationActivity::Idle);
+        let world = app.world();
+        let meshes = world.resource::<Assets<Mesh>>();
+        for (entity, _, open) in &eyes {
+            let current = &world.get::<Mesh3d>(*entity).unwrap().0;
+            assert_eq!(current == open, activity == AnimationActivity::Idle);
+            let open_mesh = meshes.get(open).unwrap();
+            let current_mesh = meshes.get(current).unwrap();
+            // The cover and open eye have identical local triangles even
+            // after the nonlinear morph and independent mirrored bake.
+            for attribute in [Mesh::ATTRIBUTE_POSITION, Mesh::ATTRIBUTE_NORMAL] {
+                let vertices = |mesh: &Mesh| match mesh.attribute(attribute) {
+                    Some(bevy::mesh::VertexAttributeValues::Float32x3(v)) => v.clone(),
+                    _ => panic!("missing eye vertex attribute"),
+                };
+                assert_eq!(vertices(current_mesh), vertices(open_mesh));
+            }
+            assert_eq!(
+                current_mesh.indices().unwrap().iter().collect::<Vec<_>>(),
+                open_mesh.indices().unwrap().iter().collect::<Vec<_>>()
+            );
+        }
+        // Still the same non-eye mesh handles and serialized blueprint.
+        for (entity, handle) in &other_meshes {
+            assert_eq!(&world.get::<Mesh3d>(*entity).unwrap().0, handle);
+        }
+        assert_eq!(world.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, original);
     }
 }
 
