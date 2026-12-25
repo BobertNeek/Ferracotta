@@ -151,7 +151,7 @@ Model import and .blend export require Blender.
   --capture-showcase DIR  Capture the example poses in a new or empty directory
   --size WIDTHxHEIGHT     Window (1280x760) or CPU render dimensions
   --clean                 Hide the editor controls
-  --rig-view PANEL        Open the Rig workspace at joints, mesh, weights or pose
+  --rig-view PANEL        Open the Rig workspace at joints, mesh, weights, pose, finish, reduce or clips
   --smoke                 Render six hidden frames, then exit
   -h, --help              Print this help and exit
   --version               Print the application version and exit";
@@ -384,7 +384,10 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
                     "mesh" => RigView::Mesh,
                     "weights" => RigView::Weights,
                     "pose" => RigView::Pose,
-                    _ => return Err("Use --rig-view joints, mesh, weights or pose".into()),
+                    "finish" => RigView::Finish,
+                    "clips" => RigView::Clips,
+                    "reduce" => RigView::Reduce,
+                    _ => return Err("Use --rig-view joints, mesh, weights, pose, finish, reduce or clips".into()),
                 });
             }
             "--clean" => options.clean = true,

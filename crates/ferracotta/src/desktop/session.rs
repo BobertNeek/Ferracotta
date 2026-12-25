@@ -199,6 +199,7 @@ impl Session<'_> {
                 .map_err(|e| e.message)?;
                 result["aliases"] = json!(edited.aliases);
                 result["dry_run"] = json!(dry_run);
+                result["rig"] = parts::rig_summary(parts::active(&edited.blueprint, edited.form));
                 if dry_run {
                     result["proposed"] = parts::inspect(&edited.blueprint, edited.form);
                 } else {
