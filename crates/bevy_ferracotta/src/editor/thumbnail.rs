@@ -391,11 +391,12 @@ fn visit_meshes(
     let mut body = |id, mut m: BakedMesh| {
         if let (Some((activity, time)), Some(rig), Some(src)) = (motion, &bp.design.rig, &bp.design.source) {
             let rest = m.positions.clone();
-            let palette = rig.palette(
+            let palette = rig.palette_with_eyelids(
                 &rig.rest(src, sdf.nodes()),
                 activity,
                 time,
                 if activity == AnimationActivity::Interacting { 0.8 } else { 0. },
+                f32::from(crate::runtime::lid_step(activity, time)) * 0.1,
             );
             for ((p, n), w) in m.positions.iter_mut().zip(&mut m.normals).zip(rig.skin.iter()) {
                 let mut point = Vec3::ZERO;
@@ -408,7 +409,7 @@ fn visit_meshes(
                 *p = point.to_array();
                 *n = normal.normalize_or(Vec3::Y).to_array();
             }
-            add(id, false, &m, Transform::IDENTITY, &rest);
+            add(id, false, &m, Transform::IDENTITY, &rest, false);
             return;
         }
         if animate {

@@ -315,9 +315,10 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
     }
 
     fn run(&mut self, op: Edit) -> Result<(), String> {
+        let rig_edit = matches!(op, Edit::Rig { .. });
         let flip = matches!(op, Edit::Flip { .. });
         match op {
-            Edit::Rig { edit } => crate::rig::apply(self.bp, &edit)?,
+            Edit::Rig { edit } => crate::rig::apply_to_validated(self.bp, &edit)?,
             Edit::Rename { name } => self.bp.name = name,
             Edit::Node { index, position, radius, stretch, roll } => {
                 let BodyCore::SdfSpine { nodes, .. } = &mut self.bp.core else {
@@ -595,7 +596,9 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
             Edit::ClearPaint { layer: Some(i) } if i < 4 => self.bp.design.layer_mut(i).clear(),
             Edit::ClearPaint { .. } => return Err("Use layer 0..3".into()),
         }
-        self.bp.validate().map_err(|e| e.to_string())?;
+        if !rig_edit {
+            self.bp.validate().map_err(|e| e.to_string())?;
+        }
         self.aliases.retain(|_, id| self.bp.attachments.iter().any(|a| a.id == *id));
         Ok(())
     }

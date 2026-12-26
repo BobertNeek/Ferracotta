@@ -131,13 +131,20 @@ pub(super) fn animate_creatures(
         rig.since_pose =
             if rig.sleep != target { 0. } else { (rig.since_pose - rig.tier.period()).clamp(0., rig.tier.period()) };
         let bp = preview.map_or(&bp.blueprint, |p| p.0.as_ref());
-        let mut pose = ferracotta_core::ik::solve_with_sleep(
+        // Feet, keyed animation and the GPU use a single pose, even when paused.
+        let body = rig.parts.get(&PartKey::Body).and_then(|piece| piece.skin.as_ref());
+        let palette = body.zip(bp.design.rig.as_deref()).map(|(skin, authored)| {
+            let lids = eye_step(&driver, rig.tier, false);
+            skin.authored_palette(authored, &driver, playback, lids)
+        });
+        let mut pose = ferracotta_core::ik::solve_with_skin(
             bp,
             driver.activity,
             driver.time_sec,
             driver.speed,
             driver.ground_y,
             sleep,
+            body.and_then(|skin| skin.ground.as_deref()).zip(palette.as_deref()),
         );
         if sleep == 0. {
             reach(bp, &mut pose, &driver);
@@ -163,8 +170,8 @@ pub(super) fn animate_creatures(
                     }
                 } else if matches!(key, PartKey::Body) {
                     // Welded selections already use these exact same joints.
-                    if let Some(rig) = &bp.design.rig {
-                        skin.authored(rig, &driver, playback, &mut transforms);
+                    if let Some(ref palette) = palette {
+                        skin.authored(palette, &mut transforms);
                     } else {
                         skin.spine(&pose, &mut transforms);
                         skin.pivots(&pose, &mut transforms);
