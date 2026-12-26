@@ -198,16 +198,21 @@ pub(crate) fn lid_step(activity: AnimationActivity, time: f32) -> u8 {
 #[derive(Component)]
 pub(crate) struct PlacementPreview(pub std::sync::Arc<CreatureBlueprint>);
 
+type AnimatedEye<'a> =
+    (&'a CreatureAttachmentMesh, &'a mut Eyelids, &'a mut Mesh3d, Option<&'a mut MeshMaterial3d<StandardMaterial>>);
+
 fn animate_eyes(
     roots: Query<
         (&CreatureBlueprintComponent, &CreatureAnimationDriver, &CreatureVisualRig, Option<&PlacementPreview>),
         Without<CreatureBuildError>,
     >,
     mut cache: ResMut<CreatureMeshCache>,
-    mut eyes: Query<(&CreatureAttachmentMesh, &mut Eyelids, &mut Mesh3d)>,
+    mut eyes: Query<AnimatedEye>,
     mut meshes: ResMut<Assets<Mesh>>,
+    library: Res<CreatureTextureLibrary>,
+    closed: Res<crate::textures::ImportedLidMaterial>,
 ) {
-    for (part, mut lids, mut mesh) in &mut eyes {
+    for (part, mut lids, mut mesh, material) in &mut eyes {
         let Ok((bp, driver, rig, preview)) = roots.get(lids.owner) else { continue };
         if bp.dirty {
             continue;
@@ -234,17 +239,20 @@ fn animate_eyes(
         if step == lids.step {
             continue;
         }
-        if step == 0 {
-            lids.step = 0;
-            mesh.0 = lids.open.clone();
-            continue;
+        mesh.0 = if step == 0 {
+            lids.open.clone()
+        } else {
+            let bp = preview.map_or(&bp.blueprint, |p| p.0.as_ref());
+            let Some(att) = bp.attachments.iter().find(|a| a.id == part.attachment_id) else { continue };
+            let Some(lid) = cache.lid(att, part.mirrored, &bp.coat, step, &mut meshes) else { continue };
+            lid
+        };
+        if lids.imported {
+            if let Some(mut material) = material {
+                material.0 = if step == 0 { library.eye_gloss_material.clone() } else { closed.0.clone() };
+            }
         }
-        let bp = preview.map_or(&bp.blueprint, |p| p.0.as_ref());
-        let Some(att) = bp.attachments.iter().find(|a| a.id == part.attachment_id) else { continue };
-        if let Some(handle) = cache.lid(att, part.mirrored, &bp.coat, step, &mut meshes) {
-            lids.step = step;
-            mesh.0 = handle;
-        }
+        lids.step = step;
     }
 }
 

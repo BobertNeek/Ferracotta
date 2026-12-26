@@ -215,8 +215,7 @@ fn remember<K: std::hash::Hash + Eq, V>(map: &mut HashMap<K, V>, key: K, value: 
 }
 
 fn inward_socket(att: &ferracotta_core::ModularAttachment) -> bool {
-    // Imported eye sockets can point back into the parent skull.
-    // Turn the convex lid toward the outside of that socket.
+    // The visible side of an imported socket can face local -Z.
     att.design.source.is_some()
         && matches!(
             att.anchor,
@@ -226,36 +225,56 @@ fn inward_socket(att: &ferracotta_core::ModularAttachment) -> bool {
 }
 
 pub(crate) fn bake_lid(att: &ferracotta_core::ModularAttachment, coat: CoatAppearance, step: u8) -> Option<BakedMesh> {
-    let inward = inward_socket(att);
-    let baked = if let Some(src) = &att.design.source {
-        let mut lid = ferracotta_core::mesher::bake_lidded_eye("eye-round", &coat, 1.)?;
-        let mut min = Vec3::from_array(*src.vertices.first()?);
-        let mut max = min;
-        for &v in &src.vertices {
-            let v = Vec3::from_array(v);
-            min = min.min(v);
-            max = max.max(v);
-        }
-        let lo = Vec3::from_array(lid.bounds_min);
-        let span = Vec3::from_array(lid.bounds_max) - lo;
-        let mut scale = (max - min).max(Vec3::splat(0.001)) / span;
-        let mut origin = min;
-        if inward {
-            origin.x = max.x;
-            origin.z = max.z;
-            scale *= Vec3::new(-1., 1., -1.);
-        }
-        for (p, n) in lid.positions.iter_mut().zip(&mut lid.normals) {
-            *p = (origin + (Vec3::from_array(*p) - lo) * scale).to_array();
-            *n = (Vec3::from_array(*n) / scale).normalize_or_zero().to_array();
-        }
-        lid.bounds_min = min.to_array();
-        lid.bounds_max = max.to_array();
-        lid
-    } else {
-        ferracotta_core::mesher::bake_lidded_eye(&att.part_id, &coat, f32::from(step) / 10.)?
+    let Some(src) = &att.design.source else {
+        return ferracotta_core::mesher::bake_lidded_eye(&att.part_id, &coat, f32::from(step) / 10.);
     };
-    Some(baked)
+    // The cover replaces the eye. Keep its bind surface and bounds intact so
+    // both meshes undergo exactly the same deformation and reflection.
+    let mut lid = src.bake(&[], &coat);
+    if lid.is_empty() {
+        return None;
+    }
+    let [r, g, b] = ferracotta_core::math::rgb_u8_to_srgb_f32(coat.primary_rgb);
+    lid.colors.fill([r, g, b, 1.]);
+
+    // Fit the crease to the eye's slant in the local XY plane. Measure height
+    // after removing that slope so a thin diagonal eye stays thin.
+    let lo = Vec3::from_array(lid.bounds_min);
+    let span = Vec3::from_array(lid.bounds_max) - lo;
+    let center = lo + 0.5 * span;
+    let moments: Vec2 = lid
+        .positions
+        .iter()
+        .map(|&p| {
+            let d = Vec3::from_array(p) - center;
+            d.xy() * d.x
+        })
+        .sum();
+    let slope = moments.y / moments.x.max(1e-12);
+    let height = |p: [f32; 3]| p[1] - slope * (p[0] - center.x);
+    let (bottom, top) = lid
+        .positions
+        .iter()
+        .copied()
+        .map(height)
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(min, max), y| (min.min(y), max.max(y)));
+
+    // Interpolate coordinates across triangles so even coarse sculpts get a
+    // continuous line. Flat imports have no back half to mask out.
+    let inward = inward_socket(att);
+    for (&p, uv) in lid.positions.iter().zip(&mut lid.uvs) {
+        let front = if span.z < 1e-6 {
+            1.
+        } else if inward {
+            (lid.bounds_max[2] - p[2]) / span.z
+        } else {
+            (p[2] - lo.z) / span.z
+        };
+        let x = 2. * (p[0] - center.x) / span.x.max(1e-6);
+        let y = (height(p) - bottom) / (top - bottom).max(1e-6);
+        *uv = [front, y + 0.09 * (1. - x * x)];
+    }
+    Some(lid)
 }
 
 impl CreatureMeshCache {
