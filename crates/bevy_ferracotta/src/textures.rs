@@ -92,6 +92,41 @@ pub struct CreatureTextureLibrary {
     pub glow_bulb_material: Handle<StandardMaterial>,
 }
 
+#[derive(Resource)]
+pub(crate) struct ImportedLidMaterial(pub Handle<StandardMaterial>);
+
+// The CPU preview evaluates the same profile as the runtime texture. Fade
+// the fold out toward the back of the socket and soften the darker margin.
+pub(crate) fn lid_shade(uv: Vec2) -> f32 {
+    let front = ((uv.x - 0.42) / 0.32).clamp(0., 1.);
+    let distance = (uv.y - 0.5).abs();
+    let line = (1. - (distance / 0.024).powi(2)).max(0.);
+    let fold = (1. - distance / 0.10).max(0.).powi(2);
+    1. - front * (0.64 * line + 0.28 * fold)
+}
+
+fn lid_texture() -> Image {
+    const WIDTH: u32 = 32;
+    const HEIGHT: u32 = 256;
+    let mut pixels = Vec::with_capacity((WIDTH * HEIGHT * 4) as usize);
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let uv = Vec2::new((x as f32 + 0.5) / WIDTH as f32, (y as f32 + 0.5) / HEIGHT as f32);
+            let c = (255. * lid_shade(uv)).round() as u8;
+            pixels.extend([c, c, c, 255]);
+        }
+    }
+    let mut image = Image::new(
+        Extent3d { width: WIDTH, height: HEIGHT, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    image.sampler = ImageSampler::linear();
+    image
+}
+
 pub fn install_surface_materials(app: &mut App) {
     load_internal_asset!(app, SURFACE_SHADER_HANDLE, "shaders/creature_surface.wesl", Shader::from_wesl);
     load_internal_asset!(app, FUR_SHELL_SHADER_HANDLE, "shaders/creature_fur_shell.wesl", Shader::from_wesl);
@@ -135,6 +170,12 @@ fn init_texture_library(
         reflectance: 0.27,
         ..default()
     });
+    commands.insert_resource(ImportedLidMaterial(std_materials.add(StandardMaterial {
+        base_color_texture: Some(images.add(lid_texture())),
+        perceptual_roughness: 0.82,
+        reflectance: 0.12,
+        ..default()
+    })));
     let keratin_material = std_materials.add(StandardMaterial {
         base_color: Color::WHITE,
         perceptual_roughness: 0.34,
