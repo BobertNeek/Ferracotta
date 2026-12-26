@@ -341,6 +341,7 @@ fn malformed_edits_report_valid_bounds_and_part_segment_count() {
     let mut bp = CreatureBlueprint::preset_biped();
     let limb = bp.attachments.iter_mut().find(|a| a.limb_chain.is_some()).unwrap();
     let n = limb.limb_chain.as_ref().unwrap().segments.len();
+    let id = limb.id;
     limb.design.joint_directions = vec![[1., 0., 0.]; n + 1];
     let error = bp.validate().unwrap_err().to_string();
     assert!(
@@ -348,6 +349,14 @@ fn malformed_edits_report_valid_bounds_and_part_segment_count() {
         "{error}"
     );
     let mut bp = CreatureBlueprint::preset_biped();
+    for op in [
+        json!({"op":"joint","target":id,"index":99,"delta":[0,0,0]}),
+        json!({"op":"segment","target":id,"index":99,"length":0.3}),
+    ] {
+        let recipe = json!({"version":1,"operations":[op]}).to_string();
+        let message = edit::apply(&bp, recipe.as_bytes(), |_| Err("unused".into())).err().unwrap().to_string();
+        assert!(message.contains(&format!("{n} segments")) && message.contains("got 99"), "{message}");
+    }
     bp.attachments[0].scale = [10.; 3];
     assert!(bp.validate().unwrap_err().to_string().contains("0.15 to 4"));
 }
