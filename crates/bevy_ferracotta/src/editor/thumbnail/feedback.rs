@@ -85,9 +85,12 @@ fn compose(
         * Quat::from_euler(EulerRot::XYZ, x, y, z);
     let mut preview = Preview::default();
     let mut focus = options.center.map(|v| view * Vec3::from_array(v));
-    visit_meshes(bp, &pose, Some((options.pose, options.time)), |id, side, m, tf, rest| {
+    visit_meshes(bp, &pose, Some((options.pose, options.time)), |id, side, m, tf, rest, imported_lid| {
         visit(id, side, m, rest);
         let start = preview.points.len();
+        if imported_lid {
+            preview.lids.push((start, m.uvs.clone()));
+        }
         preview.add(m, tf, view);
         if id.is_some() && options.focus == id && side == options.mirrored && preview.points.len() > start {
             let points = &preview.points[start..];
@@ -121,7 +124,7 @@ pub fn pick_view(bp: &CreatureBlueprint, options: &ViewOptions, pixel: [usize; 2
     let cursor = Vec2::new(pixel[0] as f32 + 0.5, pixel[1] as f32 + 0.5);
     let mut front = f32::NEG_INFINITY;
     let mut hit = None;
-    for indices in preview.triangles {
+    for &indices in &preview.triangles {
         let [a, b, c] = indices.map(|i| preview.points[i]);
         let (u, v) = ((b - a).xy(), (c - a).xy());
         let det = u.perp_dot(v);
@@ -140,7 +143,11 @@ pub fn pick_view(bp: &CreatureBlueprint, options: &ViewOptions, pixel: [usize; 2
         front = z;
         let [a, b, c] = indices.map(|i| vertices[i]);
         let mix = |p: Vec3, q: Vec3, r: Vec3| p + (q - p) * l + (r - p) * m;
-        hit = Some((a.0, a.1, mix(a.2, b.2, c.2), mix(a.3, b.3, c.3).normalize_or(Vec3::Y), mix(a.4, b.4, c.4)));
+        let mut color = mix(a.4, b.4, c.4);
+        if let Some([a, b, c]) = preview.lid_uvs(indices) {
+            color *= crate::textures::lid_shade(a + (b - a) * l + (c - a) * m);
+        }
+        hit = Some((a.0, a.1, mix(a.2, b.2, c.2), mix(a.3, b.3, c.3).normalize_or(Vec3::Y), color));
     }
     let Some((id, side, p, n, color)) = hit else { return Ok(Value::Null) };
     let rgb = color.to_array().map(|v| (255. * v).round() as u8);
@@ -189,7 +196,7 @@ pub fn diagnose(bp: &CreatureBlueprint, activity: AnimationActivity, time: f32, 
     ViewOptions { pose: activity, time, speed, ..default() }.validate()?;
     let pose = solve_creature_pose(bp, activity, time, speed, 0.);
     let mut meshes = vec![];
-    visit_meshes(bp, &pose, Some((activity, time)), |id, side, m, tf, _| {
+    visit_meshes(bp, &pose, Some((activity, time)), |id, side, m, tf, _, _| {
         if !m.is_empty() {
             meshes.push(Surface::new(id, side, m, tf));
         }

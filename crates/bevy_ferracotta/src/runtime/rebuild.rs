@@ -547,9 +547,16 @@ pub(super) fn sync_creature_blueprints(
                             parts.insert(key, jaw);
                         }
                     }
+                    let imported = att.role == PartRole::VisionOrgan && att.design.source.is_some();
+                    if imported {
+                        // animate_eyes can replace both handles. Reinstall the open
+                        // pair on the next rebuild even if only the lid tint or
+                        // socket changed and the open mesh is still cached.
+                        piece.mesh = None;
+                        piece.style = None;
+                    }
                     if changed {
                         let mut entity = bake.commands.entity(piece.entity);
-                        let imported = att.role == PartRole::VisionOrgan && att.design.source.is_some();
                         if imported
                             || matches!(
                                 id.as_str(),

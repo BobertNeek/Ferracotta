@@ -437,9 +437,7 @@ fn multi_creature_isolation_and_lod_auto_distance_switching() {
     assert_eq!(app.world().get::<CreatureVisualRig>(b).unwrap().body_entity, b_body);
 }
 
-#[test]
-fn sleeping_closes_imported_eyes_without_changing_their_surface() {
-    let mut app = app();
+fn imported_eye_pair() -> (CreatureBlueprint, u32) {
     let mut bp = CreatureBlueprint::preset_biped();
     let eye = bp.attachments.iter_mut().find(|a| a.role == PartRole::VisionOrgan).unwrap();
     eye.part_id = "mesh".into();
@@ -447,6 +445,7 @@ fn sleeping_closes_imported_eyes_without_changing_their_surface() {
     eye.scale = [0.8, 1.15, 0.65];
     eye.design.morph = [0.25, -0.2, 0.4];
     eye.design.flipped = true;
+    eye.design.pigment = Some([255; 3]);
     eye.design.source = Some(std::sync::Arc::new(ferracotta_core::SourceMesh {
         // An asymmetric, oblique sculpt. An AABB-fitted round template
         // cannot preserve its four faces or its asymmetric silhouette.
@@ -457,6 +456,13 @@ fn sleeping_closes_imported_eyes_without_changing_their_surface() {
         contacts: vec![],
     }));
     let eye_id = eye.id;
+    (bp, eye_id)
+}
+
+#[test]
+fn sleeping_closes_imported_eyes_without_changing_their_surface() {
+    let mut app = app();
+    let (bp, eye_id) = imported_eye_pair();
     let original = bp.clone();
     let actor = app
         .world_mut()
@@ -485,6 +491,9 @@ fn sleeping_closes_imported_eyes_without_changing_their_surface() {
         .collect();
     assert!(!other_meshes.is_empty());
 
+    let gloss = world.resource::<CreatureTextureLibrary>().eye_gloss_material.clone();
+    let lid = world.resource::<crate::textures::ImportedLidMaterial>().0.clone();
+    assert_ne!(gloss, lid);
     for activity in [AnimationActivity::Sleeping, AnimationActivity::Idle] {
         app.world_mut().get_mut::<CreatureAnimationDriver>(actor).unwrap().activity = activity;
         app.update();
@@ -493,28 +502,63 @@ fn sleeping_closes_imported_eyes_without_changing_their_surface() {
         for (entity, _, open) in &eyes {
             let current = &world.get::<Mesh3d>(*entity).unwrap().0;
             assert_eq!(current == open, activity == AnimationActivity::Idle);
+            let finish = &world.get::<MeshMaterial3d<StandardMaterial>>(*entity).unwrap().0;
+            assert_eq!(finish, if activity == AnimationActivity::Sleeping { &lid } else { &gloss });
+            assert_eq!(world.get::<Transform>(*entity).unwrap().scale, Vec3::new(0.8, 1.15, 0.65));
             let open_mesh = meshes.get(open).unwrap();
             let current_mesh = meshes.get(current).unwrap();
             // The cover and open eye have identical local triangles even
             // after the nonlinear morph and independent mirrored bake.
+            assert_eq!(current_mesh.count_vertices(), 4);
             for attribute in [Mesh::ATTRIBUTE_POSITION, Mesh::ATTRIBUTE_NORMAL] {
-                let vertices = |mesh: &Mesh| match mesh.attribute(attribute) {
-                    Some(bevy::mesh::VertexAttributeValues::Float32x3(v)) => v.clone(),
-                    _ => panic!("missing eye vertex attribute"),
-                };
-                assert_eq!(vertices(current_mesh), vertices(open_mesh));
+                assert_eq!(current_mesh.attribute(attribute).unwrap(), open_mesh.attribute(attribute).unwrap());
             }
-            assert_eq!(
-                current_mesh.indices().unwrap().iter().collect::<Vec<_>>(),
-                open_mesh.indices().unwrap().iter().collect::<Vec<_>>()
-            );
+            assert_eq!(current_mesh.indices().unwrap(), open_mesh.indices().unwrap());
+            if activity == AnimationActivity::Sleeping {
+                assert_ne!(current_mesh.attribute(Mesh::ATTRIBUTE_COLOR), open_mesh.attribute(Mesh::ATTRIBUTE_COLOR));
+            }
         }
-        // Still the same non-eye mesh handles and serialized blueprint.
+        // Sleep changes neither the other attachments nor the saved design.
         for (entity, handle) in &other_meshes {
             assert_eq!(&world.get::<Mesh3d>(*entity).unwrap().0, handle);
         }
         assert_eq!(world.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, original);
     }
+}
+
+#[test]
+fn sleeping_imported_eye_updates_when_only_the_coat_changes() {
+    let mut app = app();
+    let (bp, _) = imported_eye_pair();
+    let actor = app
+        .world_mut()
+        .spawn((
+            CreatureBlueprintComponent::new(bp),
+            CreatureAnimationDriver { activity: AnimationActivity::Sleeping, paused: true, ..default() },
+            RenderTier::Near,
+        ))
+        .id();
+    app.update();
+    app.update();
+    let world = app.world_mut();
+    let (eye, lids, mesh) =
+        world.query::<(Entity, &Eyelids, &Mesh3d)>().iter(world).find(|(_, l, _)| l.imported).unwrap();
+    let (open, closed) = (lids.open.clone(), mesh.0.clone());
+    assert_ne!(open, closed);
+    let mut component = world.get_mut::<CreatureBlueprintComponent>(actor).unwrap();
+    component.blueprint.coat.primary_rgb = [42, 150, 175];
+    component.mark_dirty();
+    app.update();
+    let world = app.world();
+    assert_eq!(world.get::<Eyelids>(eye).unwrap().open, open);
+    let updated = &world.get::<Mesh3d>(eye).unwrap().0;
+    assert_ne!(*updated, open);
+    assert_ne!(*updated, closed);
+    let assets = world.resource::<Assets<Mesh>>();
+    assert_ne!(
+        assets.get(updated).unwrap().attribute(Mesh::ATTRIBUTE_COLOR),
+        assets.get(&closed).unwrap().attribute(Mesh::ATTRIBUTE_COLOR)
+    );
 }
 
 #[test]

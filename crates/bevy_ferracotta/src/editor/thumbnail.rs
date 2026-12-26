@@ -14,9 +14,16 @@ pub(super) struct Preview {
     pub points: Vec<Vec3>,
     colors: Vec<Vec3>,
     pub triangles: Vec<[usize; 3]>,
+    // Only sleeping imported eyes need a texture in the CPU renderer.
+    lids: Vec<(usize, Vec<[f32; 2]>)>,
 }
 
 impl Preview {
+    fn lid_uvs(&self, ids: [usize; 3]) -> Option<[Vec2; 3]> {
+        let (start, uv) = self.lids.iter().find(|(start, uv)| (*start..*start + uv.len()).contains(&ids[0]))?;
+        Some(ids.map(|i| Vec2::from_array(uv[i - start])))
+    }
+
     pub fn add(&mut self, m: &BakedMesh, tf: Transform, view: Quat) {
         let start = self.points.len();
         for (i, ((&p, &n), &c)) in m.positions.iter().zip(&m.normals).zip(&m.colors).enumerate() {
@@ -132,6 +139,7 @@ impl Preview {
             let lo = a.min(b).min(c).floor().max(Vec3::ZERO);
             let hi = a.max(b).max(c).ceil().min(Vec3::new(width as f32, height as f32, f32::MAX));
             let [ca, cb, cc] = ids.map(|j| self.colors[j]);
+            let lid = self.lid_uvs(ids);
             for y in lo.y as usize..hi.y as usize {
                 for x in lo.x as usize..hi.x as usize {
                     let d = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - a.xy();
@@ -149,7 +157,10 @@ impl Preview {
                     if !faces.is_empty() {
                         faces[i] = face as u32;
                     }
-                    let rgb = (ca + (cb - ca) * l + (cc - ca) * m) * 255.;
+                    let mut rgb = (ca + (cb - ca) * l + (cc - ca) * m) * 255.;
+                    if let Some([a, b, c]) = lid {
+                        rgb *= crate::textures::lid_shade(a + (b - a) * l + (c - a) * m);
+                    }
                     rgba[4 * i..4 * i + 4].copy_from_slice(&[rgb.x as u8, rgb.y as u8, rgb.z as u8, 255]);
                 }
             }
@@ -356,7 +367,7 @@ fn portrait_at(bp: &CreatureBlueprint, size: usize, backdrop: Option<&StudioThem
     let mut preview = Preview::default();
     let view = Quat::from_euler(EulerRot::XYZ, 0.11, yaw, 0.);
     let pose = solve_creature_pose(bp, AnimationActivity::Idle, 0., 0., 0.);
-    visit_meshes(bp, &pose, None, |_, _, m, tf, _| preview.add(m, tf, view));
+    visit_meshes(bp, &pose, None, |_, _, m, tf, _, _| preview.add(m, tf, view));
     preview.render(size, backdrop)
 }
 
@@ -364,7 +375,7 @@ fn visit_meshes(
     bp: &CreatureBlueprint,
     pose: &ferracotta_core::SolvedCreaturePose,
     motion: Option<(AnimationActivity, f32)>,
-    mut add: impl FnMut(Option<u32>, bool, &BakedMesh, Transform, &[[f32; 3]]),
+    mut add: impl FnMut(Option<u32>, bool, &BakedMesh, Transform, &[[f32; 3]], bool),
 ) {
     let sdf = SpineSdf::from_blueprint(bp);
     let animate = motion.is_some();
@@ -386,9 +397,9 @@ fn visit_meshes(
                 .zip(&m.joint_weights)
                 .map(|((&p, &indices), &weights)| (Vec3::from_array(p) + delta(indices, weights)).to_array())
                 .collect();
-            add(id, false, &m, Transform::IDENTITY, &rest);
+            add(id, false, &m, Transform::IDENTITY, &rest, false);
         } else {
-            add(id, false, &m, Transform::IDENTITY, &m.positions);
+            add(id, false, &m, Transform::IDENTITY, &m.positions, false);
         }
     };
     if let Some(pieces) = animate.then(|| ferracotta_core::bake_regions(bp)).flatten() {
@@ -413,7 +424,7 @@ fn visit_meshes(
                     a.scale.iter().sum::<f32>() / 3.,
                     &coat,
                 );
-                add(Some(a.id), limb.mirrored, &mesh, Transform::IDENTITY, &mesh.positions);
+                add(Some(a.id), limb.mirrored, &mesh, Transform::IDENTITY, &mesh.positions, false);
             }
             continue;
         }
@@ -428,6 +439,9 @@ fn visit_meshes(
             }
             crate::mesh_convert::bake_lid(a, if a.design.source.is_some() { bp.coat } else { coat }, step)
         });
+        let imported_lid = lid.is_some() && a.design.source.is_some();
+        // Eye paint belongs to the open sculpt, never to its replacement cover.
+        let paint_sculpt = lid.is_none() && a.design.source.is_some() && bp.design.stamp_count() > 0;
         let mut m = lid.unwrap_or_else(|| match &a.design.source {
             Some(src) => a.design.bake_sculpt(src, &coat, &bp.design.style),
             None => bake_procedural_part_mesh(&a.part_id, a.role, &coat),
@@ -440,15 +454,15 @@ fn visit_meshes(
                 let sample = sdf.sample(root);
                 tf.translation += delta(sample.joint_indices, sample.joint_weights);
             }
-            if a.design.source.is_some() && bp.design.stamp_count() > 0 {
+            if paint_sculpt {
                 let mut painted = if mirror { mirror_baked_mesh_x(&m) } else { m.clone() };
                 bp.design.paint_target(&mut painted, Some((a.id, mirror)));
-                add(Some(a.id), mirror, &painted, tf, &painted.positions)
+                add(Some(a.id), mirror, &painted, tf, &painted.positions, false)
             } else if mirror {
                 let mirrored = mirror_baked_mesh_x(&m);
-                add(Some(a.id), mirror, &mirrored, tf, &mirrored.positions)
+                add(Some(a.id), mirror, &mirrored, tf, &mirrored.positions, imported_lid)
             } else {
-                add(Some(a.id), mirror, &m, tf, &m.positions)
+                add(Some(a.id), mirror, &m, tf, &m.positions, imported_lid)
             }
         }
     }
@@ -488,6 +502,58 @@ fn encode_png(rgba: &[u8], width: usize, height: usize) -> Result<Vec<u8>, Strin
     w.write_image_data(rgba).map_err(|e| e.to_string())?;
     w.finish().map_err(|e| e.to_string())?;
     Ok(png)
+}
+
+#[test]
+fn sleeping_preview_covers_painted_irises_and_follows_a_flat_slanted_eye() {
+    let mut bp = CreatureBlueprint::preset_biped();
+    let eye = bp.attachments.iter_mut().find(|a| a.role == PartRole::VisionOrgan).unwrap();
+    eye.part_id = "mesh".into();
+    eye.symmetry = ferracotta_core::SymmetryMode::BilateralX;
+    // No vertex lies on the crease. A horizontal line misses both ends.
+    let center = [-0.08, -0.055, 0.04];
+    eye.design.source = Some(
+        ferracotta_core::SourceMesh {
+            vertices: vec![center, [0.08, 0.025, 0.04], [0.08, 0.055, 0.04], [-0.08, -0.025, 0.04]],
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+            colors: vec![],
+            rest: vec![],
+            contacts: vec![],
+        }
+        .into(),
+    );
+    let eye_id = eye.id;
+    bp.design.paint.push(ferracotta_core::Stamp {
+        target: Some((eye_id, false)),
+        kind: ferracotta_core::BrushKind::Color,
+        center,
+        radius: 0.01,
+        rgb: [0, 255, 255],
+        strength: 1.,
+        angle: 0.,
+        bilateral: true,
+    });
+    for activity in [AnimationActivity::Idle, AnimationActivity::Sleeping, AnimationActivity::Idle] {
+        let pose = solve_creature_pose(&bp, activity, 0., 0., 0.);
+        let mut seen = [false; 2];
+        visit_meshes(&bp, &pose, Some((activity, 0.)), |id, side, mesh, _, _, lid| {
+            if id == Some(eye_id) {
+                seen[side as usize] = true;
+                assert_eq!(lid, activity == AnimationActivity::Sleeping);
+                assert_eq!(mesh.colors[0] == [0., 1., 1., 1.], !lid);
+                if lid {
+                    for (low, high) in [(0, 3), (1, 2)] {
+                        let a = Vec2::from_array(mesh.uvs[low]);
+                        let b = Vec2::from_array(mesh.uvs[high]);
+                        assert!(crate::textures::lid_shade(a.lerp(b, 0.5)) < 0.2);
+                        assert_eq!(crate::textures::lid_shade(a), 1.);
+                        assert_eq!(crate::textures::lid_shade(b), 1.);
+                    }
+                }
+            }
+        });
+        assert_eq!(seen, [true, true]);
+    }
 }
 
 #[test]

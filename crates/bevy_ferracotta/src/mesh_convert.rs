@@ -225,37 +225,56 @@ fn inward_socket(att: &ferracotta_core::ModularAttachment) -> bool {
 }
 
 pub(crate) fn bake_lid(att: &ferracotta_core::ModularAttachment, coat: CoatAppearance, step: u8) -> Option<BakedMesh> {
-    if let Some(src) = &att.design.source {
-        // A bounding-box fit of a catalog eyelid is not a surface fit:
-        // slanted and asymmetric eyes can have the same bounds but very
-        // different silhouettes. The imported sleep cover uses the actual
-        // bind-space triangle surface, not an independently placed globe.
-        // The open mesh is replaced, never drawn underneath this cover.
-        // Keep the original bounds too, so the same nonlinear part morph
-        // and mirror used by accessory() act on identical geometry.
-        let mut lid = src.bake(&[], &coat);
-        if lid.is_empty() {
-            return None;
-        }
-
-        // Closure covers the iris with skin. A narrow waterline is drawn
-        // on the visible half of the sculpt; it adds no independent
-        // geometry, displaced brow or new intersection with the eye.
-        let lo = lid.bounds_min[1];
-        let height = (lid.bounds_max[1] - lo).max(0.001);
-        let skin = ferracotta_core::math::rgb_u8_to_srgb_f32(coat.primary_rgb);
-        let shade = ferracotta_core::math::rgb_u8_to_srgb_f32(coat.secondary_rgb);
-        let facing = if inward_socket(att) { -1. } else { 1. };
-        for ((p, n), color) in lid.positions.iter().zip(&lid.normals).zip(&mut lid.colors) {
-            let y = (p[1] - lo) / height;
-            let waterline = (1. - ((y - 0.45) / 0.045).abs()).clamp(0., 1.) * (n[2] * facing).max(0.);
-            let tint = ferracotta_core::math::lerp3(skin, shade, 0.8 * waterline);
-            *color = [tint[0], tint[1], tint[2], 1.];
-        }
-        Some(lid)
-    } else {
-        ferracotta_core::mesher::bake_lidded_eye(&att.part_id, &coat, f32::from(step) / 10.)
+    let Some(src) = &att.design.source else {
+        return ferracotta_core::mesher::bake_lidded_eye(&att.part_id, &coat, f32::from(step) / 10.);
+    };
+    // The cover replaces the eye. Keep its bind surface and bounds intact so
+    // both meshes undergo exactly the same deformation and reflection.
+    let mut lid = src.bake(&[], &coat);
+    if lid.is_empty() {
+        return None;
     }
+    let [r, g, b] = ferracotta_core::math::rgb_u8_to_srgb_f32(coat.primary_rgb);
+    lid.colors.fill([r, g, b, 1.]);
+
+    // Fit the crease to the eye's slant in the local XY plane. Measure height
+    // after removing that slope so a thin diagonal eye stays thin.
+    let lo = Vec3::from_array(lid.bounds_min);
+    let span = Vec3::from_array(lid.bounds_max) - lo;
+    let center = lo + 0.5 * span;
+    let moments: Vec2 = lid
+        .positions
+        .iter()
+        .map(|&p| {
+            let d = Vec3::from_array(p) - center;
+            d.xy() * d.x
+        })
+        .sum();
+    let slope = moments.y / moments.x.max(1e-12);
+    let height = |p: [f32; 3]| p[1] - slope * (p[0] - center.x);
+    let (bottom, top) = lid
+        .positions
+        .iter()
+        .copied()
+        .map(height)
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(min, max), y| (min.min(y), max.max(y)));
+
+    // Interpolate coordinates across triangles so even coarse sculpts get a
+    // continuous line. Flat imports have no back half to mask out.
+    let inward = inward_socket(att);
+    for (&p, uv) in lid.positions.iter().zip(&mut lid.uvs) {
+        let front = if span.z < 1e-6 {
+            1.
+        } else if inward {
+            (lid.bounds_max[2] - p[2]) / span.z
+        } else {
+            (p[2] - lo.z) / span.z
+        };
+        let x = 2. * (p[0] - center.x) / span.x.max(1e-6);
+        let y = (height(p) - bottom) / (top - bottom).max(1e-6);
+        *uv = [front, y + 0.09 * (1. - x * x)];
+    }
+    Some(lid)
 }
 
 impl CreatureMeshCache {
