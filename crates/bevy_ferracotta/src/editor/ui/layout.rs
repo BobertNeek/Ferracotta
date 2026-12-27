@@ -113,9 +113,19 @@ pub(super) fn layout(
     let bottom = l.h - 88.;
     let t = &state.tools;
     let game = t.shelf.game.as_deref();
-    if game.is_some() {
+    if let Some(game) = game {
         l.circle(20., 15., "check", tool(Cmd::Finish(true)), "Use this creature • Enter");
         l.circle(90., 15., "close", tool(Cmd::Finish(false)), "Cancel and discard changes");
+        if game.cards {
+            l.circle(
+                160.,
+                15.,
+                "open",
+                file(FileAction::Open),
+                "Open a Ferracotta PNG card • You can also drop it here",
+            );
+            l.circle(230., 15., "export", file(FileAction::Card), "Save all five forms to an editable PNG card");
+        }
     } else {
         for (i, (icon, action, tip)) in [
             ("open", file(FileAction::Open), "Open a blueprint or creature card • Ctrl O"),
@@ -476,26 +486,32 @@ fn build(
         ),
         ("spark", tool(Cmd::ToggleExtras), "Drag options • Separate a pair, copy, move freely or join limbs", t.extras),
     ]);
-    // Leave a gap between single-creature actions and the two-parent group.
-    // The life-stage panel starts 225 units left of center.
-    let pitch = ((l.w * 0.5 - 225. - 35.) / 7.).min(70.);
-    let size = pitch * 0.86;
-    let bottom = l.h - 51. - size * 0.5;
-    let dna_tip = format!("Regenerate other forms from {} • Confirms first", active_form.label());
-    for (i, (icon, act, tip)) in [
-        ("cube", tool(Cmd::Gallery), "Sculptiary • Starter bodies and saved creatures • G"),
-        ("random", Act::MutateSlight, "Randomize shape and colors from the same design"),
-        ("dna", tool(Cmd::PromptAutoGen), dna_tip.as_str()),
-        ("export", file(FileAction::Card), "Export a shareable PNG creature card"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        l.add(20. + pitch * i as f32, bottom, size, size, Shape::Button, Art::Glyph(icon), act, tip, false);
-    }
-    for (i, (glyph, cmd, tip)) in FAMILY.into_iter().enumerate() {
-        let (art, active) = family_icon(t, cmd, glyph);
-        l.add(30. + pitch * (4 + i) as f32, bottom, size, size, Shape::Button, art, tool(cmd), tip, active);
+    if t.shelf.game.is_some() {
+        // Embedded editors group PNG exchange with the session controls.
+        // Leave the space next to the age selector for the age action.
+        rig::apply_to_ages(l, 32.);
+    } else {
+        // Leave a gap between single-creature actions and the two-parent group.
+        // The life-stage panel starts 225 units left of center.
+        let pitch = ((l.w * 0.5 - 225. - 35.) / 7.).min(70.);
+        let size = pitch * 0.86;
+        let bottom = l.h - 51. - size * 0.5;
+        let dna_tip = format!("Regenerate other forms from {} • Confirms first", active_form.label());
+        for (i, (icon, act, tip)) in [
+            ("cube", tool(Cmd::Gallery), "Sculptiary • Starter bodies and saved creatures • G"),
+            ("random", Act::MutateSlight, "Randomize shape and colors from the same design"),
+            ("dna", tool(Cmd::PromptAutoGen), dna_tip.as_str()),
+            ("export", file(FileAction::Card), "Export a shareable PNG creature card"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            l.add(20. + pitch * i as f32, bottom, size, size, Shape::Button, Art::Glyph(icon), act, tip, false);
+        }
+        for (i, (glyph, cmd, tip)) in FAMILY.into_iter().enumerate() {
+            let (art, active) = family_icon(t, cmd, glyph);
+            l.add(30. + pitch * (4 + i) as f32, bottom, size, size, Shape::Button, art, tool(cmd), tip, active);
+        }
     }
     use tools::DragMode as Drag;
     let limb = current.is_some_and(|a| a.limb_chain.is_some());
@@ -724,7 +740,9 @@ fn test(l: &mut Rail, y: f32, state: &StudioState, driver: &CreatureAnimationDri
         (if driver.paused { "play" } else { "pause" }, Act::TogglePause, "Pause or resume", driver.paused),
         ("target", tool(Cmd::Home), "Return to the center", false),
     ]);
-    l.circle(20., l.h - 80., "export", file(FileAction::Card), "Share as a PNG card");
+    if t.shelf.game.is_none() {
+        l.circle(20., l.h - 80., "export", file(FileAction::Card), "Share as a PNG card");
+    }
 }
 
 fn gallery(l: &mut Rail, state: &StudioState) {
