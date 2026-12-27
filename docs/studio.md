@@ -93,11 +93,15 @@ Open **Build → Rig** on a copy of a creature. Start with **Ball** for a simple
 5. In **Finish**, choose a joint or use the brush to paint one finger. Selecting **Shell** can color the entire hand if the fingers have been joined to the palm.
 6. In **Clips**, save the first key, choose **Extend by 1 s** and bend the finger in **Pose**. Save the second key. Click either key to check it. **Replace key** updates the pose at that time.
 
+To keep a finger straight while the others curl, try [the jade glove](../examples/rigging/README.md). **Pose → Hold in clip** lets you compare the change with the original before you apply it. **Joint only** fixes the selected bend. **Branch** includes the bends from that joint to the tip. The wrist can still carry the finger around.
+
 To add a nail, place a small flattened ball over the fingertip. Choose **Mesh → Reshape**, click the nail, turn on **Fit to clay** and inspect the preview from both sides. **Apply** makes it follow the finger as it bends. **Cancel** leaves it as it was.
 
 For a creature with its own eyelid joints, save an open pose at zero and a closed pose at the end of a separate clip. Keep the body still between those keys. Click **Use to blink** to blink during movement and close the eyes for sleep. Click **Drives blink** again to switch this off. Previewing a saved clip plays its own poses exactly.
 
-For a custom walk, start with a planted foot, key the stride and finish on the first pose. In **Clips**, click **Use to walk** and try moving the creature. Click **Drives walk** again to bring back the original gait. Give walking and blinking separate clips. Assigning a clip to one clears its other role.
+For a custom walk, start with a planted foot, key the stride and finish on the first pose. In **Clips**, click **Use to walk** and try moving the creature. Click **Drives walk** again to bring back the original gait.
+
+If a captured wave clips through a reshaped limb, record a gesture that fits. Choose **Use to greet** to play it when the creature signals. Click **Drives greeting** to bring back the original wave. Use separate clips for walking, blinking and greeting. Changing a clip’s role keeps the keys.
 
 In Studio, use **Rebuild** to fuse overlapping clay or simplify a detailed model. The current form stays in place while the edit runs. **Cancel** discards the pending result. After it finishes, **Undo** restores the entire previous shape in one step.
 
