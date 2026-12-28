@@ -2,9 +2,9 @@
 
 Use [Report a vulnerability](https://github.com/BobertNeek/Ferracotta/security/advisories/new)
 to reach the maintainer privately. This covers Studio, the command line,
-the three Rust crates, examples and build or release tooling. For a problem
-specific to the copy embedded in A-Life, use
-[A-Life's private reporting form](https://github.com/BobertNeek/A-Life/security/advisories/new).
+the three Rust crates, examples and build or release tooling. If the issue
+is specific to how another project embeds Ferracotta, use that project's
+private reporting channel.
 
 Include the affected version or commit, operating system, enabled features,
 expected behavior, impact and a minimal reproduction. Use a synthetic card,
