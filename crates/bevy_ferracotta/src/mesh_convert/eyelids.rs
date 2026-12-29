@@ -62,13 +62,61 @@ pub(crate) fn bake_lid(att: &ferracotta_core::ModularAttachment, coat: CoatAppea
         let y = (height(p) - bottom) / (top - bottom).max(1e-6);
         *uv = [front, y + 0.09 * (1. - x * x)];
     }
+    hide_catchlights(&mut lid, src);
     Some(lid)
+}
+
+// Some sculpts use separate white shells for reflections. Painting those
+// shells skin-colored leaves bumps on a shut lid. Keep the vertex order
+// for morphs, and omit only detached highlights over the eyeball.
+fn hide_catchlights(lid: &mut BakedMesh, src: &SourceMesh) {
+    let span = Vec3::from_array(lid.bounds_max) - Vec3::from_array(lid.bounds_min);
+    if src.colors.is_empty() || span.z < 1e-6 {
+        return;
+    }
+    let reflection = |i: usize| lid.uvs[i][0] >= 0.9 && src.colors[i].iter().all(|&v| v >= 225);
+    if !(0..src.colors.len()).any(reflection) {
+        return;
+    }
+    let seeds: Vec<_> = (0..src.colors.len()).filter(|&i| !reflection(i)).collect();
+    let Ok(surface) = ferracotta_core::rig::piece_mask(src, &seeds) else { return };
+    let mut lo = Vec2::splat(f32::INFINITY);
+    let mut hi = Vec2::splat(f32::NEG_INFINITY);
+    for (&p, &on_eye) in lid.positions.iter().zip(&surface) {
+        if on_eye {
+            continue;
+        }
+        let p = Vec3::from_array(p).xy();
+        lo = lo.min(p);
+        hi = hi.max(p);
+    }
+    // A large white shell could be the sclera itself.
+    if !lo.is_finite() || (hi - lo).cmpgt(0.5 * span.xy()).any() {
+        return;
+    }
+    // Be conservative with detached artwork. Require the front of the
+    // underlying sculpt to cover all four corners of the highlight area.
+    let backed = |p: Vec2| {
+        lid.indices.as_chunks::<3>().0.iter().any(|tri| {
+            let ids = tri.map(|i| i as usize);
+            if !surface[ids[0]] || ids.iter().any(|&i| lid.uvs[i][0] < 0.5) {
+                return false;
+            }
+            let [a, b, c] = ids.map(|i| Vec3::from_array(lid.positions[i]).xy() - p);
+            let edges = [a.perp_dot(b), b.perp_dot(c), c.perp_dot(a)];
+            let crosses = edges.iter().any(|&d| d > 0.) && edges.iter().any(|&d| d < 0.);
+            !crosses && edges.iter().sum::<f32>().abs() > 1e-14
+        })
+    };
+    if [lo, hi, Vec2::new(lo.x, hi.y), Vec2::new(hi.x, lo.y)].into_iter().all(backed) {
+        lid.indices.retain(|&i| surface[i as usize]);
+    }
 }
 
 /// Split a triangle at a lid edge into one triangle and a quad. Each side
 /// owns its color at the cut so a broad triangle can't wash skin across
 /// the pupil. The two copies have identical positions and normals.
-fn split_at_crease(eye: &mut BakedMesh, axis: usize) {
+fn split_at_crease(eye: &mut BakedMesh, axis: usize, glint: &mut Vec<bool>) {
     let original = std::mem::take(&mut eye.indices);
     eye.indices.reserve(original.len());
     for tri in original.as_chunks::<3>().0 {
@@ -102,6 +150,9 @@ fn split_at_crease(eye: &mut BakedMesh, axis: usize) {
                 eye.normals.push(normal.to_array());
                 eye.colors.push(color.to_array());
                 eye.uvs.push(uv.to_array());
+                if !glint.is_empty() {
+                    glint.push(glint[a]);
+                }
                 eye.joint_indices.push(eye.joint_indices[a]);
                 eye.joint_weights.push(eye.joint_weights[a]);
             }
@@ -130,8 +181,25 @@ pub(crate) fn shade_lid(lid: &BakedMesh, eye: &mut BakedMesh, pose: LidPose) {
         };
         *uv = [y - 0.5 - 0.58 * gap, 0.5 - 0.45 * gap + cheek - y];
     }
-    split_at_crease(eye, 0);
-    split_at_crease(eye, 1);
+    // The open eye can be mirrored. Use its own winding and carry the
+    // disconnected shells through both cuts, clipping only the covered side.
+    let mut glint = Vec::new();
+    if lid.indices.len() < eye.indices.len() {
+        glint = vec![true; eye.positions.len()];
+        for &i in &lid.indices {
+            glint[i as usize] = false;
+        }
+    }
+    split_at_crease(eye, 0, &mut glint);
+    split_at_crease(eye, 1, &mut glint);
+    if !glint.is_empty() {
+        // Both cuts give each triangle a single visibility and each
+        // detached shell has a single flag, so indices leave in triples.
+        eye.indices.retain(|&i| {
+            let i = i as usize;
+            !glint[i] || eye.uvs[i].iter().all(|&d| d < 0.)
+        });
+    }
     for (color, &[above, below]) in eye.colors.iter_mut().zip(&eye.uvs) {
         let d = above.max(below);
         if d >= 0. {
@@ -177,4 +245,53 @@ fn a_two_triangle_eye_can_squint_without_losing_its_iris_or_silhouette() {
         let opening = (0.5 + 0.58 * gap).min(1.) - (0.5 - 0.45 * gap);
         assert!((visible - opening).abs() < 1e-5, "step {step}: expected {opening}, saw {visible}");
     }
+}
+
+#[test]
+fn lids_hide_only_the_covered_side_of_a_raised_reflection() {
+    let mut src = SourceMesh {
+        vertices: vec![
+            [-1., -1., 0.],
+            [1., -1., 0.],
+            [0., 1., 0.],
+            [-0.1, -0.1, 0.1],
+            [0.1, -0.1, 0.1],
+            [0., 0.6, 0.1],
+        ],
+        colors: vec![[6; 3]; 3],
+        triangles: vec![[0, 1, 2], [3, 4, 5]],
+        rest: vec![],
+        contacts: vec![],
+    };
+    src.colors.extend([[250; 3]; 3]);
+    let mut open = src.bake(&[], &CoatAppearance::default());
+    for (&[_, y, z], uv) in open.positions.iter().zip(&mut open.uvs) {
+        *uv = [if z > 0. { 1. } else { 0.8 }, 0.5 + y * 0.5];
+    }
+    let mut lid = open.clone();
+    hide_catchlights(&mut lid, &src);
+    assert_eq!(lid.indices, [0, 1, 2]);
+    let mut eye = mirror_baked_mesh_x(&open);
+    shade_lid(&lid, &mut eye, LidPose { step: 6, smiling: false });
+    let (faces, rest) = eye.indices.as_chunks::<3>();
+    assert!(rest.is_empty());
+    assert!(eye.indices.contains(&3));
+    assert!(!eye.indices.contains(&5));
+    for face in faces {
+        if eye.positions[face[0] as usize][2] > 0. {
+            assert!(face.iter().all(|&i| eye.uvs[i as usize].iter().all(|&v| v < 0.)));
+        }
+    }
+    // A separate white sculpture outside the eye has no backing.
+    let mut outside = open.clone();
+    for p in &mut outside.positions[3..] {
+        p[0] += 0.75;
+    }
+    hide_catchlights(&mut outside, &src);
+    assert_eq!(outside.indices, open.indices);
+    // A white patch sharing a border with the iris is part of its surface.
+    src.triangles.push([0, 1, 3]);
+    let mut connected = open.clone();
+    hide_catchlights(&mut connected, &src);
+    assert_eq!(connected.indices, open.indices);
 }
