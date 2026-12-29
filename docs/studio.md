@@ -71,6 +71,8 @@ You can use the mouse for every editing tool. Use the keyboard to type names or 
 | Save | The disk (Ctrl + S) saves JSON. The export arrow (Ctrl + Shift + S) saves an editable PNG. The folder (Ctrl + O) opens either. The camera (F12) saves a clean photo. |
 | Exchange | The top import arrow (Ctrl + I) converts a model. The rig (Ctrl + E) exports the selected form to Blender. The cube (Ctrl + Shift + E) writes a rigged GLB. |
 
+On Forest, change the primary coat color to recolor the head, mane, ears and eyelids together. The eyelids also follow a color applied directly to the head. Choose **Part Finish** and click a rim to give both eyelids their own color. Erase the override to match the head again. Older Forest parts keep their library IDs.
+
 Studio slows the preview after a few seconds without input in Build and Paint. Moving the pointer over the window wakes it. Test Drive and clip playback stay smooth while playing. Pause or minimize Studio to reduce the load further.
 
 ### Sculptiary and families

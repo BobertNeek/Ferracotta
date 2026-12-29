@@ -624,7 +624,7 @@ fn paint_target(state: &StudioState, bp: &CreatureBlueprint) -> Option<[u8; 3]> 
             .attachments
             .iter()
             .find(|a| Some(a.id) == state.selected_attachment)
-            .map(|a| a.design.pigment.unwrap_or(bp.coat.primary_rgb));
+            .map(|a| bp.attachment_coat(a).primary_rgb);
     }
     if state.tools.brush.is_some() {
         return Some(state.tools.paint);

@@ -444,7 +444,7 @@ pub(super) fn sync_creature_blueprints(
 
         for att in &bp.attachments {
             let id = &att.part_id;
-            let coat = att.coat(&bp.coat);
+            let coat = bp.attachment_coat(att);
             let (finish, grows) = bake.finish(att, &coat);
             if bp.design.region(att).is_some() {
                 if let (Some(mesh), Some(skin)) = (regions.remove(&Some(att.id)), shared.as_ref()) {

@@ -495,7 +495,7 @@ pub fn place(
         return Err("This creature already has 32 parts");
     }
     let id = bp.next_attachment_id();
-    bp.attachments.push(ModularAttachment {
+    let mut part = ModularAttachment {
         design: recipe.map_or_else(Default::default, |a| a.design.clone()),
         id,
         part_id: desc.id.clone(),
@@ -505,7 +505,9 @@ pub fn place(
         scale: desc.default_scale,
         rotation_xyz: recipe.map_or([0.; 3], |a| a.rotation_xyz),
         limb_chain: desc.default_limb_chain.clone(),
-    });
+    };
+    part.design.adapt_sample_colors();
+    bp.attachments.push(part);
     Ok(id)
 }
 pub fn tip_for(desc: &crate::PartDescriptor) -> Option<EndEffectorKind> {

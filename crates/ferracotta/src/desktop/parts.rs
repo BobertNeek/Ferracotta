@@ -747,6 +747,46 @@ mod tests {
     }
 
     #[test]
+    fn forest_lids_use_the_head_finish_and_extracted_parts_inherit_the_coat() {
+        let mut family = samples().open("forest").unwrap();
+        if family.variants.is_none() {
+            family.auto_generate_variants();
+        }
+        for form in CreatureFormId::ALL {
+            let mut bp = active(&family, form).clone();
+            bp.coat.primary_rgb = [60, 176, 132];
+            let head = bp.attachments.iter().position(|a| a.part_id == "model-foresthead").unwrap();
+            let rim =
+                bp.attachments.iter().position(|a| a.design.tag.as_ref().is_some_and(|t| t.kind == "Eyelids")).unwrap();
+            let eye = bp.attachments.iter().position(|a| a.role == ferracotta_core::PartRole::VisionOrgan).unwrap();
+            let eye_colors = bp.attachments[eye].design.source.as_ref().unwrap().colors.clone();
+            assert!(eye_colors.iter().any(|[r, _, b]| r != b));
+            for a in bp
+                .attachments
+                .iter()
+                .filter(|a| a.design.source.is_some() && a.role != ferracotta_core::PartRole::VisionOrgan)
+            {
+                assert_eq!(bp.attachment_coat(a).primary_rgb, bp.coat.primary_rgb, "{form:?} {}", a.part_id);
+                let saved = PartBlueprint::selected("Saved part", &bp, a).unwrap();
+                assert_eq!(saved.part.design.pigment, None, "{} changed on extraction", a.part_id);
+            }
+            bp.attachments[head].design.pigment = Some([237, 136, 51]);
+            assert_eq!(bp.attachment_coat(&bp.attachments[rim]).primary_rgb, [237, 136, 51]);
+            assert_eq!(bp.eyelid_coat(&bp.attachments[eye]).primary_rgb, [237, 136, 51]);
+            bp.attachments[rim].design.pigment = Some([30, 96, 167]);
+            assert_eq!(bp.eyelid_coat(&bp.attachments[eye]).primary_rgb, [30, 96, 167]);
+            assert_eq!(bp.attachments[eye].design.source.as_ref().unwrap().colors, eye_colors);
+            let restored = CreatureBlueprint::from_json(&serde_json::to_string(&bp).unwrap()).unwrap();
+            assert_eq!(restored.digest(), bp.digest());
+            bp.attachments[rim].design.pigment = None;
+            bp.attachments[rim].design.surface = None;
+            let erased = bp.eyelid_coat(&bp.attachments[eye]);
+            assert_eq!(erased.primary_rgb, [237, 136, 51]);
+            assert_eq!(erased.surface, ferracotta_core::SurfaceTexture::SmoothSkin);
+        }
+    }
+
+    #[test]
     fn forest_face_follows_the_detachable_head_in_every_form() {
         use ferracotta_core::{math, resolve_attachment_points, solve_creature_pose, SpineSdf};
         let source = samples().open("forest").unwrap();

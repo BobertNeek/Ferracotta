@@ -92,7 +92,10 @@ impl Preview {
             let floor = theme::v(style.floor);
             for (i, px) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let uv = Vec2::new((i % width) as f32, (i / width) as f32) / size;
-                let light = (1. - uv.distance_squared(Vec2::new(0.51, 0.446)) * 2.68).max(0.).powi(3);
+                // Round the cube once. f32::powi can round twice in an
+                // optimized build, changing otherwise identical PNG cards.
+                let falloff = f64::from((1. - uv.distance_squared(Vec2::new(0.51, 0.446)) * 2.68).max(0.));
+                let light = (falloff * falloff * falloff) as f32;
                 let ground = ((uv.y - 0.75) * 8.).clamp(0., 1.) * (1. - (uv.x - 0.5).abs() * 1.6);
                 let shadow =
                     (1. - ((uv - Vec2::new(0.5, 0.92)) * Vec2::new(2.9, 22.)).length_squared()).max(0.).powi(2);
@@ -203,7 +206,9 @@ pub(super) fn part(desc: &PartDescriptor, size: usize) -> Vec<u8> {
 }
 
 pub(super) fn recipe(item: &ferracotta_core::PartBlueprint, size: usize) -> Vec<u8> {
-    draw_part(&item.descriptor(&item.part.part_id), Some(&item.part), size)
+    let mut part = item.part.clone();
+    part.design.adapt_sample_colors();
+    draw_part(&item.descriptor(&part.part_id), Some(&part), size)
 }
 
 fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: usize) -> Vec<u8> {
@@ -437,7 +442,7 @@ fn visit_meshes(
         if bp.design.region(a).is_some() {
             continue;
         }
-        let coat = a.coat(&bp.coat);
+        let coat = bp.attachment_coat(a);
         if let Some(chain) = &a.limb_chain {
             for limb in pose.limbs.iter().filter(|l| l.attachment_id == a.id) {
                 let (mesh, _) = ferracotta_core::mesher::bake_attached_limb(

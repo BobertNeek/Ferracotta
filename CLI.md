@@ -68,6 +68,7 @@ An edit program is UTF-8 JSON, up to 2 MiB and 512 operations. Use `--apply -` t
 * Target an attachment by numeric ID or an earlier operation's alias. The receipt maps aliases to IDs and lists newly kept part keys in `stored_parts`.
 * To pose a limb, use `{"op":"joint","target":"arm-stubclaw","index":2,"delta":[0.06,-0.02,0]}`. On a two-segment arm or leg, index 1 moves the elbow or knee and index 2 moves the hand or foot. The offset is in creature-local metres. Add `"mirrored":true` to apply the offset from the mirrored side. Use `unpair` first for independent edits.
 * The segment index starts at zero, `t` is the fraction along the segment and the direction points out from the spine. Y is up and −Z is forward. Rotations use radians.
+* Try `{"op":"coat","primary":[53,185,125]}` on Forest. The head, ears, mane and eyelids take the new color. To override both eyelids on the starter, use `{"op":"part","target":1,"pigment":[225,105,21]}`. Use `{"op":"part","target":1,"clear_finish":true}` to match the head again. Check the part ID with `--inspect` on a modified card.
 * Put `form` inside the program. Omit `regenerate` to preserve other forms. Setting it to `true` on the base regenerates the other four forms, including any overrides.
 * Use `--schema` for the complete operation list, surface and pattern names, symmetry values and import categories.
 

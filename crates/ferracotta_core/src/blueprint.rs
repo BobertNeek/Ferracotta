@@ -1130,14 +1130,10 @@ impl CreatureBlueprint {
     pub fn from_json(text: &str) -> Result<Self, BlueprintError> {
         let mut bp: Self = serde_json::from_str(text).map_err(|e| BlueprintError::Json(e.to_string()))?;
         bp.validate()?;
-        for a in &mut bp.attachments {
-            a.design.upgrade_legacy_palette();
-        }
+        bp.upgrade_sample_colors();
         if let Some(variants) = &mut bp.variants {
             for form in [&mut variants.male, &mut variants.baby, &mut variants.pregnant, &mut variants.elder] {
-                for a in &mut form.attachments {
-                    a.design.upgrade_legacy_palette();
-                }
+                form.upgrade_sample_colors();
             }
         }
         Ok(bp)

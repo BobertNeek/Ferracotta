@@ -425,7 +425,7 @@ fn assemble(bp: &CreatureBlueprint, capture: bool) -> Result<(Scene, Vec<Value>)
         let side = if l.mirrored { "L" } else { "R" };
         let name = format!("{}-{}.{}", part.part_id, part.id, side);
         let scale = part.scale.iter().sum::<f32>() / 3.;
-        let coat = part.coat(&bp.coat);
+        let coat = bp.attachment_coat(part);
         let (mesh, pivots) = bake_attached_limb(part, chain, &l.joints, l.mirrored, scale, &coat);
         let mut parent = spine[nearest(&sdf, l.joints[0])];
         let mut bones = Vec::new();
@@ -447,7 +447,7 @@ fn assemble(bp: &CreatureBlueprint, capture: bool) -> Result<(Scene, Vec<Value>)
         for piece in pieces {
             let a = bp.attachments.iter().find(|a| Some(a.id) == piece.id);
             let name = a.map_or("Body", |a| a.part_id.as_str());
-            let finish = a.map_or(bp.coat.surface, |a| a.coat(&bp.coat).surface);
+            let finish = a.map_or(bp.coat.surface, |a| bp.attachment_coat(a).surface);
             scene.piece(name, piece.mesh, &spine, finish, false)?;
         }
     } else {
@@ -537,7 +537,7 @@ fn assemble(bp: &CreatureBlueprint, capture: bool) -> Result<(Scene, Vec<Value>)
                 .map(|pt| (pt.position, pt.normal, pt.mirrored, spine[nearest(&sdf, pt.position)]))
                 .collect(),
         };
-        let coat = part.coat(&bp.coat);
+        let coat = bp.attachment_coat(part);
         for (p, n, mirror, parent) in points {
             let side = if mirror { "L" } else { "R" };
             let name = format!("{}-{}.{}", part.part_id, part.id, side);
