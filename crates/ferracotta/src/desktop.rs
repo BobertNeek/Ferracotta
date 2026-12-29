@@ -4,6 +4,8 @@ use std::path::PathBuf;
 mod appearance;
 #[path = "desktop/import.rs"]
 mod import;
+#[path = "desktop/pacing.rs"]
+mod pacing;
 #[path = "desktop/parts.rs"]
 mod parts;
 #[path = "desktop/session.rs"]
@@ -742,12 +744,7 @@ fn window(options: &Options, title: &str) -> App {
     let mut app = App::new();
     let visible = !smoke && options.showcase.is_none();
     if visible {
-        // Stay responsive to focus and file-dialog events without running a
-        // full-rate animated preview behind the player's game.
-        app.insert_resource(bevy::winit::WinitSettings {
-            unfocused_mode: bevy::winit::UpdateMode::reactive_low_power(std::time::Duration::from_millis(250)),
-            ..default()
-        });
+        pacing::install(&mut app);
     }
     // Automated runs can reach the first screenshot (or exit) before async
     // mesh pipelines are ready, especially with a cold driver cache.

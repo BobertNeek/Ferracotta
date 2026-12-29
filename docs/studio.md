@@ -71,6 +71,8 @@ You can use the mouse for every editing tool. Use the keyboard to type names or 
 | Save | The disk (Ctrl + S) saves JSON. The export arrow (Ctrl + Shift + S) saves an editable PNG. The folder (Ctrl + O) opens either. The camera (F12) saves a clean photo. |
 | Exchange | The top import arrow (Ctrl + I) converts a model. The rig (Ctrl + E) exports the selected form to Blender. The cube (Ctrl + Shift + E) writes a rigged GLB. |
 
+Studio slows the preview after a few seconds without input in Build and Paint. Moving the pointer over the window wakes it. Test Drive and clip playback stay smooth while playing. Pause or minimize Studio to reduce the load further.
+
 ### Sculptiary and families
 
 The five bottom icons switch between baby, adult female, adult male, pregnant and elder. Each form has its own editable geometry and coat. The DNA tool regenerates the other four forms from whichever form is currently open, after a confirmation prompt. Undo recovers overrides replaced by regeneration.
