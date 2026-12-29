@@ -3,6 +3,7 @@
 
 use std::{collections::HashMap, sync::Arc};
 mod animation;
+pub(crate) mod face;
 /// Sample an authored clip at a specific time. Remove to restore activity motion.
 #[derive(Component, Clone, PartialEq, Debug)]
 pub struct RigPlayback {
@@ -159,14 +160,18 @@ impl Default for CreatureAnimationDriver {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "editor", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
 pub enum CreatureExpression {
     #[default]
+    #[cfg_attr(feature = "editor", serde(rename = "calm", alias = "neutral"))]
     Neutral,
     Hungry,
     Tired,
     Afraid,
+    #[cfg_attr(feature = "editor", serde(rename = "hurt", alias = "pained"))]
     Pained,
     Curious,
+    #[cfg_attr(feature = "editor", serde(rename = "excited", alias = "energized"))]
     Energized,
     Happy,
 }
@@ -177,7 +182,21 @@ struct Eyelids {
     owner: Entity,
     open: Handle<Mesh>,
     imported: bool,
-    step: u8,
+    pose: LidPose,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct LidPose {
+    pub step: u8,
+    pub smiling: bool,
+}
+
+impl LidPose {
+    pub(crate) fn new(step: u8, imported: bool, expression: CreatureExpression) -> Self {
+        // Only partial covers on a sculpt need a separate cheek crease.
+        let smiling = imported && (1..10).contains(&step) && expression == CreatureExpression::Happy;
+        Self { step, smiling }
+    }
 }
 
 pub(crate) fn lid_step(activity: AnimationActivity, time: f32) -> u8 {
@@ -207,22 +226,16 @@ pub(crate) struct PlacementPreview(pub std::sync::Arc<CreatureBlueprint>);
 type AnimatedEye<'a> =
     (&'a CreatureAttachmentMesh, &'a mut Eyelids, &'a mut Mesh3d, Option<&'a mut MeshMaterial3d<StandardMaterial>>);
 
-// Bound lids and catalog eyes take the same expression cues. An imported
-// pupil can only be replaced by a fully closed eye.
-fn eye_step(driver: &CreatureAnimationDriver, tier: RenderTier, imported: bool) -> u8 {
+// Bound lids, sculpted eyes and catalog eyes take the same cues.
+pub(crate) fn eye_step(driver: &CreatureAnimationDriver, tier: RenderTier) -> u8 {
     let mood = match driver.expression {
-        CreatureExpression::Pained => 4,
-        CreatureExpression::Tired => 3,
+        CreatureExpression::Pained => 5,
+        CreatureExpression::Tired => 6,
         CreatureExpression::Happy => 2,
+        CreatureExpression::Hungry => 1,
         _ => 0,
     };
-    if imported {
-        if driver.activity == AnimationActivity::Sleeping {
-            10
-        } else {
-            0
-        }
-    } else if tier == RenderTier::Far && driver.activity != AnimationActivity::Sleeping {
+    if tier == RenderTier::Far && driver.activity != AnimationActivity::Sleeping {
         0
     } else {
         lid_step(driver.activity, driver.time_sec).max(mood)
@@ -245,8 +258,9 @@ fn animate_eyes(
         if bp.dirty {
             continue;
         }
-        let step = eye_step(driver, rig.tier, lids.imported);
-        if step == lids.step {
+        let step = rig.lid_position(driver);
+        let pose = LidPose::new(step, lids.imported, driver.expression);
+        if pose == lids.pose {
             continue;
         }
         mesh.0 = if step == 0 {
@@ -254,15 +268,15 @@ fn animate_eyes(
         } else {
             let bp = preview.map_or(&bp.blueprint, |p| p.0.as_ref());
             let Some(att) = bp.attachments.iter().find(|a| a.id == part.attachment_id) else { continue };
-            let Some(lid) = cache.lid(att, part.mirrored, &bp.coat, step, &mut meshes) else { continue };
+            let Some(lid) = cache.lid(att, part.mirrored, bp, pose, &lids.open, &mut meshes) else { continue };
             lid
         };
         if lids.imported {
             if let Some(mut material) = material {
-                material.0 = if step == 0 { library.eye_gloss_material.clone() } else { closed.0.clone() };
+                material.0 = if step == 10 { closed.0.clone() } else { library.eye_gloss_material.clone() };
             }
         }
-        lids.step = step;
+        lids.pose = pose;
     }
 }
 
@@ -330,6 +344,7 @@ pub struct CreatureVisualRig {
     instanced: bool,
     previewing: bool,
     last_driver: Option<CreatureAnimationDriver>,
+    expression_change: Option<face::Transition>,
     had_ground: bool,
     since_pose: f32,
     sleep: f32,
@@ -348,6 +363,7 @@ struct Piece {
     entity: Entity,
     mesh: Option<Handle<Mesh>>,
     skin: Option<skin::Skin>,
+    lip: Option<(Entity, face::LipCurve)>,
     shells: Vec<Entity>,
     rest: Transform,
     follow: Option<ferracotta_core::SdfSample>,

@@ -68,6 +68,7 @@ An edit program is UTF-8 JSON, up to 2 MiB and 512 operations. Use `--apply -` t
 * Target an attachment by numeric ID or an earlier operation's alias. The receipt maps aliases to IDs and lists newly kept part keys in `stored_parts`.
 * To pose a limb, use `{"op":"joint","target":"arm-stubclaw","index":2,"delta":[0.06,-0.02,0]}`. On a two-segment arm or leg, index 1 moves the elbow or knee and index 2 moves the hand or foot. The offset is in creature-local metres. Add `"mirrored":true` to apply the offset from the mirrored side. Use `unpair` first for independent edits.
 * The segment index starts at zero, `t` is the fraction along the segment and the direction points out from the spine. Y is up and −Z is forward. Rotations use radians.
+* A hinged mouth placed on the front of a chin gets a near-level bite. Moving it with `at` keeps your extra tilt. For an exact angle, set `rotation` in the `part` operation. For example, `[0,0,0]` follows the surface normal.
 * Try `{"op":"coat","primary":[53,185,125]}` on Forest. The head, ears, mane and eyelids take the new color. To override both eyelids on the starter, use `{"op":"part","target":1,"pigment":[225,105,21]}`. Use `{"op":"part","target":1,"clear_finish":true}` to match the head again. Check the part ID with `--inspect` on a modified card.
 * Put `form` inside the program. Omit `regenerate` to preserve other forms. Setting it to `true` on the base regenerates the other four forms, including any overrides.
 * Use `--schema` for the complete operation list, surface and pattern names, symmetry values and import categories.
@@ -162,10 +163,11 @@ An extra finger or a simpler mesh can change that match. The child keeps one par
 
 ## Render, inspect and refine
 
-Use `--render` for a single CPU preview. It writes a plain PNG and returns the exact `view` settings in JSON. Use `--export` for an editable card. Studio captures still use the GPU and include its lighting, fur shaders and facial animation. The CPU preview uses the posed meshes, vertex colors and eyelids.
+Use `--render` for a single CPU preview. It writes a plain PNG and returns the exact `view` settings in JSON. Use `--export` for an editable card. CPU previews use the posed meshes, vertex colors and facial animation. Studio captures add GPU lighting and fur shaders.
 
 ```sh
 ferracotta --starter kilnivore --render wave.png --view 38 --elevation 17 --pose signaling --time 0.8 --size 960x720
+ferracotta --starter pip --render grin.png --view front --expression happy --time 0.3
 ferracotta --starter kilnivore --render eye.png --focus 1 --mirrored --zoom 3.5 --view -30 --roll -6
 ferracotta --starter kilnivore --diagnose --pose moving --time 0.5 --speed 1
 ferracotta --starter kilnivore --apply cinders.fedit --dry-run --diagnose
@@ -174,6 +176,7 @@ ferracotta --starter kilnivore --apply cinders.fedit --dry-run --diagnose
 * Yaw (`--view`) starts at the front and turns toward +X in degrees. Elevation ranges from −90 to 90 degrees. Positive roll turns the image counterclockwise. Zoom multiplies the fitted size by 0.05 to 100. Each image dimension can be 64 to 4096 pixels.
 * Focus on one attachment instance or pass `--center X,Y,Z` in posed creature coordinates before root rotation. A focus target changes the center, so increase zoom for detail. Use `--inspect` for IDs and `--diagnose` for bounds, centers and solved limb joints in metres.
 * Time is in seconds from 0 to 86400. Speed ranges from 0 to 1.5. See `--schema` for the poses and `view_defaults`. For a motion check, render several times at different phases with the same camera.
+* In builds after 0.2.0, use `--expression` with `--render`, `--capture` or `--diagnose`. Choose `calm` (default), `happy`, `tired`, `afraid`, `hurt`, `curious`, `hungry` or `excited`. Pair it with an activity using `--pose`. Sleeping takes precedence. Expressions affect the preview only.
 * `--diagnose` can accompany a render. Its `diagnostics.findings` are **advisory**. The command can succeed with findings. Each refers to a spine node or attachment ID, with side and second ID where applicable. Check the result visually before changing the design.
 
 The contact checks sample up to 512 vertices per instance against the nearest triangles. They estimate inside/outside using surface normals. Gaps over 18 mm from the assigned parent flag `floating`, even when another part touches the child. Over 85% inside the parent flags `buried`. Unrelated parts with at least 10% of samples inside and over 5 mm penetration, or coincident geometry, flag `clipping`. These checks can miss thin intersections and misclassify open meshes, intended overlaps or decorative shapes. `off_center_spine`, `folded_spine`, `unpaired`, `asymmetry`, `folded_joint`, `uneven_feet`, `missing_parent` and `missing_geometry` identify other areas to review. Idle checks compare mirrored centers and standing foot heights. Nearby single parts of the same type or imported role are treated as potential counterparts. Deliberate asymmetry is valid.
@@ -185,9 +188,9 @@ Start `ferracotta --starter kilnivore --session` or use `--open` with an existin
 ```jsonl
 {"cmd":"inspect"}
 {"cmd":"apply","program":{"version":1,"operations":[{"op":"theme","index":1},{"op":"rename","name":"Ember"}]}}
-{"cmd":"render","path":"ember.png","view":{"size":[640,480],"yaw":30,"pose":"signaling","time":0.8}}
-{"cmd":"pick","pixel":[320,240],"view":{"size":[640,480],"yaw":30,"pose":"signaling","time":0.8}}
-{"cmd":"diagnose","pose":"signaling","time":0.8}
+{"cmd":"render","path":"ember.png","view":{"size":[640,480],"yaw":30,"pose":"signaling","expression":"excited","time":0.8}}
+{"cmd":"pick","pixel":[320,240],"view":{"size":[640,480],"yaw":30,"pose":"signaling","expression":"excited","time":0.8}}
+{"cmd":"diagnose","pose":"signaling","expression":"excited","time":0.8}
 {"cmd":"undo"}
 {"cmd":"redo"}
 {"cmd":"bundle","path":"Ember"}

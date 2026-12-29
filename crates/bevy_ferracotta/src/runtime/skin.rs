@@ -11,6 +11,18 @@ use ferracotta_core::{EndEffectorKind, SolvedLimbPose};
 #[derive(Resource, Default)]
 pub(super) struct Bindings(HashMap<usize, Handle<SkinnedMeshInverseBindposes>>);
 
+impl Bindings {
+    pub fn skin(&mut self, joints: Vec<Entity>, assets: &mut Assets<SkinnedMeshInverseBindposes>) -> SkinnedMesh {
+        let count = joints.len();
+        let inverse_bindposes = self
+            .0
+            .entry(count)
+            .or_insert_with(|| assets.add(SkinnedMeshInverseBindposes::from(vec![Mat4::IDENTITY; count])))
+            .clone();
+        SkinnedMesh { joints, inverse_bindposes }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Skin {
     pub bones: SkinnedMesh,
@@ -44,12 +56,7 @@ impl Skin {
         while joints.len() < count {
             joints.push(commands.spawn((Transform::default(), ChildOf(parent))).id());
         }
-        let inverse_bindposes = bindings
-            .0
-            .entry(count)
-            .or_insert_with(|| assets.add(SkinnedMeshInverseBindposes::from(vec![Mat4::IDENTITY; count])))
-            .clone();
-        let bones = SkinnedMesh { joints, inverse_bindposes };
+        let bones = bindings.skin(joints, assets);
         // Limb tips can sweep a large arc outside their bind pose. Include
         // all poses in the bounds so visibility never clips a waving hand.
         let bounds = if tip.is_some() {

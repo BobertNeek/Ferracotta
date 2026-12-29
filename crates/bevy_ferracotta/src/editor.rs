@@ -31,7 +31,7 @@ mod scaling;
 pub use joints::DraggingLimbJoint;
 mod thumbnail;
 pub use files::{decode_card, encode_card, encode_card_with_theme, write_with_theme as save_blueprint_with_theme};
-pub use thumbnail::{diagnose, pick_view, render_view, view_sheet, view_sheet_with_theme, ViewOptions};
+pub use thumbnail::{diagnose, diagnose_view, pick_view, render_view, view_sheet, view_sheet_with_theme, ViewOptions};
 mod drive;
 mod gizmo;
 pub use gizmo::sculpt_body;
@@ -1863,7 +1863,7 @@ fn handle_viewport_sculpt_and_snap(
                         if sym == SymmetryMode::BilateralX && state.selected_mirrored {
                             topology::mirror_in(bp, &mut anchor);
                         }
-                        bp.attachments.iter_mut().find(|a| a.id == copy).unwrap().anchor = anchor;
+                        topology::reanchor(bp, copy, anchor)?;
                     }
                     Ok(copy)
                 }) {
@@ -1921,7 +1921,7 @@ fn handle_viewport_sculpt_and_snap(
                     if drag_start.take().is_some() {
                         history.push(bp_comp.blueprint.clone());
                     }
-                    bp_comp.blueprint.attachments[index].anchor = anchor;
+                    topology::reanchor(&mut bp_comp.blueprint, att_id, anchor).expect("selected part exists");
                     bp_comp.mark_dirty();
                 }
             }

@@ -392,6 +392,7 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
         guide["model_import"] = import::guide();
         guide["session"] = session::guide();
         guide["view_defaults"] = json!(ViewOptions::default());
+        guide["expressions"] = json!(["calm", "happy", "tired", "afraid", "hurt", "curious", "hungry", "excited"]);
         guide["poses"] = json!([
             "idle",
             "moving",
@@ -517,11 +518,8 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
     }
     let subject = active(&bp, form);
     let camera = options.camera();
-    let diagnostics = if options.diagnose {
-        Some(bevy_ferracotta::editor::diagnose(subject, camera.pose, camera.time, camera.speed)?)
-    } else {
-        None
-    };
+    let diagnostics =
+        if options.diagnose { Some(bevy_ferracotta::editor::diagnose_view(subject, &camera)?) } else { None };
     let image =
         options.render.as_ref().map(|_| bevy_ferracotta::editor::render_view(subject, &camera, style)).transpose()?;
     let extracted = if part_out { Some(selected(subject, options.part_id)?) } else { None };

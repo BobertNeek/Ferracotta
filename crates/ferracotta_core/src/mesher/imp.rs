@@ -79,7 +79,7 @@ pub(super) fn horn(shade: V) -> BakedMesh {
 
 // Taper both jaws into the cheeks. Both vermilion borders use the
 // same smile curve. The dark reveal between them rolls up at the ends.
-fn line(x: f32) -> f32 {
+pub(super) fn line(x: f32) -> f32 {
     let dimple = ease((x.abs() - 0.36) * 2.85);
     0.014 * x * x + 0.032 * dimple
 }

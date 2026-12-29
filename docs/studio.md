@@ -46,6 +46,7 @@ You can use the mouse for every editing tool. Use the keyboard to type names or 
 | Switch modes | The hand (1), brush (2) and running creature (3) along the top switch between Build, Paint and Test Drive. Hover any control to see its name. Click ? for help. |
 | Find a part | Each category includes the built-in parts, pieces from the examples and your saved shapes. Choose the grid icon for **All parts** to browse everything. Scroll over the tray or click the arrows below it to change pages. |
 | Add a part | Drag a thumbnail onto the creature, or click it and move the pointer over the surface. Release the left button or left-click to place. Esc cancels. |
+| Fit a jaw | In builds after 0.2.0, drag a hinged mouth across the front of the chin to keep the bite nearly level. Tilt it with the middle button or adjust it later with Rotate. Moving it carries your tilt along. |
 | Adjust a part before placing | Scroll to resize. Hold the wheel button and move left or right to turn the part, up or down to tilt it. The preview stays on its contact point while you turn the part or orbit the creature. |
 | Move parts and limbs | Choose the four arrows on the right. Drag ears, eyes, arms, legs or the head spine directly. Choose Body (B) for full spine and vertebra controls. |
 | Reshape the body | Select the spine on the right (B). Pull an end arrow to extend, drag a vertebra to shape it, or drag the torso between nodes to lift it. Use +/− to insert or remove a vertebra. Enable free dragging to move off the center plane (Shift). |
@@ -67,9 +68,12 @@ You can use the mouse for every editing tool. Use the keyboard to type names or 
 | Edit layers | Pick one of four layers. The eye hides it, the arrows move it, **Eraser** removes paint along a stroke and the trash can clears that layer. The number beside each layer counts samples. All four share a limit of 1,024 samples, including eraser strokes. Undo or clear a layer to free space. |
 | Recolor one part | Choose the target on the right for Part Finish. Click the part, then pick its surface or color. In this mode the eraser resets only the selected part. |
 | Preview | Click the mountain and choose a destination in the arena. Use the run, jump and pause buttons. Keyboard controls are WASD or arrows, Shift, Space and P. |
+| Try expressions | In Test Drive, pick an activity, then choose one of the eight expressions below it. Try **Happy**, **Afraid** and **Excited** on Pip. **Calm** clears the expression. Sleeping closes the eyes and takes precedence. |
 | History | The top arrows undo (Ctrl + Z) or redo (Ctrl + Y or Ctrl + Shift + Z). History stays in memory. |
 | Save | The disk (Ctrl + S) saves JSON. The export arrow (Ctrl + Shift + S) saves an editable PNG. The folder (Ctrl + O) opens either. The camera (F12) saves a clean photo. |
 | Exchange | The top import arrow (Ctrl + I) converts a model. The rig (Ctrl + E) exports the selected form to Blender. The cube (Ctrl + Shift + E) writes a rigged GLB. |
+
+Expressions move the facial parts a creature has. A hinged jaw opens to reveal a dark mouth. A nose or eye sculpted into a single solid head moves with the head. Use separate parts for independent motion.
 
 On Forest, change the primary coat color to recolor the head, mane, ears and eyelids together. The eyelids also follow a color applied directly to the head. Choose **Part Finish** and click a rim to give both eyelids their own color. Erase the override to match the head again. Older Forest parts keep their library IDs.
 

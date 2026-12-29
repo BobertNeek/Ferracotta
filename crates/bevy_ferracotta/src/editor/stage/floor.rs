@@ -184,7 +184,7 @@ pub(in crate::editor) fn seat(
         SubjectFilter,
     >,
     pieces: Query<Surface, SurfaceFilter>,
-    transforms: Query<&Transform, Without<Stage>>,
+    transforms: Query<(&Transform, &ChildOf), Without<Stage>>,
     meshes: Res<Assets<Mesh>>,
     mut stage: Query<(&Stage, &mut Transform, &Visibility)>,
     mut contacts: Query<&mut contact::Contacts>,
@@ -197,7 +197,7 @@ pub(in crate::editor) fn seat(
     if stage.iter().all(|(_, _, v)| *v == Visibility::Hidden) {
         return;
     }
-    let Ok(root) = transforms.get(rig.root) else { return };
+    let Ok((root, _)) = transforms.get(rig.root) else { return };
     let model = parent.to_matrix() * root.to_matrix();
     // Settle short hooves as well as long claws. Keep actual jumps, dances
     // and lifted legless spines airborne instead of carrying the plinth up.
@@ -223,9 +223,19 @@ pub(in crate::editor) fn seat(
         ) =
             (skin, mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT))
         {
-            let basis = model * tf.to_matrix();
+            let local = model * tf.to_matrix();
             for joint in &skin.joints {
-                let Ok(bone) = transforms.get(*joint) else { continue 'meshes };
+                let Ok((bone, parent)) = transforms.get(*joint) else { continue 'meshes };
+                // Most bones are under the surface. A jaw also uses its
+                // sibling muzzle and that muzzle's moving lip corner.
+                let basis = if parent.parent() == entity {
+                    local
+                } else if parent.parent() == rig.root {
+                    model
+                } else {
+                    let Ok((surface, _)) = transforms.get(parent.parent()) else { continue 'meshes };
+                    model * surface.to_matrix()
+                };
                 let matrix = basis * bone.to_matrix();
                 rows.push(matrix.row(1));
                 if capture {

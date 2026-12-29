@@ -95,7 +95,7 @@ impl Smile {
     }
 }
 
-fn lips(profile: Smile, t: f32) -> V {
+pub(super) fn lips(profile: Smile, t: f32) -> V {
     let kit = profile != Smile::Skipper;
     let a = t.abs();
     let x = t * if kit { 0.253 } else { 0.257 };

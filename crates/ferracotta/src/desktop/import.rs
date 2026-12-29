@@ -27,6 +27,7 @@ pub(super) fn validate(o: &Options, outputs: usize) -> Result<(), String> {
             || !o.add.is_empty()
             || outputs > usize::from(o.capture.is_some())
             || o.pose.is_some()
+            || o.expression.is_some()
             || o.view.is_some()
             || o.phase.is_some())
     {

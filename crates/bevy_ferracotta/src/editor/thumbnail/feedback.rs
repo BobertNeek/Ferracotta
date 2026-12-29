@@ -18,6 +18,7 @@ pub struct ViewOptions {
     pub focus: Option<u32>,
     pub mirrored: bool,
     pub pose: AnimationActivity,
+    pub expression: crate::CreatureExpression,
     pub time: f32,
     pub speed: f32,
     pub size: [usize; 2],
@@ -33,6 +34,7 @@ impl Default for ViewOptions {
             focus: None,
             mirrored: false,
             pose: AnimationActivity::Idle,
+            expression: default(),
             time: 0.24,
             speed: 1.,
             size: [960, 760],
@@ -41,6 +43,17 @@ impl Default for ViewOptions {
 }
 
 impl ViewOptions {
+    fn driver(&self) -> CreatureAnimationDriver {
+        CreatureAnimationDriver {
+            activity: self.pose,
+            expression: self.expression,
+            time_sec: self.time,
+            speed: self.speed,
+            paused: true,
+            ..default()
+        }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if !(0.0..=86400.).contains(&self.time) || !(0.0..=1.5).contains(&self.speed) {
             return Err("Use time 0..86400 and speed 0..1.5".into());
@@ -85,7 +98,7 @@ fn compose(
         * Quat::from_euler(EulerRot::XYZ, x, y, z);
     let mut preview = Preview::default();
     let mut focus = options.center.map(|v| view * Vec3::from_array(v));
-    visit_meshes(bp, &pose, Some((options.pose, options.time)), |id, side, m, tf, rest, imported_lid| {
+    visit_meshes(bp, &pose, Some(&options.driver()), |id, side, m, tf, rest, imported_lid| {
         visit(id, side, m, rest);
         let start = preview.points.len();
         if imported_lid {
@@ -192,11 +205,17 @@ pub fn pick_view(bp: &CreatureBlueprint, options: &ViewOptions, pixel: [usize; 2
 
 /// Inspect the selected pose, reporting advisory findings in metres with stable IDs.
 pub fn diagnose(bp: &CreatureBlueprint, activity: AnimationActivity, time: f32, speed: f32) -> Result<Value, String> {
+    diagnose_view(bp, &ViewOptions { pose: activity, time, speed, ..default() })
+}
+
+/// Inspect the posed geometry used by rendering and picking, including facial animation.
+pub fn diagnose_view(bp: &CreatureBlueprint, view: &ViewOptions) -> Result<Value, String> {
     bp.validate().map_err(|e| e.to_string())?;
-    ViewOptions { pose: activity, time, speed, ..default() }.validate()?;
+    view.validate()?;
+    let (activity, time, speed) = (view.pose, view.time, view.speed);
     let pose = solve_creature_pose(bp, activity, time, speed, 0.);
     let mut meshes = vec![];
-    visit_meshes(bp, &pose, Some((activity, time)), |id, side, m, tf, _, _| {
+    visit_meshes(bp, &pose, Some(&view.driver()), |id, side, m, tf, _, _| {
         if !m.is_empty() {
             meshes.push(Surface::new(id, side, m, tf));
         }
@@ -343,7 +362,7 @@ pub fn diagnose(bp: &CreatureBlueprint, activity: AnimationActivity, time: f32, 
         }
     }
     Ok(
-        json!({"pose":activity,"time":time,"speed":speed,"units":"metres","instances":instances,"findings":issues,"count":issues.len()}),
+        json!({"pose":activity,"expression":view.expression,"time":time,"speed":speed,"units":"metres","instances":instances,"findings":issues,"count":issues.len()}),
     )
 }
 

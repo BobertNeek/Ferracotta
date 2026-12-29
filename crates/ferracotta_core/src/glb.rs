@@ -2,7 +2,7 @@
 //! baked vertex pigments. No renderer, Blender installation or GPU required.
 use crate::{
     math::*,
-    mesher::{bake_attached_limb, bake_fixed_part, bake_jaw},
+    mesher::{bake_attached_limb, bake_fixed_part, bake_jaw, jaw_hinge},
     *,
 };
 use serde_json::{json, Value};
@@ -555,12 +555,20 @@ fn assemble(bp: &CreatureBlueprint, capture: bool) -> Result<(Scene, Vec<Value>)
                 coat.surface,
                 part.role == PartRole::VisionOrgan,
             )?;
-            if let Some(jaw) = bake_jaw(&part.part_id, &coat).filter(|_| part.design.source.is_none()) {
-                let hinge = at(part, n, mirror, [0., -0.028, 0.012], p);
+            if let Some(hinge) = jaw_hinge(&part.part_id).filter(|_| part.design.source.is_none()) {
+                let Some(jaw) = bake_jaw(&part.part_id, &coat) else { continue };
+                let travel = hinge.angle_scale;
+                let hinge = at(part, n, mirror, hinge.pivot, p);
                 let j = scene.joint(format!("{name}.jaw"), hinge, Some(pivot));
                 let axis = normalize_or(sub(at(part, n, mirror, [1., 0., 0.], p), p), [1., 0., 0.]);
-                jaws.push((j, axis));
-                scene.piece(&format!("Jaw-{name}"), mounted(jaw, bp, part, p, n, mirror), &[j], coat.surface, false)?;
+                jaws.push((j, axis, travel));
+                scene.piece(
+                    &format!("Jaw-{name}"),
+                    mounted(jaw, bp, part, p, n, mirror),
+                    &[j, pivot],
+                    coat.surface,
+                    false,
+                )?;
             }
         }
     }
@@ -694,7 +702,7 @@ fn encode_pose(scene: &mut Scene, bones: &[usize], clip: &rig::PoseClip) -> Valu
 struct Motion<'a> {
     spine: &'a [usize],
     limbs: &'a [Vec<usize>],
-    jaws: &'a [(usize, V)],
+    jaws: &'a [(usize, V, f32)],
     authored: &'a [usize],
     rest: &'a [V],
     fit: rig::WalkFit,
@@ -761,12 +769,13 @@ impl Motion<'_> {
                     rotation = next;
                 }
             }
-            for &(index, axis) in self.jaws {
-                let a = if activity == AnimationActivity::Signaling {
-                    0.15 + 0.095 * (time * 13.).sin()
-                } else {
-                    0.04 + 0.023 * (time * 7.2).sin()
-                };
+            for &(index, axis, travel) in self.jaws {
+                let a = travel
+                    * if activity == AnimationActivity::Signaling {
+                        0.15 + 0.095 * (time * 13.).sin()
+                    } else {
+                        0.04 + 0.023 * (time * 7.2).sin()
+                    };
                 let [x, y, z] = scale(axis, a.sin());
                 rotations[index].push([x, y, z, a.cos()]);
             }
@@ -936,6 +945,25 @@ mod tests {
                 };
                 for &j in bytes("JOINTS_0").as_chunks::<2>().0 {
                     assert!((u16::from_le_bytes(j) as usize) < joints);
+                }
+                if let Some(upper) = mesh["name"].as_str().unwrap().strip_prefix("Jaw-") {
+                    // A rigidly exported sheet would peel away from one lip.
+                    let names = |i: &[u8]| {
+                        let joint = u16::from_le_bytes(i.try_into().unwrap()) as usize;
+                        let node = header["skins"][0]["joints"][joint].as_u64().unwrap() as usize;
+                        header["nodes"][node]["name"].as_str().unwrap()
+                    };
+                    assert!(
+                        bytes("JOINTS_0").as_chunks::<8>().0.iter().zip(bytes("WEIGHTS_0").as_chunks::<16>().0).any(
+                            |(j, w)| {
+                                let first = f32::from_le_bytes(w[..4].try_into().unwrap());
+                                (first - 0.5).abs() < 1e-5
+                                    && names(&j[..2]) == format!("{upper}.jaw")
+                                    && names(&j[2..4]) == upper
+                            }
+                        ),
+                        "{upper}"
+                    );
                 }
                 for weights in bytes("WEIGHTS_0").as_chunks::<16>().0 {
                     let total: f32 = weights.as_chunks::<4>().0.iter().map(|&w| f32::from_le_bytes(w)).sum();

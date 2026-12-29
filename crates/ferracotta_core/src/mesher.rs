@@ -18,13 +18,20 @@ mod heads;
 mod imp;
 mod kiln;
 mod limb;
+mod mouth;
+pub use mouth::{jaw_hinge, JawHinge};
+
 /// Keep the same sculpt shading when a blink or jaw replaces the rest mesh.
 pub fn bake_lidded_eye(id: &str, coat: &CoatAppearance, closure: f32) -> Option<BakedMesh> {
     anatomy::bake_lidded_eye(id, coat, closure).map(shade_relief)
 }
 
+/// Lower jaw and the flexible inner lining. Joint 0 moves with the chin,
+/// joint 1 stays on the muzzle. Both use the same local bind coordinates.
 pub fn bake_jaw(id: &str, coat: &CoatAppearance) -> Option<BakedMesh> {
-    anatomy::bake_jaw(id, coat).map(shade_relief)
+    let mut jaw = anatomy::bake_jaw(id, coat)?;
+    mouth::line_jaw(&mut jaw, id);
+    Some(shade_relief(jaw))
 }
 
 // Estimate local concavity from the one-ring neighbourhood. The tint travels

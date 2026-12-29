@@ -527,6 +527,63 @@ fn sleeping_closes_imported_eyes_without_changing_their_surface() {
 }
 
 #[test]
+fn squinting_an_imported_eye_preserves_the_painted_pupil_and_socket() {
+    use bevy::mesh::VertexAttributeValues;
+    let mut app = app();
+    let (mut bp, id) = imported_eye_pair();
+    let eye = bp.attachments.iter_mut().find(|a| a.id == id).unwrap();
+    let src = std::sync::Arc::make_mut(eye.design.source.as_mut().unwrap());
+    src.vertices[3][1] = 0.027;
+    src.colors[3] = [8, 14, 27];
+    let actor = app
+        .world_mut()
+        .spawn((
+            CreatureBlueprintComponent::new(bp),
+            CreatureAnimationDriver { paused: true, expression: CreatureExpression::Tired, ..default() },
+            RenderTier::Studio,
+        ))
+        .id();
+    app.update();
+    let world = app.world_mut();
+    let eyes: Vec<_> = world
+        .query::<(Entity, &Eyelids, &Mesh3d)>()
+        .iter(world)
+        .filter(|(_, lids, _)| lids.imported)
+        .map(|(e, lids, m)| (e, lids.open.clone(), m.0.clone()))
+        .collect();
+    assert_eq!(eyes.len(), 2);
+    let assets = world.resource::<Assets<Mesh>>();
+    for (_, open, squint) in &eyes {
+        let eye = assets.get(open).unwrap();
+        let lid = assets.get(squint).unwrap();
+        let [base, divided] = [eye, lid].map(|m| match m.attribute(Mesh::ATTRIBUTE_POSITION).unwrap() {
+            VertexAttributeValues::Float32x3(p) => p,
+            _ => panic!("expected vertex positions"),
+        });
+        assert!(divided.len() > base.len());
+        assert_eq!(&divided[..base.len()], base);
+        let (seams, remainder) = divided[base.len()..].as_chunks::<2>();
+        assert!(remainder.is_empty());
+        for [inner, outer] in seams {
+            assert_eq!(inner, outer, "the two sides of a crease must meet");
+        }
+        let [before, after] = [eye, lid].map(|m| match m.attribute(Mesh::ATTRIBUTE_COLOR).unwrap() {
+            VertexAttributeValues::Float32x4(c) => c,
+            _ => panic!("expected vertex colors"),
+        });
+        assert_eq!(before[3], after[3], "pupil");
+        assert_ne!(before[2], after[2], "upper lid");
+    }
+    for (expr, closed) in [(CreatureExpression::Neutral, false), (CreatureExpression::Tired, true)] {
+        app.world_mut().get_mut::<CreatureAnimationDriver>(actor).unwrap().expression = expr;
+        app.update();
+        for (e, open, squint) in &eyes {
+            assert_eq!(&app.world().get::<Mesh3d>(*e).unwrap().0, if closed { squint } else { open });
+        }
+    }
+}
+
+#[test]
 fn sleeping_imported_eye_updates_when_only_the_coat_changes() {
     let mut app = app();
     let (bp, _) = imported_eye_pair();
@@ -562,6 +619,92 @@ fn sleeping_imported_eye_updates_when_only_the_coat_changes() {
 }
 
 #[test]
+fn face_poses_move_both_sides_and_keep_the_jaw_bound_without_rebaking() {
+    use CreatureExpression::*;
+    let mut app = app();
+    let bp = CreatureBlueprint::preset_kilnivore();
+    let mouth = bp.attachments.iter().find(|p| p.role == PartRole::Mouth).unwrap().id;
+    let eye = bp.attachments.iter().find(|p| p.role == PartRole::VisionOrgan).unwrap().id;
+    let actor = app
+        .world_mut()
+        .spawn((
+            CreatureBlueprintComponent::new(bp.clone()),
+            CreatureAnimationDriver { paused: true, time_sec: 0.24, ..default() },
+            RenderTier::Studio,
+        ))
+        .id();
+    app.update();
+    let world = app.world();
+    let pieces = &world.get::<CreatureVisualRig>(actor).unwrap().parts;
+    let upper = pieces[&PartKey::Part(mouth, false)].entity;
+    let jaw = pieces[&PartKey::Jaw(mouth, false)].entity;
+    let eyes = [false, true].map(|side| pieces[&PartKey::Part(eye, side)].entity);
+    let bend = pieces[&PartKey::Part(mouth, false)].lip.unwrap().0;
+    let chin = pieces[&PartKey::Jaw(mouth, false)].lip.unwrap().0;
+    assert_eq!(world.get::<SkinnedMesh>(upper).unwrap().joints, [upper, bend]);
+    assert_eq!(world.get::<SkinnedMesh>(jaw).unwrap().joints, [jaw, upper, chin, bend]);
+    let handle = world.get::<Mesh3d>(jaw).unwrap().0.clone();
+    let asset = world.resource::<Assets<Mesh>>().get(&handle).unwrap();
+    assert!(asset.contains_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT));
+    let mut results: Vec<[Transform; 4]> = vec![];
+    for expression in [Neutral, Happy, Tired, Afraid, Pained, Curious, Hungry, Energized, Neutral] {
+        app.world_mut().get_mut::<CreatureAnimationDriver>(actor).unwrap().expression = expression;
+        app.update();
+        let w = app.world();
+        let pose = [eyes[0], eyes[1], upper, jaw].map(|e| *w.get::<Transform>(e).unwrap());
+        let corner = w.get::<Transform>(bend).unwrap().translation.y;
+        assert_eq!(w.get::<Transform>(chin).unwrap().translation.y, corner);
+        match expression {
+            Pained | Afraid => assert!(corner < -0.05),
+            Happy | Energized => assert!(corner > 0.01),
+            Neutral => assert_eq!(corner, 0.),
+            _ => {}
+        }
+        assert_eq!(w.get::<Mesh3d>(jaw).unwrap().0, handle);
+        assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, bp);
+        if expression == Curious {
+            assert!((pose[0].translation.y - pose[1].translation.y).abs() > 0.01);
+        }
+        if results.len() == 8 {
+            assert_eq!(pose, results[0], "returning to calm must restore the bind pose");
+        } else {
+            for previous in &results {
+                assert_ne!(pose[..2], previous[..2], "{expression:?} eyes");
+                assert_ne!(pose[2..], previous[2..], "{expression:?} muzzle");
+            }
+            results.push(pose);
+        }
+    }
+}
+
+#[test]
+fn live_expression_eases_the_lids_and_muzzle_but_pausing_shows_the_target() {
+    use bevy::time::TimeUpdateStrategy;
+    let mut app = app();
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(45)));
+    let bp = CreatureBlueprint::preset_kilnivore();
+    let id = bp.attachments.iter().find(|a| a.role == PartRole::Mouth).unwrap().id;
+    let actor = app
+        .world_mut()
+        .spawn((CreatureBlueprintComponent::new(bp), CreatureAnimationDriver::default(), RenderTier::Near))
+        .id();
+    app.update();
+    let upper = app.world().get::<CreatureVisualRig>(actor).unwrap().parts[&PartKey::Part(id, false)].entity;
+    let width = |app: &App| app.world().get::<Transform>(upper).unwrap().scale.x;
+    let lids = |w: &mut World| w.query::<&Eyelids>().iter(w).next().unwrap().pose.step;
+    let calm = width(&app);
+    app.world_mut().get_mut::<CreatureAnimationDriver>(actor).unwrap().expression = CreatureExpression::Tired;
+    app.update();
+    app.update();
+    assert!((calm * 0.97..calm).contains(&width(&app)));
+    assert!((1..6).contains(&lids(app.world_mut())));
+    app.world_mut().get_mut::<CreatureAnimationDriver>(actor).unwrap().paused = true;
+    app.update();
+    assert_eq!(width(&app), calm * 0.97);
+    assert_eq!(lids(app.world_mut()), 6);
+}
+
+#[test]
 fn eye_blink_and_expression_lid_step_respect_far_tier_and_sleep() {
     assert!(lid_step(AnimationActivity::Idle, 2.39) >= 8);
     assert!(lid_step(AnimationActivity::Idle, 6.99) >= 8);
@@ -583,7 +726,7 @@ fn eye_blink_and_expression_lid_step_respect_far_tier_and_sleep() {
         .id();
     app.update();
     app.update();
-    let eye_step = |w: &mut World| -> u8 { w.query::<&Eyelids>().iter(w).next().unwrap().step };
+    let eye_step = |w: &mut World| -> u8 { w.query::<&Eyelids>().iter(w).next().unwrap().pose.step };
     // Non-sleeping Far tier forces lids open (step == 0).
     assert_eq!(eye_step(app.world_mut()), 0);
 
@@ -592,12 +735,15 @@ fn eye_blink_and_expression_lid_step_respect_far_tier_and_sleep() {
     app.update();
     assert_eq!(eye_step(app.world_mut()), 10);
 
-    // Near tier honors mood floors (Pained >= 4, Tired >= 3, Happy >= 2).
+    // Near tier keeps a distinct lid pose between blinks.
     *app.world_mut().get_mut::<RenderTier>(actor).unwrap() = RenderTier::Near;
     app.update();
-    for (expr, floor) in
-        [(CreatureExpression::Pained, 4), (CreatureExpression::Tired, 3), (CreatureExpression::Happy, 2)]
-    {
+    for (expr, floor) in [
+        (CreatureExpression::Pained, 5),
+        (CreatureExpression::Tired, 6),
+        (CreatureExpression::Happy, 2),
+        (CreatureExpression::Hungry, 1),
+    ] {
         let mut d = app.world_mut().get_mut::<CreatureAnimationDriver>(actor).unwrap();
         d.activity = AnimationActivity::Idle;
         d.time_sec = 0.0;
