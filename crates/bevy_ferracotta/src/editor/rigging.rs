@@ -288,6 +288,7 @@ pub(super) struct Workspace {
     pub last_face: Option<usize>,
     drag: Option<viewport::Drag>,
     geometry: Option<viewport::Geometry>,
+    ground: Option<viewport::Ground>,
     wheel: Option<(usize, usize, std::time::Duration)>,
     preview: Option<MeshPreview>,
     restore: Option<(AnimationActivity, bool, f32, f32)>,
@@ -353,6 +354,7 @@ impl Default for Workspace {
             last_face: None,
             drag: None,
             geometry: None,
+            ground: None,
             wheel: None,
             preview: None,
             restore: None,
@@ -1437,7 +1439,7 @@ pub(super) fn update(
         Mode::Pose if !w.orienting => w.grip,
         _ => 0.,
     };
-    if std::mem::take(&mut w.focus) && viewport::focus(&bp.blueprint, &driver, w.selected, &mut orbit) {
+    if std::mem::take(&mut w.focus) && viewport::focus(&bp.blueprint, &driver, w, &mut orbit) {
         state.tools.frame = false;
         state.tools.manual_view = true;
     }

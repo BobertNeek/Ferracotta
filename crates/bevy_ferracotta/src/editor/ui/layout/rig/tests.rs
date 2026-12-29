@@ -6,17 +6,32 @@ fn blueprint(world: &World, actor: Entity) -> &CreatureBlueprint {
     &world.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint
 }
 
-fn joint_pixel(world: &mut World, actor: Entity, index: usize) -> Vec2 {
-    let mut cameras = world.query::<(&Camera, &GlobalTransform)>();
-    let (camera, view) = cameras.single(world).unwrap();
+fn rendered_joint(world: &World, actor: Entity, index: usize) -> Vec3 {
     let bp = blueprint(world, actor);
     let driver = world.get::<CreatureAnimationDriver>(actor).unwrap();
     let rig = bp.design.rig.as_ref().unwrap();
-    let pose = solve_creature_pose(bp, driver.activity, driver.time_sec, driver.speed, driver.ground_y);
+    let src = bp.design.source.as_ref().unwrap();
+    let sdf = SpineSdf::from_blueprint(bp);
+    let rest = rig.rest(src, sdf.nodes());
+    let palette = rig.palette(&rest, driver.activity, driver.time_sec, driver.grip);
+    let surface = ferracotta_core::rig::GroundSurface::new(rig, src, sdf.nodes());
+    let pose = ferracotta_core::ik::solve_with_skin(
+        bp,
+        driver.activity,
+        driver.time_sec,
+        driver.speed,
+        driver.ground_y,
+        0.,
+        Some((&surface, &palette)),
+    );
     let visual = crate::runtime::visual_transform(driver, &pose);
-    let rest = rig.rest(bp.design.source.as_ref().unwrap(), SpineSdf::from_blueprint(bp).nodes());
-    let pivot = rig.palette(&rest, driver.activity, driver.time_sec, driver.grip)[index].point(rest[index]);
-    camera.world_to_viewport(view, visual.transform_point(Vec3::from_array(pivot))).unwrap()
+    visual.transform_point(Vec3::from_array(palette[index].point(rest[index])))
+}
+
+fn joint_pixel(world: &mut World, actor: Entity, index: usize) -> Vec2 {
+    let mut cameras = world.query::<(&Camera, &GlobalTransform)>();
+    let (camera, view) = cameras.single(world).unwrap();
+    camera.world_to_viewport(view, rendered_joint(world, actor, index)).unwrap()
 }
 
 fn items(w: &World, actor: Entity, size: Vec2) -> Vec<Cell> {
@@ -61,6 +76,40 @@ fn button(w: &World, actor: Entity, action: Act) -> Vec2 {
         .unwrap_or_else(|| panic!("missing {action:?}"))
         .rect
         .center()
+}
+
+#[test]
+fn flexed_rod_handles_picking_and_focus_follow_the_grounded_skin() {
+    use ferracotta_core::rig::apply;
+
+    let (mut app, win, actor, _) = pointer_fixture();
+    let w = app.world_mut();
+    let mut bp = CreatureBlueprint::preset_blank();
+    apply(&mut bp, &Change::New { shape: Primitive::Rod }).unwrap();
+    apply(&mut bp, &Change::Flex { bone: "Root".into(), degrees: [0., 0., 90.] }).unwrap();
+    w.get_mut::<CreatureBlueprintComponent>(actor).unwrap().blueprint = bp;
+    let step = mouse_driver(w, win, actor);
+    let click = |w: &mut World, a: A| {
+        let p = button(w, actor, act(a));
+        step(w, p, true);
+        step(w, p, false);
+    };
+    click(w, A::Toggle);
+    let upright = joint_pixel(w, actor, 0);
+    click(w, A::Mode(M::Pose));
+    let center = joint_pixel(w, actor, 0);
+    assert!(center.y > upright.y + 60.);
+    step(w, center, false);
+    assert_eq!(w.resource::<StudioState>().tools.rig.hover, Some(0));
+    step(w, upright, false);
+    assert_eq!(w.resource::<StudioState>().tools.rig.hover, None);
+    click(w, A::Pick);
+    // The horizontal rod extends well outside the handle's hit radius.
+    step(w, center + Vec2::X * 85., false);
+    assert!(w.resource::<StudioState>().tools.rig.vertex.is_some());
+    click(w, A::Pick);
+    click(w, A::Focus);
+    assert!(w.resource::<StudioOrbitCamera>().target.distance(rendered_joint(w, actor, 0)) < 1e-5);
 }
 
 #[test]

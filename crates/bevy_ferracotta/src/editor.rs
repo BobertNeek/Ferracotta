@@ -2426,7 +2426,7 @@ fn draw_studio_gizmos(
     mut gizmos: Gizmos<game::Guides>,
     windows: Query<&Window>,
     cam_q: Query<(&Camera, &GlobalTransform), With<StudioCamera>>,
-    state: Res<StudioState>,
+    mut state: ResMut<StudioState>,
     registry: Res<CreaturePartRegistry>,
     creature_q: Query<(&CreatureBlueprintComponent, &CreatureAnimationDriver), With<StudioCreatureRoot>>,
 ) {
@@ -2444,7 +2444,8 @@ fn draw_studio_gizmos(
 
     if state.tools.rig.open {
         if let Ok((cam, view)) = cam_q.single() {
-            rigging::draw(&state.tools.rig, &bp_comp.blueprint, driver, &mut gizmos, cam, view);
+            let workspace = &mut state.bypass_change_detection().tools.rig;
+            rigging::draw(workspace, &bp_comp.blueprint, driver, &mut gizmos, cam, view);
         }
         return;
     }

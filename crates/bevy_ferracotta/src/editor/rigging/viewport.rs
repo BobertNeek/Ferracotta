@@ -52,13 +52,18 @@ impl Workspace {
 }
 const CHUNK: usize = 64;
 impl Geometry {
-    fn new(src: &Arc<SourceMesh>, nodes: &[SpineNode], rig: &Arc<rig::Rig>, grip: f32) -> Self {
+    fn new(
+        src: &Arc<SourceMesh>,
+        nodes: &[SpineNode],
+        rig: &Arc<rig::Rig>,
+        grip: f32,
+        palette: &[rig::Transform],
+    ) -> Self {
         let mut points: Vec<_> =
             src.vertices.iter().map(|&p| Vec3::from_array(src.fitted_position(p, nodes))).collect();
         // A bent fingertip may be nowhere near its resting triangles.
         // The other surface tools operate in the unposed editing space.
         let posed = (grip > 0.).then(|| {
-            let palette = rig.palette(&rig.rest(src, nodes), AnimationActivity::Idle, 0., grip);
             for (p, skin) in points.iter_mut().zip(rig.skin.iter()) {
                 let rest = p.to_array();
                 *p = skin.iter().map(|(i, w)| Vec3::from_array(palette[i as usize].point(rest)) * w).sum();
@@ -164,19 +169,71 @@ impl Geometry {
     }
 }
 
+// The floor can move relative to a joint when a bend lifts the lowest vertex.
+// Fit the surface once for picking, drawing and focus. A change in grip only
+// needs a new palette, not another sort of the fitted vertices.
+pub(super) struct Ground {
+    source: Arc<SourceMesh>,
+    rig: Arc<rig::Rig>,
+    nodes: Vec<SpineNode>,
+    surface: rig::GroundSurface,
+}
+
+struct Pose {
+    visual: Transform,
+    nodes: Vec<SpineNode>,
+    pivots: Vec<Vec3>,
+    palette: Vec<rig::Transform>,
+}
+
+impl Pose {
+    fn new(bp: &CreatureBlueprint, driver: &CreatureAnimationDriver, w: &mut Workspace) -> Option<Self> {
+        let (rig, src) = bp.design.rig.as_ref().zip(bp.design.source.as_ref())?;
+        let nodes = SpineSdf::from_blueprint(bp).nodes().to_vec();
+        let rest = rig.rest(src, &nodes);
+        let palette = rig.palette(&rest, driver.activity, driver.time_sec, driver.grip);
+        let pose = if driver.grip > 0. {
+            if w.ground
+                .as_ref()
+                .is_some_and(|g| !Arc::ptr_eq(src, &g.source) || !Arc::ptr_eq(rig, &g.rig) || nodes != g.nodes)
+            {
+                w.ground = None;
+            }
+            let ground = w.ground.get_or_insert_with(|| Ground {
+                source: src.clone(),
+                rig: rig.clone(),
+                nodes: nodes.clone(),
+                surface: rig::GroundSurface::new(rig, src, &nodes),
+            });
+            ferracotta_core::ik::solve_with_skin(
+                bp,
+                driver.activity,
+                driver.time_sec,
+                driver.speed,
+                driver.ground_y,
+                0.,
+                Some((&ground.surface, &palette)),
+            )
+        } else {
+            solve_creature_pose(bp, driver.activity, driver.time_sec, driver.speed, driver.ground_y)
+        };
+        let visual = crate::runtime::visual_transform(driver, &pose);
+        let pivots = palette.iter().zip(rest).map(|(t, p)| Vec3::from_array(t.point(p))).collect();
+        Some(Self { visual, nodes, pivots, palette })
+    }
+}
+
 pub(super) fn focus(
     bp: &CreatureBlueprint,
     driver: &CreatureAnimationDriver,
-    index: usize,
+    w: &mut Workspace,
     orbit: &mut StudioOrbitCamera,
 ) -> bool {
-    let Some((rig, src)) = bp.design.rig.as_ref().zip(bp.design.source.as_ref()) else { return false };
+    let index = w.selected;
+    let Some(rig) = &bp.design.rig else { return false };
     let Some(bone) = rig.bones.get(index) else { return false };
-    let pose = solve_creature_pose(bp, driver.activity, driver.time_sec, driver.speed, driver.ground_y);
-    let visual = crate::runtime::visual_transform(driver, &pose);
-    let rest = rig.rest(src, SpineSdf::from_blueprint(bp).nodes());
-    let palette = rig.palette(&rest, driver.activity, driver.time_sec, driver.grip);
-    let pivot = |i: usize| visual.transform_point(Vec3::from_array(palette[i].point(rest[i])));
+    let Some(pose) = Pose::new(bp, driver, w) else { return false };
+    let pivot = |i: usize| pose.visual.transform_point(pose.pivots[i]);
     orbit.target = pivot(index);
     let span = rig
         .bones
@@ -198,6 +255,7 @@ struct Frame<'a> {
     nodes: Vec<SpineNode>,
     pivots: Vec<Vec3>,
     grip: f32,
+    palette: Vec<rig::Transform>,
 }
 impl<'a> Frame<'a> {
     fn new(
@@ -205,15 +263,10 @@ impl<'a> Frame<'a> {
         view: &'a GlobalTransform,
         bp: &CreatureBlueprint,
         driver: &CreatureAnimationDriver,
+        w: &mut Workspace,
     ) -> Option<Self> {
-        let (rig, src) = bp.design.rig.as_deref().zip(bp.design.source.as_deref())?;
-        let pose = solve_creature_pose(bp, driver.activity, driver.time_sec, driver.speed, driver.ground_y);
-        let visual = crate::runtime::visual_transform(driver, &pose);
-        let nodes = SpineSdf::from_blueprint(bp).nodes().to_vec();
-        let rest = rig.rest(src, &nodes);
-        let palette = rig.palette(&rest, driver.activity, driver.time_sec, driver.grip);
-        let pivots = palette.iter().zip(rest).map(|(t, p)| Vec3::from_array(t.point(p))).collect();
-        Some(Self { camera, view, visual, nodes, pivots, grip: driver.grip })
+        let Pose { visual, nodes, pivots, palette } = Pose::new(bp, driver, w)?;
+        Some(Self { camera, view, visual, nodes, pivots, grip: driver.grip, palette })
     }
     fn pixel(&self, p: Vec3) -> Option<Vec2> {
         self.camera.world_to_viewport(self.view, self.visual.transform_point(p)).ok()
@@ -248,7 +301,7 @@ impl<'a> Frame<'a> {
                     None => self.grip > 0.,
                 }
         }) {
-            w.geometry = Some(Geometry::new(src, &self.nodes, rig, self.grip));
+            w.geometry = Some(Geometry::new(src, &self.nodes, rig, self.grip, &self.palette));
         }
         let ray = self.camera.viewport_to_world(self.view, cursor).ok()?;
         let inv = self.visual.to_matrix().inverse();
@@ -351,7 +404,7 @@ pub(in crate::editor) fn input(
     let preview =
         w.preview.as_ref().filter(|p| w.gesture == Gesture::Reshape && p.edit.is_some()).map(|p| p.view.clone());
     let visible = preview.as_deref().unwrap_or(&bp.blueprint);
-    let Some(frame) = Frame::new(cam, view, visible, driver) else {
+    let Some(frame) = Frame::new(cam, view, visible, driver, w) else {
         return;
     };
     let Some((rig, src)) = visible.design.rig.as_ref().zip(visible.design.source.as_ref()) else {
@@ -649,22 +702,22 @@ pub(in crate::editor) fn wheel(
 }
 
 pub(in crate::editor) fn draw(
-    w: &Workspace,
+    w: &mut Workspace,
     bp: &CreatureBlueprint,
     driver: &CreatureAnimationDriver,
     g: &mut Gizmos<game::Guides>,
     cam: &Camera,
     view: &GlobalTransform,
 ) {
-    let Some(frame) = Frame::new(cam, view, bp, driver) else {
-        return;
-    };
     let Some(rig) = &bp.design.rig else {
         return;
     };
     if matches!(w.mode, Mode::Clips | Mode::Reduce) || w.prompt.is_some() || w.selected >= rig.bones.len() {
         return;
     }
+    let Some(frame) = Frame::new(cam, view, bp, driver, w) else {
+        return;
+    };
     let amber = Color::srgb(1., 0.68, 0.20);
     let mint = Color::srgb(0.33, 0.97, 0.85);
     let ink = Color::srgb(0.12, 0.075, 0.10);
