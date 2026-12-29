@@ -76,6 +76,7 @@ type AnimatedRoot<'a> = (
     Ref<'a, GlobalTransform>,
     Option<Ref<'a, CreatureGround>>,
     Option<&'a PlacementPreview>,
+    Option<&'a RigPlayback>,
 );
 
 pub(super) fn animate_creatures(
@@ -84,7 +85,7 @@ pub(super) fn animate_creatures(
     mut transforms: Query<&mut Transform>,
 ) {
     let dt = time.delta_secs().min(0.08);
-    for (bp, mut driver, mut rig, world, ground, preview) in &mut roots {
+    for (bp, mut driver, mut rig, world, ground, preview, playback) in &mut roots {
         if !driver.time_sec.is_finite() {
             driver.time_sec = 0.;
         }
@@ -99,7 +100,8 @@ pub(super) fn animate_creatures(
             }
         }
         let target: f32 = if driver.activity == AnimationActivity::Sleeping { 1. } else { 0. };
-        if rig.sleep == target
+        if playback.is_none()
+            && rig.sleep == target
             && rig.last_driver.as_ref() == Some(&*driver)
             && rig.had_ground == ground.is_some()
             && !ground.as_ref().is_some_and(|g| g.is_changed() || world.is_changed())
@@ -129,13 +131,20 @@ pub(super) fn animate_creatures(
         rig.since_pose =
             if rig.sleep != target { 0. } else { (rig.since_pose - rig.tier.period()).clamp(0., rig.tier.period()) };
         let bp = preview.map_or(&bp.blueprint, |p| p.0.as_ref());
-        let mut pose = ferracotta_core::ik::solve_with_sleep(
+        // Feet, keyed animation and the GPU use a single pose, even when paused.
+        let body = rig.parts.get(&PartKey::Body).and_then(|piece| piece.skin.as_ref());
+        let palette = body.zip(bp.design.rig.as_deref()).map(|(skin, authored)| {
+            let lids = eye_step(&driver, rig.tier, false);
+            skin.authored_palette(authored, &driver, playback, lids)
+        });
+        let mut pose = ferracotta_core::ik::solve_with_skin(
             bp,
             driver.activity,
             driver.time_sec,
             driver.speed,
             driver.ground_y,
             sleep,
+            body.and_then(|skin| skin.ground.as_deref()).zip(palette.as_deref()),
         );
         if sleep == 0. {
             reach(bp, &mut pose, &driver);
@@ -161,8 +170,12 @@ pub(super) fn animate_creatures(
                     }
                 } else if matches!(key, PartKey::Body) {
                     // Welded selections already use these exact same joints.
-                    skin.spine(&pose, &mut transforms);
-                    skin.pivots(&pose, &mut transforms);
+                    if let Some(ref palette) = palette {
+                        skin.authored(palette, &mut transforms);
+                    } else {
+                        skin.spine(&pose, &mut transforms);
+                        skin.pivots(&pose, &mut transforms);
+                    }
                 }
                 continue;
             }
@@ -215,7 +228,7 @@ pub(super) fn animate_creatures(
             }
         }
         rig.last_pose = Some(pose);
-        rig.last_driver = Some(driver.clone());
+        rig.last_driver = playback.is_none().then(|| driver.clone());
         rig.had_ground = ground.is_some();
     }
 }

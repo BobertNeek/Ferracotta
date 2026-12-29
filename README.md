@@ -91,7 +91,7 @@ See [examples/game.rs](crates/bevy_ferracotta/examples/game.rs) for the full acc
 
 ![Unbranded neutral Studio theme with generic icons and volumetric shell fur](docs/neutral-studio.png)
 
-In code, `StudioTemplate::default()` keeps the smoked-brick kiln theme, `StudioTemplate::unbranded()` starts clean with generic icons and a neutral graphite backdrop, and `StudioTemplate::from_directory(...)` loads your own colors (`theme.json`), replacement PNGs (`Icons/`), imported `.fpart` catalog (`Parts/`), and tool/swatch locks (`studio.json`). Your game owns the player entity, controls, save files, and rules — players never see file dialogs, personal libraries, or branding you turned off. Full walkthrough: [Character creation in a Bevy game](docs/embedding.md).
+In code, `StudioTemplate::default()` keeps the smoked-brick kiln theme, `StudioTemplate::unbranded()` starts with generic icons and a neutral graphite backdrop, and `StudioTemplate::from_directory(...)` loads your own colors (`theme.json`), replacement PNGs (`Icons/`), imported `.fpart` catalog (`Parts/`), and tool and swatch limits (`studio.json`). Your game owns the player entity, controls, save files and rules. File dialogs are off by default. A game with unrestricted editing can [enable editable PNG cards](docs/embedding.md#exchange-editable-cards) while keeping the player’s personal library separate.
 
 ## Just render and animate creatures (runtime only)
 

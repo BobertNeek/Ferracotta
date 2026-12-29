@@ -79,6 +79,36 @@ Open **Sculptiary** with the framed face (**G**). Click the pencil (**F2**) to c
 
 A JSON blueprint or **original PNG card** preserves all five forms and embedded converted meshes. Resizing or recompressing a card in an image editor can remove the embedded data. A photo is a picture only. Keep the original JSON for further work.
 
+## Grow and bend a finger
+
+Open **Build → Rig** on a copy of a creature. Start with **Ball** for a simple palm. On an existing creature, **Bind body only** keeps accessories editable. **Bind whole form** turns the visible pieces into one editable mesh and replaces their separate controls.
+
+1. In **Joints**, choose **Grow clay** and **Weld**. Set **Thickness** and drag from the wrist past the edge of the palm. Drag from the new tip to add a knuckle. Start again at the wrist for the next finger.
+2. Choose **Pick joint** and point at the finger. The readout tells you which joint moves the most clay there. Click to select it, then choose **Focus** to work close up. **Frame** brings the whole model back.
+3. In **Pose**, drag the ring or scroll over the knuckle. Scroll away from a joint to zoom. If the next finger bends too, open **Weights**. Warm colors show where the selected joint pulls hardest. Hover before painting. An amber ring means the brush reaches points controlled by different joints. The panel shows how many points it touches and names the main joints. Reduce **Radius** until the brush stays on the finger you want to fix. Set **Weight** to zero and brush over the clay that should stay still.
+
+   If the knuckle pinches, choose **Soften** and brush along the crease. Try the bend again. More passes spread the bend farther. **Whole piece** softens all the clay connected to the spot you click. Undo to compare.
+
+4. In **Mesh**, drag the tip to shape it. Click a point to reveal its X, Y and Z controls. **One point** moves just that point. Leave it off for a softer change across the brush radius.
+5. In **Finish**, choose a joint or use the brush to paint one finger. Selecting **Shell** can color the entire hand if the fingers have been joined to the palm.
+6. In **Clips**, save the first key, choose **Extend by 1 s** and bend the finger in **Pose**. Save the second key. Click either key to check it. **Replace key** updates the pose at that time.
+
+To keep a finger straight while the others curl, try [the jade glove](../examples/rigging/README.md). **Pose → Hold in clip** lets you compare the change with the original before you apply it. **Joint only** fixes the selected bend. **Branch** includes the bends from that joint to the tip. The wrist can still carry the finger around.
+
+To add a nail, place a small flattened ball over the fingertip. Choose **Mesh → Reshape**, click the nail, turn on **Fit to clay** and inspect the preview from both sides. **Apply** makes it follow the finger as it bends. **Cancel** leaves it as it was.
+
+For a creature with its own eyelid joints, save an open pose at zero and a closed pose at the end of a separate clip. Keep the body still between those keys. Click **Use to blink** to blink during movement and close the eyes for sleep. Click **Drives blink** again to switch this off. Previewing a saved clip plays its own poses exactly.
+
+For a custom walk, start with a planted foot, key the stride and finish on the first pose. In **Clips**, click **Use to walk** and try moving the creature. Click **Drives walk** again to bring back the original gait.
+
+If a captured wave clips through a reshaped limb, record a gesture that fits. Choose **Use to greet** to play it when the creature signals. Click **Drives greeting** to bring back the original wave. Use separate clips for walking, blinking and greeting. Changing a clip’s role keeps the keys.
+
+In Studio, use **Rebuild** to fuse overlapping clay or simplify a detailed model. The current form stays in place while the edit runs. **Cancel** discards the pending result. After it finishes, **Undo** restores the entire previous shape in one step.
+
+Save an editable card or family JSON. **Apply to all ages** replaces the other forms. Keep a copy before using it if you shaped any ages separately.
+
+See [the rig controls and script examples](../CLI.md#edit-a-skeleton-and-its-mesh) for joining pieces, setting joint axes and simplifying a mesh.
+
 ## Blender and glTF
 
 ### Import a part or a creature

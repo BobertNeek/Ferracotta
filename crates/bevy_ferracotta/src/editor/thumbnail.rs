@@ -389,6 +389,30 @@ fn visit_meshes(
         offset
     };
     let mut body = |id, mut m: BakedMesh| {
+        if let (Some((activity, time)), Some(rig), Some(src)) = (motion, &bp.design.rig, &bp.design.source) {
+            let rest = m.positions.clone();
+            let palette = rig.fitted_palette(
+                &rig.rest(src, sdf.nodes()),
+                activity,
+                time,
+                if activity == AnimationActivity::Interacting { 0.8 } else { 0. },
+                f32::from(crate::runtime::lid_step(activity, time)) * 0.1,
+                rig.walk_fit(src, sdf.nodes()),
+            );
+            for ((p, n), w) in m.positions.iter_mut().zip(&mut m.normals).zip(rig.skin.iter()) {
+                let mut point = Vec3::ZERO;
+                let mut normal = Vec3::ZERO;
+                for (j, amount) in w.iter() {
+                    let t = palette[j as usize];
+                    point += Vec3::from_array(t.point(*p)) * amount;
+                    normal += Quat::from_array(t.rotation) * Vec3::from_array(*n) * amount;
+                }
+                *p = point.to_array();
+                *n = normal.normalize_or(Vec3::Y).to_array();
+            }
+            add(id, false, &m, Transform::IDENTITY, &rest, false);
+            return;
+        }
         if animate {
             let rest = std::mem::take(&mut m.positions);
             m.positions = rest

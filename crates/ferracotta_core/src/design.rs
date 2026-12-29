@@ -113,6 +113,7 @@ pub struct Stamp {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SourceMesh {
     pub vertices: Vec<[f32; 3]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triangles: Vec<[u32; 3]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colors: Vec<[u8; 3]>,
@@ -133,6 +134,9 @@ pub struct BodyDesign {
     pub tag: Option<crate::PartTag>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<Arc<SourceMesh>>,
+    /// Optional artist-authored bones and influences for the fitted body.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rig: Option<Arc<crate::rig::Rig>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub paint: Vec<Stamp>,
     /// Selections of welded triangles in the fitted model, in draw order.
@@ -279,6 +283,7 @@ impl BodyDesign {
         self.style.is_default()
             && self.tag.is_none()
             && self.source.is_none()
+            && self.rig.is_none()
             && self.paint.is_empty()
             && self.regions.is_empty()
     }
@@ -287,6 +292,12 @@ impl BodyDesign {
             return Err(BlueprintError::InvalidSource);
         }
         self.validate_regions()?;
+        if let Some(rig) = &self.rig {
+            let src = self.source.as_deref().ok_or(BlueprintError::InvalidSource)?;
+            if !self.regions.is_empty() || rig.validate(src).is_err() {
+                return Err(BlueprintError::InvalidSource);
+            }
+        }
         if !self.style.valid()
             || self.stamp_count() > MAX_STAMPS
             || self.paint.iter().chain(self.style.overlays.iter().flatten()).any(|s| {
@@ -326,6 +337,14 @@ impl BodyDesign {
 
     pub fn paint_target(&self, mesh: &mut BakedMesh, target: Option<(u32, bool)>) -> Vec<FinishMask> {
         let mut masks = vec![FinishMask::default(); mesh.positions.len()];
+        if let Some(rig) = self.rig.as_ref().filter(|_| target.is_none()) {
+            for (mask, &material) in masks.iter_mut().zip(rig.surfaces.iter()) {
+                if material.is_some() {
+                    mask.material = material;
+                    mask.coverage = 1.;
+                }
+            }
+        }
         for id in self.style.order.map(usize::from) {
             if id >= 4 || self.style.hidden[id] {
                 continue;
@@ -535,11 +554,24 @@ impl SourceMesh {
         self.colors.get(vertex).is_some_and(|rgb| rgb[0] as f32 > rgb[2] as f32 * 1.25)
     }
 
+    /// Mark positions used by a face without renumbering the editable points.
+    /// Tessellated poles and a few importers leave unreferenced points behind.
+    pub fn surface_vertices(&self) -> Vec<bool> {
+        let mut used = vec![false; self.vertices.len()];
+        for &id in self.triangles.iter().flatten() {
+            if let Some(entry) = used.get_mut(id as usize) {
+                *entry = true;
+            }
+        }
+        used
+    }
+
     /// Refresh after changing bind vertices. Also useful for hand-built models.
     pub fn fit_contacts(&mut self) {
         self.contacts.clear();
+        let used = self.surface_vertices();
         if self.vertices.len() <= 48 {
-            self.contacts.extend(0..self.vertices.len() as u32);
+            self.contacts.extend((0..self.vertices.len() as u32).filter(|&i| used[i as usize]));
             return;
         }
         for i in -1..=1 {
@@ -553,6 +585,7 @@ impl SourceMesh {
                         .vertices
                         .iter()
                         .enumerate()
+                        .filter(|(index, _)| used[*index])
                         .min_by(|(_, a), (_, b)| dot(**a, direction).total_cmp(&dot(**b, direction)))
                     {
                         self.contacts.push(index as u32);
@@ -566,6 +599,11 @@ impl SourceMesh {
 
     pub(crate) fn contact_points(&self) -> impl Iterator<Item = [f32; 3]> + '_ {
         self.contacts.iter().filter_map(|&index| self.vertices.get(index as usize).copied())
+    }
+
+    /// Map a rest-space position through the same deformation as this surface.
+    pub fn fitted_position(&self, p: [f32; 3], nodes: &[SpineNode]) -> [f32; 3] {
+        self.bind_point(p, nodes).0
     }
 
     pub(crate) fn bind_point(&self, p: [f32; 3], nodes: &[SpineNode]) -> ([f32; 3], f32, usize, f32) {
@@ -683,6 +721,17 @@ impl SourceMesh {
         Ok(n)
     }
     pub fn hash_geometry(&self, h: &mut blake3::Hasher) {
+        self.hash_vertices(h);
+        self.hash_pigment(h);
+        self.hash_rest(h);
+    }
+    /// The renderer can reuse fitted positions and normals as the selected
+    /// weight overlay changes. Native card digests still include all pigment.
+    pub fn hash_shape(&self, h: &mut blake3::Hasher) {
+        self.hash_vertices(h);
+        self.hash_rest(h);
+    }
+    fn hash_vertices(&self, h: &mut blake3::Hasher) {
         h.update(&(self.vertices.len() as u32).to_le_bytes());
         for v in self.vertices.iter().flatten() {
             h.update(&v.to_le_bytes());
@@ -695,9 +744,11 @@ impl SourceMesh {
         for index in &self.contacts {
             h.update(&index.to_le_bytes());
         }
-        for color in &self.colors {
-            h.update(color);
-        }
+    }
+    pub fn hash_pigment(&self, h: &mut blake3::Hasher) {
+        h.update(self.colors.as_flattened());
+    }
+    fn hash_rest(&self, h: &mut blake3::Hasher) {
         for p in &self.rest {
             for v in p.position.into_iter().chain(p.stretch).chain([p.radius, p.roll_rad]) {
                 h.update(&v.to_le_bytes());

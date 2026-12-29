@@ -3,6 +3,12 @@
 
 use std::{collections::HashMap, sync::Arc};
 mod animation;
+/// Sample an authored clip at a specific time. Remove to restore activity motion.
+#[derive(Component, Clone, PartialEq, Debug)]
+pub struct RigPlayback {
+    pub name: String,
+    pub seconds: f32,
+}
 mod ground;
 pub use ground::{CreatureGround, GroundHit};
 mod rebuild;
@@ -201,6 +207,28 @@ pub(crate) struct PlacementPreview(pub std::sync::Arc<CreatureBlueprint>);
 type AnimatedEye<'a> =
     (&'a CreatureAttachmentMesh, &'a mut Eyelids, &'a mut Mesh3d, Option<&'a mut MeshMaterial3d<StandardMaterial>>);
 
+// Bound lids and catalog eyes take the same expression cues. An imported
+// pupil can only be replaced by a fully closed eye.
+fn eye_step(driver: &CreatureAnimationDriver, tier: RenderTier, imported: bool) -> u8 {
+    let mood = match driver.expression {
+        CreatureExpression::Pained => 4,
+        CreatureExpression::Tired => 3,
+        CreatureExpression::Happy => 2,
+        _ => 0,
+    };
+    if imported {
+        if driver.activity == AnimationActivity::Sleeping {
+            10
+        } else {
+            0
+        }
+    } else if tier == RenderTier::Far && driver.activity != AnimationActivity::Sleeping {
+        0
+    } else {
+        lid_step(driver.activity, driver.time_sec).max(mood)
+    }
+}
+
 fn animate_eyes(
     roots: Query<
         (&CreatureBlueprintComponent, &CreatureAnimationDriver, &CreatureVisualRig, Option<&PlacementPreview>),
@@ -217,25 +245,7 @@ fn animate_eyes(
         if bp.dirty {
             continue;
         }
-        let mood = match driver.expression {
-            CreatureExpression::Pained => 4,
-            CreatureExpression::Tired => 3,
-            CreatureExpression::Happy => 2,
-            _ => 0,
-        };
-        // Imported eyes have their own iris and pupil. Only substitute
-        // a fully closed lid, never a partially open catalog eye.
-        let step = if lids.imported {
-            if driver.activity == AnimationActivity::Sleeping {
-                10
-            } else {
-                0
-            }
-        } else if rig.tier == RenderTier::Far && driver.activity != AnimationActivity::Sleeping {
-            0
-        } else {
-            lid_step(driver.activity, driver.time_sec).max(mood)
-        };
+        let step = eye_step(driver, rig.tier, lids.imported);
         if step == lids.step {
             continue;
         }

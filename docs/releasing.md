@@ -1,7 +1,7 @@
 # Releasing the three Ferracotta crates
 
-Use this repository for crates.io releases. The two crates bundled with
-A-Life are private copies with registry publication disabled.
+Publish all three crates to crates.io from this repository only. Keep
+registry publication disabled in private copies embedded in other projects.
 
 ## Check a candidate without publishing
 

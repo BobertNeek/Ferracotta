@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "regenerate": true,
+  "operations": [
+    {"op": "rig", "edit": {"op": "hold", "name": "Clip 1", "bone": "Joint.02", "branch": true}}
+  ]
+}

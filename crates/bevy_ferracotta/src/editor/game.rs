@@ -1,5 +1,5 @@
-//! A host owns the template, the editing session and the final save. There
-//! are no native dialogs, dropped documents or library writes on this path.
+//! The host owns each session and the final save. Games may opt in to
+//! editable PNG cards. The player's library stays outside the session.
 use super::*;
 use bevy::camera::visibility::{RenderLayers, VisibilitySystems};
 use ferracotta_core::{PartBlueprint, PartCategory, PartDescriptor};
@@ -169,7 +169,22 @@ impl StudioTemplate {
 
     /// Install after DefaultPlugins. No camera, stage or document is opened
     /// until the host calls [StudioSession::open] or [StudioSession::edit].
-    pub fn install(mut self, app: &mut App) -> Result<(), String> {
+    pub fn install(self, app: &mut App) -> Result<(), String> {
+        self.install_editor(app, false)
+    }
+
+    /// Enable editable PNG card dialogs and drops in an unrestricted editor.
+    /// Opening a card replaces the draft, with undo. Only the host applies an
+    /// accepted result. No model converters or personal libraries are enabled.
+    pub fn install_with_cards(self, app: &mut App) -> Result<(), String> {
+        let r = &self.rules;
+        if !r.build || !r.forms || !r.paint || !r.builtin_parts || r.part_ids.is_some() || r.palette.is_some() {
+            return Err("Creature cards require full building, painting, forms and the built-in catalog".into());
+        }
+        self.install_editor(app, true)
+    }
+
+    fn install_editor(mut self, app: &mut App, cards: bool) -> Result<(), String> {
         if app.is_plugin_added::<FerracottaEditorPlugin>() {
             return Err("Install one StudioTemplate instead of the standalone editor plugin".into());
         }
@@ -182,7 +197,9 @@ impl StudioTemplate {
             }
         });
         starter.validate().map_err(|e| e.to_string())?;
-        let menu = Arc::new(Menu::new(self.rules, self.parts, app.world().get_resource::<CreaturePartRegistry>())?);
+        let mut menu = Menu::new(self.rules, self.parts, app.world().get_resource::<CreaturePartRegistry>())?;
+        menu.cards = cards;
+        let menu = Arc::new(menu);
         if !app.world().contains_resource::<Assets<Shader>>() {
             return Err("Install DefaultPlugins before the game editor".into());
         }
@@ -226,6 +243,7 @@ pub(super) struct Slot {
 
 pub(super) struct Menu {
     pub rules: StudioRules,
+    pub cards: bool,
     pub slots: BTreeMap<String, Slot>,
 }
 
@@ -275,11 +293,11 @@ impl Menu {
                 return Err("Duplicate .fpart recipe in template".into());
             }
         }
-        Ok(Self { rules, slots })
+        Ok(Self { rules, slots, cards: false })
     }
 
-    /// The toolbar and all keyboard shortcuts share this allowlist. File
-    /// operations, breeding and other ways to replace an actor are never exposed.
+    /// Toolbar and shortcuts share this allowlist. Only an explicit host
+    /// opt-in permits the two card operations on the editable draft.
     pub(super) fn allows(&self, action: &StudioAction) -> bool {
         use tools::Command as C;
         use StudioAction::*;
@@ -308,11 +326,15 @@ impl Menu {
             | AdjustBellyPatch(_) => self.rules.paint && self.rules.palette.is_none(),
             ToggleTurntableSpin | TogglePause => true,
             SetActivity(..) => self.rules.test_drive,
-            AutoGenAllForms | MutateSlight => false,
+            AutoGenAllForms => self.rules.forms && self.rules.build,
+            MutateSlight => false,
             Tool(cmd) => match cmd {
+                C::File(tools::FileAction::Open | tools::FileAction::Card) => self.cards,
+                C::PromptAutoGen | C::CancelAutoGen => self.rules.forms && self.rules.build,
                 C::Finish(_) | C::Frame | C::Zoom(_) | C::QuickHelp => true,
                 C::Light => self.rules.lighting,
-                C::Edit(_)
+                C::Rig(_)
+                | C::Edit(_)
                 | C::TogglePair
                 | C::ToggleExtras
                 | C::Drag(_)
@@ -409,6 +431,9 @@ pub(super) fn active(session: Option<Res<StudioSession>>) -> bool {
 pub(super) fn standalone(session: Option<Res<StudioSession>>) -> bool {
     session.is_none()
 }
+pub(super) fn file_access(session: Option<Res<StudioSession>>) -> bool {
+    session.is_none_or(|s| s.menu.cards)
+}
 
 pub(super) fn install(app: &mut App) {
     use bevy::gizmos::AppGizmoBuilder;
@@ -498,6 +523,7 @@ fn isolate(
 fn finish(
     mut commands: Commands,
     mut session: ResMut<StudioSession>,
+    mut io: ResMut<files::Io>,
     workspace: Workspace,
     subject: Query<&CreatureBlueprintComponent, With<StudioCreatureRoot>>,
     roots: Query<Entity, With<Owned>>,
@@ -506,6 +532,10 @@ fn finish(
     let Some(accept) = session.exit.take().or(state.tools.finish.take()) else { return };
     let outcome = if accept {
         let Ok(component) = subject.single() else { return };
+        if io.busy() {
+            state.tools.notice = Some("Finish opening or saving the card before accepting changes".into());
+            return;
+        }
         bank.store_current(&component.blueprint);
         let bp = if session.had_forms || session.menu.rules.forms { bank.pack_for_save() } else { bank.female.clone() };
         if let Err(e) = bp.validate() {
@@ -521,6 +551,8 @@ fn finish(
     }
     session.result = Some(outcome);
     session.running = false;
+    // A pending dialog or decoder must never open a card in the next session.
+    *io = default();
     // No previous player's history, in-flight tool or document survives.
     bank.load_from_blueprint(session.starter.clone());
     *state = StudioState::initial(PathBuf::new());

@@ -38,6 +38,7 @@ pub(super) enum FileAction {
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Command {
+    Rig(rigging::Action),
     Edit(Tool),
     Drag(DragMode),
     Zoom(f32),
@@ -82,6 +83,7 @@ pub(super) enum Command {
     Home,
 }
 pub(super) struct Tools {
+    pub rig: rigging::Workspace,
     pub edit: Tool,
     pub modifier: Option<DragMode>,
     pub zoom: f32,
@@ -144,6 +146,7 @@ impl Default for Tools {
     fn default() -> Self {
         Self {
             edit: Tool::Move,
+            rig: default(),
             modifier: None,
             zoom: 0.,
             sprint: false,
@@ -233,6 +236,7 @@ pub(super) fn apply(
     use self::Command::*;
     let t = &mut state.tools;
     match cmd {
+        Rig(a) => rigging::action(a, state, history, bp, driver),
         Edit(mode) => {
             let selected = state
                 .selected_attachment
@@ -329,8 +333,19 @@ pub(super) fn apply(
             };
             history.push(bp.blueprint.clone());
             state.breed_counter = state.breed_counter.wrapping_add(1);
-            let child =
-                crossover_and_mutate(a, b, state.breed_counter.wrapping_mul(0x9e3779b9), BreedingConfig::default());
+            let seed = state.breed_counter.wrapping_mul(0x9e3779b9);
+            let child = ferracotta_core::genetics::crossover_family(a, b, seed, BreedingConfig::default());
+            use ferracotta_core::rig::{inheritance, Inheritance};
+            t.notice = inheritance(a, b).map(|kind| match kind {
+                Inheritance::Single => "One parent supplied the custom joints and clay.".into(),
+                Inheritance::Compatible => {
+                    "Blended both shapes and joints. Finishes and clips come from one parent.".into()
+                }
+                Inheritance::Shared { joints } => {
+                    format!("One parent's shape. Shared bends at {joints} joints and colour where the clay matches.")
+                }
+                Inheritance::Distinct => "Different anatomy. One parent supplied the shape, joints and clips.".into(),
+            });
             bank.load_from_blueprint(child);
             bp.blueprint = bank.female.clone();
             bp.mark_dirty();

@@ -64,7 +64,15 @@ Use the default template by calling `StudioTemplate::default().install(app)?`. F
 
 ## Pick exactly what players can change
 
-Every file is optional. An empty folder gives you the kiln theme. In a template, the editor never offers personal libraries, starters, model import, breeding, export, desktop dialogs or file drops. The game supplies the starter and decides where results go.
+Every file is optional. An empty folder gives you the kiln theme. With `template.install(app)?`, the game supplies the starter and decides where results go. Players have no file dialogs, drops, library access, model conversion or breeding controls.
+
+### Exchange editable cards
+
+Call `template.install_with_cards(app)?` to let players open, drop and save Ferracotta PNG cards. This requires the full catalog, building, painting and life stages. A template with a part list or a restricted palette cannot enable it. The host chooses this in Rust. A template folder cannot switch it on.
+
+The folder icon opens a card. The upward arrow writes the five forms to a file. An imported card takes the place of the draft at the current age. Undo brings back the previous family. A load that finishes after another edit leaves that edit intact. Cancelling the session discards the draft. A file the player already exported remains on disk.
+
+### Template files
 
 | File | What it changes |
 | --- | --- |
@@ -166,4 +174,4 @@ A game that bundles assets can set `template.starter`, `template.parts`, `templa
 
 The editor targets the primary desktop window. It creates a camera, lights, stage, controls and an editable actor when the game opens a session. Those entities are removed when the session ends. Give your game's own UI an explicit camera target or mark its camera with `IsDefaultUiCamera`. Hide gameplay HUD elements that would compete with the full-screen editor. The example uses one window.
 
-For an authoring tool with a personal library, open/save dialogs and Blender conversion, use `FerracottaEditorPlugin` directly in a dedicated app. The game template API deliberately keeps those tools outside the player menu.
+For an authoring tool with a personal library, general file dialogs and Blender conversion, use `FerracottaEditorPlugin` directly in a dedicated app.
