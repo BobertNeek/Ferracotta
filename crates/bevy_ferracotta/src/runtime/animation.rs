@@ -2,52 +2,7 @@
 //! immutable through locomotion, including the geometry of moving hands.
 use super::*;
 
-fn expression(
-    tf: &mut Transform,
-    part: &ferracotta_core::ModularAttachment,
-    mirrored: bool,
-    driver: &CreatureAnimationDriver,
-    sleep: f32,
-) {
-    let t = driver.time_sec;
-    let side = if mirrored { -1. } else { 1. };
-    if sleep > 0. {
-        tf.rotation =
-            Quat::from_array(ferracotta_core::ik::sleep_rotation(part, tf.translation.x, sleep)) * tf.rotation;
-    }
-    match part.role {
-        PartRole::HearingOrgan => {
-            let mood = match driver.expression {
-                CreatureExpression::Afraid | CreatureExpression::Pained => 0.52,
-                CreatureExpression::Tired => 0.26,
-                CreatureExpression::Curious => -0.22,
-                CreatureExpression::Happy => -0.10,
-                _ => 0.,
-            };
-            let flick = (t * 2.15 + side * 0.73).sin().max(0.).powi(34);
-            let relax = if driver.activity == AnimationActivity::Sleeping { 0.6 } else { 0. };
-            tf.rotate_local_x(mood + relax + 0.04 * (t * 3.1).sin() + 0.16 * flick);
-            tf.rotate_local_z(side * (0.04 * (t * 2.1 + side).sin() + 0.12 * flick + mood * 0.6));
-        }
-        PartRole::VisionOrgan => {
-            let tilt = match driver.expression {
-                CreatureExpression::Afraid => 0.16,
-                CreatureExpression::Pained => -0.15,
-                CreatureExpression::Curious => 0.06 + side * 0.08,
-                CreatureExpression::Happy => 0.10,
-                _ => 0.,
-            };
-            tf.rotate_local_z(tilt * side);
-            tf.rotate_local_y(driver.gaze.x.clamp(-1., 1.) * 0.12);
-            tf.rotate_local_x(driver.gaze.y.clamp(-1., 1.) * 0.08);
-        }
-        PartRole::WingOrFin => {
-            tf.rotate_local_z(side * (t * 3.5).sin() * 0.084 * (1. - sleep));
-        }
-        PartRole::ChemicalSensor => tf.translation.y += 0.0018 * (t * 8.2).sin(),
-        _ => {}
-    }
-}
+use super::face::{apply_jaw_hinge, jaw_angle, pose_part};
 
 fn reach(bp: &CreatureBlueprint, pose: &mut SolvedCreaturePose, driver: &CreatureAnimationDriver) {
     let Some(target) = driver.target.filter(|p| p.is_finite()) else { return };
@@ -120,6 +75,8 @@ pub(super) fn animate_creatures(
         if bp.dirty {
             continue;
         }
+        rig.advance_expression(&driver);
+        let transition = rig.prior_expression(&driver);
         // Paused previews and newly spawned sleepers must show the complete pose.
         let step = rig.since_pose / 0.72;
         rig.sleep = if driver.paused || rig.last_driver.is_none() {
@@ -134,7 +91,7 @@ pub(super) fn animate_creatures(
         // Feet, keyed animation and the GPU use a single pose, even when paused.
         let body = rig.parts.get(&PartKey::Body).and_then(|piece| piece.skin.as_ref());
         let palette = body.zip(bp.design.rig.as_deref()).map(|(skin, authored)| {
-            let lids = eye_step(&driver, rig.tier, false);
+            let lids = rig.lid_position(&driver);
             skin.authored_palette(authored, &driver, playback, lids)
         });
         let mut pose = ferracotta_core::ik::solve_with_skin(
@@ -181,50 +138,38 @@ pub(super) fn animate_creatures(
             }
             let (PartKey::Part(id, mirrored) | PartKey::Jaw(id, mirrored)) = *key else { continue };
             let Some(att) = bp.attachments.iter().find(|a| a.id == id) else { continue };
-            let mut tf = base_pose(piece, bp, &pose, &rig.spine, att, mirrored);
-            expression(&mut tf, att, mirrored, &driver, sleep);
-            if matches!(key, PartKey::Jaw(..)) {
-                let t = driver.time_sec;
-                let jaw = match driver.activity {
-                    AnimationActivity::Signaling => 0.30 + 0.19 * (t * 13.0).sin(),
-                    AnimationActivity::Interacting => 0.21 + 0.20 * (t * 9.6).sin(),
-                    AnimationActivity::Afraid | AnimationActivity::Hurt => 0.33,
-                    AnimationActivity::Moving => 0.08 + 0.16 * driver.speed.clamp(0., 1.) + 0.07 * (t * 8.5).cos(),
-                    AnimationActivity::Sleeping => 0.06 + 0.05 * (t * 2.2).cos(),
-                    _ => match driver.expression {
-                        CreatureExpression::Happy => 0.29,
-                        CreatureExpression::Hungry => 0.16 + 0.115 * (t * 5.3).sin(),
-                        CreatureExpression::Afraid | CreatureExpression::Pained => 0.42,
-                        _ => 0.017 * (1. + (t * 2.4).sin()),
-                    },
-                };
-                apply_jaw_hinge(&mut tf, &att.part_id, jaw);
-            }
-            // Pieces share the visual root. Compose each ancestor's animation
-            // around its posed socket, inside out, independent of map iteration order.
-            // The base pose already includes limb IK and breathing.
-            let mut child = att;
-            let mut side = mirrored;
-            while let ferracotta_core::AttachmentAnchor::PartSurface { parent_attachment_id, .. } = child.anchor {
-                let Some(parent) = bp.attachments.iter().find(|a| a.id == parent_attachment_id) else { break };
-                let Some(parent_piece) = rig.parts.get(&PartKey::Part(parent.id, side)).or_else(|| {
-                    side = !side;
-                    rig.parts.get(&PartKey::Part(parent.id, side))
-                }) else {
-                    break;
-                }; // welded parents already follow the skin
-                let base = base_pose(parent_piece, bp, &pose, &rig.spine, parent, side);
-                let mut animated = base;
-                expression(&mut animated, parent, side, &driver, sleep);
-                if animated != base {
-                    let delta = animated.rotation * base.rotation.inverse();
-                    tf.translation = animated.translation + delta * (tf.translation - base.translation);
-                    tf.rotation = delta * tf.rotation;
+            let base = base_pose(piece, bp, &pose, &rig.spine, att, mirrored);
+            let sample = |d: &CreatureAnimationDriver| {
+                let mut tf = pose_part(base, att, mirrored, d, sleep, bp, |parent, mut side| {
+                    let parent_piece = rig.parts.get(&PartKey::Part(parent.id, side)).or_else(|| {
+                        side = !side;
+                        rig.parts.get(&PartKey::Part(parent.id, side))
+                    })?; // Welded parents already follow the skin.
+                    Some((base_pose(parent_piece, bp, &pose, &rig.spine, parent, side), side))
+                });
+                if matches!(key, PartKey::Jaw(..)) {
+                    apply_jaw_hinge(&mut tf, &att.part_id, jaw_angle(d));
                 }
-                child = parent;
+                tf
+            };
+            let mut tf = sample(&driver);
+            if let Some((prior, t)) = &transition {
+                let old = sample(prior);
+                tf.rotation = old.rotation.slerp(tf.rotation, *t);
+                tf.translation = old.translation.lerp(tf.translation, *t);
+                tf.scale = old.scale.lerp(tf.scale, *t);
             }
             if let Ok(mut actual) = transforms.get_mut(piece.entity) {
                 actual.set_if_neq(tf);
+            }
+            if let Some((corner, curve)) = piece.lip {
+                let mut y = curve.lift(&driver);
+                if let Some((old, t)) = &transition {
+                    y = curve.lift(old).lerp(y, *t);
+                }
+                if let Ok(mut local) = transforms.get_mut(corner) {
+                    local.set_if_neq(Transform::from_xyz(0., y, 0.));
+                }
             }
         }
         rig.last_pose = Some(pose);
@@ -254,15 +199,6 @@ fn base_pose(
         }
     }
     tf
-}
-
-fn apply_jaw_hinge(tf: &mut Transform, part_id: &str, jaw: f32) {
-    let companion_muzzle = matches!(part_id, "mouth-kit" | "mouth-whisker" | "mouth-skipper");
-    let angle = if companion_muzzle { jaw * 0.55 } else { jaw };
-    let pivot = Vec3::new(0., -0.028, if companion_muzzle { -0.075 } else { 0.012 }) * tf.scale;
-    let r = Quat::from_rotation_x(angle);
-    tf.translation += tf.rotation * (pivot - r * pivot);
-    tf.rotation *= r;
 }
 
 #[cfg(test)]

@@ -4,6 +4,8 @@ use crate::{math::*, BakedMesh, BlueprintError, CoatAppearance, SpineNode, Surfa
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+mod sample_colors;
+
 pub const MAX_STAMPS: usize = 1024;
 pub const MAX_SOURCE_VERTICES: usize = 120_000;
 

@@ -460,6 +460,41 @@ pub fn spine(bp: &mut CreatureBlueprint, idx: Option<usize>, adding: bool, front
     Ok(k.min(last))
 }
 
+// Keep a jaw seated on the curved chin without pointing its bite at the
+// ground. Resolve the actual contact (including parent scale and rotation),
+// not the ray or the radial direction from the nearest vertebra. Keep a
+// little of the face slope and ease out at the sides and under the chin.
+fn bite_pitch(bp: &CreatureBlueprint, part: &ModularAttachment) -> f32 {
+    if part.role != crate::PartRole::Mouth
+        || part.design.source.is_some()
+        || part.uses_dorsal_frame()
+        || crate::mesher::jaw_hinge(&part.part_id).is_none()
+        || bp.is_limb_mounted(part)
+        || matches!(part.anchor, AttachmentAnchor::BoneSocket { .. })
+    {
+        return 0.;
+    }
+    let sdf = crate::SpineSdf::from_blueprint(bp);
+    // Non-limb mounts only need the rest surface.
+    let points = crate::resolve_attachment_points(bp, &sdf, &Default::default(), part);
+    let Some(point) = points.first() else { return 0. };
+    let [_, y, z] = point.normal;
+    let front = ((-z - 0.30) / 0.30).clamp(0., 1.);
+    y.clamp(-1., 0.).asin() * 0.86 * front * front * (3. - 2. * front)
+}
+
+/// Move a part, preserving the user's pitch relative to the fitted bite.
+/// The correction is an ordinary editable rotation. Loading, rendering or
+/// exporting an existing card never silently reorients an authored jaw.
+pub fn reanchor(bp: &mut CreatureBlueprint, id: u32, anchor: AttachmentAnchor) -> Change<()> {
+    let index = bp.attachments.iter().position(|a| a.id == id).ok_or("Missing part")?;
+    let before = bite_pitch(bp, &bp.attachments[index]);
+    bp.attachments[index].anchor = anchor;
+    let after = bite_pitch(bp, &bp.attachments[index]);
+    bp.attachments[index].rotation_xyz[0] += after - before;
+    Ok(())
+}
+
 pub fn place(
     bp: &mut CreatureBlueprint,
     desc: &crate::PartDescriptor,
@@ -495,7 +530,7 @@ pub fn place(
         return Err("This creature already has 32 parts");
     }
     let id = bp.next_attachment_id();
-    bp.attachments.push(ModularAttachment {
+    let mut part = ModularAttachment {
         design: recipe.map_or_else(Default::default, |a| a.design.clone()),
         id,
         part_id: desc.id.clone(),
@@ -505,7 +540,12 @@ pub fn place(
         scale: desc.default_scale,
         rotation_xyz: recipe.map_or([0.; 3], |a| a.rotation_xyz),
         limb_chain: desc.default_limb_chain.clone(),
-    });
+    };
+    part.design.adapt_sample_colors();
+    if part.rotation_xyz[0] == 0. {
+        part.rotation_xyz[0] = bite_pitch(bp, &part);
+    }
+    bp.attachments.push(part);
     Ok(id)
 }
 pub fn tip_for(desc: &crate::PartDescriptor) -> Option<EndEffectorKind> {
@@ -525,6 +565,63 @@ pub fn tip_for(desc: &crate::PartDescriptor) -> Option<EndEffectorKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reattaching_a_jaw_preserves_edits_and_only_levels_the_forward_bite() {
+        let mut bp = CreatureBlueprint::preset_kilnivore();
+        let catalog = crate::PartCatalog::starter_library();
+        let desc = catalog.get("mouth-underbite").unwrap();
+        let face = |normal| AttachmentAnchor::Cage { u: 1., offset: [0., -0.3, -0.7], normal };
+        let slope = face([0., -1., -1.]);
+        let id = place(&mut bp, desc, None, slope.clone(), SymmetryMode::Centerline).unwrap();
+        let pitch = |bp: &CreatureBlueprint| bp.attachments.last().unwrap().rotation_xyz[0];
+        let fitted = pitch(&bp);
+        assert!((std::f32::consts::FRAC_PI_4 + fitted).abs() < 0.13);
+        bp.attachments.last_mut().unwrap().rotation_xyz[0] += 0.25;
+        for _ in 0..20 {
+            reanchor(&mut bp, id, face([0., 0., -1.])).unwrap();
+            assert!((pitch(&bp) - 0.25).abs() < 1e-5);
+            reanchor(&mut bp, id, slope.clone()).unwrap();
+            assert!((pitch(&bp) - fitted - 0.25).abs() < 1e-5);
+        }
+        let authored = bp.attachments.last().unwrap().clone();
+        place(&mut bp, desc, Some(&authored), slope.clone(), SymmetryMode::Centerline).unwrap();
+        assert_eq!(pitch(&bp), authored.rotation_xyz[0]);
+        for normal in [[0., -1., 0.], [0., -1., 1.], [0., 1., -1.]] {
+            place(&mut bp, desc, None, face(normal), SymmetryMode::Centerline).unwrap();
+            assert_eq!(pitch(&bp), 0.);
+        }
+        for id in ["nose-button", "eye-round", "mouth-proboscis", "mouth-mandibles"] {
+            place(&mut bp, catalog.get(id).unwrap(), None, slope.clone(), SymmetryMode::Single).unwrap();
+            assert_eq!(pitch(&bp), 0.);
+        }
+    }
+
+    #[test]
+    fn fitting_a_beak_uses_the_rotated_head_surface_instead_of_its_local_normal() {
+        let mut bp = CreatureBlueprint::preset_blank();
+        let catalog = crate::PartCatalog::starter_library();
+        let head = place(
+            &mut bp,
+            catalog.get("head-fox").unwrap(),
+            None,
+            AttachmentAnchor::Cage { u: 1., offset: [0.; 3], normal: [0., 0., -1.] },
+            SymmetryMode::Centerline,
+        )
+        .unwrap();
+        bp.attachments.last_mut().unwrap().rotation_xyz[0] = 0.52;
+        let anchor = AttachmentAnchor::PartSurface {
+            parent_attachment_id: head,
+            local_offset: [0., -0.03, 0.14],
+            local_normal: [0., 0., 1.],
+            parent_mirrored: false,
+            embed_depth: 0.01,
+        };
+        place(&mut bp, catalog.get("mouth-beak").unwrap(), None, anchor, SymmetryMode::Centerline).unwrap();
+        let tilt = bp.attachments.last().unwrap().rotation_xyz[0];
+        assert!((-0.52..-0.42).contains(&tilt), "tilt = {tilt}");
+    }
+
     fn mount(id: u32, index: u8) -> AttachmentAnchor {
         AttachmentAnchor::LimbJoint {
             parent_attachment_id: id,

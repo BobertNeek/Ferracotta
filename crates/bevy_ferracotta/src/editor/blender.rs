@@ -661,14 +661,26 @@ assert any('Walk' in a.name for a in bpy.data.actions)
 assert any('Greet' in a.name for a in bpy.data.actions)
 arm=next(o for o in parts if 'arm-' in o.name)
 joint=next(b for b in rig.pose.bones if 'arm-' in b.name and b.name.endswith('joint.0') and b.name.startswith(arm.name))
-def sample():
+def sample(piece):
     bpy.context.view_layer.update()
-    return [v.co.copy() for v in arm.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices]
-before=sample()
+    return [v.co.copy() for v in piece.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices]
+before=sample(arm)
 joint.rotation_mode='XYZ'
 joint.rotation_euler.x+=0.56
-after=sample()
+after=sample(arm)
 assert max((a-b).length for a,b in zip(before,after))>0.03
+# Opening a saved jaw should stretch the lining while its upper rim stays seated.
+jaw=next(o for o in parts if o.name.startswith('Jaw-'))
+hinge=next(b for b in rig.pose.bones if b.name.endswith('.jaw'))
+group=jaw.vertex_groups[hinge.name].index
+weights=[sum(g.weight for g in v.groups if g.group==group) for v in jaw.data.vertices]
+before=sample(jaw)
+hinge.rotation_mode='XYZ'
+hinge.rotation_euler.x+=0.26
+shift=[(a-b).length for a,b in zip(before,sample(jaw))]
+assert max(d for d,w in zip(shift,weights) if w==0)<1e-5
+assert max(d for d,w in zip(shift,weights) if 0.49<w<0.51)>0.001
+assert max(d for d,w in zip(shift,weights) if w==1)>0.01
 "#,
         &[&output],
     )

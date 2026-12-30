@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::runtime::LidPose;
 use bevy::{
     asset::RenderAssetUsages,
     mesh::{Indices, PrimitiveTopology},
@@ -153,7 +154,7 @@ pub struct CreatureMeshCache {
     fitting: HashMap<Key, bevy::tasks::Task<FittedMeshes>>,
     bodies: HashMap<Key, Handle<Mesh>>,
     parts: HashMap<Key, Handle<Mesh>>,
-    lids: HashMap<Key, Handle<Mesh>>,
+    lids: HashMap<(Key, AssetId<Mesh>), Handle<Mesh>>,
     limbs: HashMap<Key, Handle<Mesh>>,
     jobs: HashMap<Key, bevy::tasks::Task<BakedMesh>>,
     pub field_bakes: u64,
@@ -214,68 +215,8 @@ fn remember<K: std::hash::Hash + Eq, V>(map: &mut HashMap<K, V>, key: K, value: 
     map.insert(key, value);
 }
 
-fn inward_socket(att: &ferracotta_core::ModularAttachment) -> bool {
-    // The visible side of an imported socket can face local -Z.
-    att.design.source.is_some()
-        && matches!(
-            att.anchor,
-            ferracotta_core::AttachmentAnchor::PartSurface { local_offset, local_normal, .. }
-                if ferracotta_core::math::dot(local_offset, local_normal) < 0.
-        )
-}
-
-pub(crate) fn bake_lid(att: &ferracotta_core::ModularAttachment, coat: CoatAppearance, step: u8) -> Option<BakedMesh> {
-    let Some(src) = &att.design.source else {
-        return ferracotta_core::mesher::bake_lidded_eye(&att.part_id, &coat, f32::from(step) / 10.);
-    };
-    // The cover replaces the eye. Keep its bind surface and bounds intact so
-    // both meshes undergo exactly the same deformation and reflection.
-    let mut lid = src.bake(&[], &coat);
-    if lid.is_empty() {
-        return None;
-    }
-    let [r, g, b] = ferracotta_core::math::rgb_u8_to_srgb_f32(coat.primary_rgb);
-    lid.colors.fill([r, g, b, 1.]);
-
-    // Fit the crease to the eye's slant in the local XY plane. Measure height
-    // after removing that slope so a thin diagonal eye stays thin.
-    let lo = Vec3::from_array(lid.bounds_min);
-    let span = Vec3::from_array(lid.bounds_max) - lo;
-    let center = lo + 0.5 * span;
-    let moments: Vec2 = lid
-        .positions
-        .iter()
-        .map(|&p| {
-            let d = Vec3::from_array(p) - center;
-            d.xy() * d.x
-        })
-        .sum();
-    let slope = moments.y / moments.x.max(1e-12);
-    let height = |p: [f32; 3]| p[1] - slope * (p[0] - center.x);
-    let (bottom, top) = lid
-        .positions
-        .iter()
-        .copied()
-        .map(height)
-        .fold((f32::INFINITY, f32::NEG_INFINITY), |(min, max), y| (min.min(y), max.max(y)));
-
-    // Interpolate coordinates across triangles so even coarse sculpts get a
-    // continuous line. Flat imports have no back half to mask out.
-    let inward = inward_socket(att);
-    for (&p, uv) in lid.positions.iter().zip(&mut lid.uvs) {
-        let front = if span.z < 1e-6 {
-            1.
-        } else if inward {
-            (lid.bounds_max[2] - p[2]) / span.z
-        } else {
-            (p[2] - lo.z) / span.z
-        };
-        let x = 2. * (p[0] - center.x) / span.x.max(1e-6);
-        let y = (height(p) - bottom) / (top - bottom).max(1e-6);
-        *uv = [front, y + 0.09 * (1. - x * x)];
-    }
-    Some(lid)
-}
+mod eyelids;
+pub(crate) use eyelids::{bake_lid, inward_socket, shade_lid};
 
 impl CreatureMeshCache {
     pub fn get_or_bake_body(
@@ -473,7 +414,8 @@ impl CreatureMeshCache {
             digest.update(&a.id.to_le_bytes()).update(&[coat.surface as u8]);
             bp.design.hash_paint(&mut digest);
         }
-        digest.update(&[role as u8]);
+        let curve = source.and_then(|(a, _)| crate::runtime::face::LipCurve::for_part(a));
+        digest.update(&[role as u8, curve.is_some() as u8]);
         let key = *digest.finalize().as_bytes();
         if let Some(m) = self.parts.get(&key) {
             return m.clone();
@@ -495,12 +437,16 @@ impl CreatureMeshCache {
         if mirrored {
             baked = mirror_baked_mesh_x(&baked);
         }
-        let mesh = if let Some((a, bp)) = painted {
-            let masks = bp.design.paint_target(&mut baked, Some((a.id, mirrored)));
-            painted_mesh(baked_mesh_to_bevy_mesh(&baked), &baked, &masks, coat.surface)
+        let masks = painted.map(|(a, bp)| bp.design.paint_target(&mut baked, Some((a.id, mirrored))));
+        let mut mesh = if let Some(curve) = curve {
+            curve.bind(&mut baked, false);
+            baked_skin_to_mesh(&baked)
         } else {
             baked_mesh_to_bevy_mesh(&baked)
         };
+        if let Some(masks) = masks {
+            mesh = painted_mesh(mesh, &baked, &masks, coat.surface);
+        }
         let handle = meshes.add(mesh);
         remember(&mut self.parts, key, handle.clone(), 192);
         handle
@@ -521,10 +467,13 @@ impl CreatureMeshCache {
         }
         let mut baked = ferracotta_core::mesher::bake_jaw(&att.part_id, coat)?;
         att.design.deform(&mut baked);
+        if let Some(curve) = crate::runtime::face::LipCurve::for_part(att) {
+            curve.bind(&mut baked, true);
+        }
         if mirrored {
             baked = mirror_baked_mesh_x(&baked);
         }
-        let handle = meshes.add(baked_mesh_to_bevy_mesh(&baked));
+        let handle = meshes.add(baked_skin_to_mesh(&baked));
         remember(&mut self.parts, key, handle.clone(), 192);
         Some(handle)
     }
@@ -533,22 +482,37 @@ impl CreatureMeshCache {
         &mut self,
         att: &ferracotta_core::ModularAttachment,
         mirrored: bool,
-        coat: &CoatAppearance,
-        step: u8,
+        bp: &CreatureBlueprint,
+        pose: LidPose,
+        open: &Handle<Mesh>,
         meshes: &mut Assets<Mesh>,
     ) -> Option<Handle<Mesh>> {
-        let coat = if att.design.source.is_some() { *coat } else { att.coat(coat) };
+        let coat = if att.design.source.is_some() { bp.eyelid_coat(att) } else { bp.attachment_coat(att) };
         let mut h = part_key(&att.part_id, att.role, &coat, mirrored, &att.design);
         let inward = inward_socket(att);
-        h.update(&[step, inward as u8]);
-        let key = *h.finalize().as_bytes();
+        let step = pose.step;
+        h.update(&[step, pose.smiling as u8, inward as u8]);
+        let key = (*h.finalize().as_bytes(), open.id());
         if let Some(m) = self.lids.get(&key) {
             return Some(m.clone());
         }
         let mut baked = bake_lid(att, coat, step)?;
-        att.design.deform(&mut baked);
-        if mirrored {
-            baked = mirror_baked_mesh_x(&baked);
+        if let Some(src) = att.design.source.as_ref().filter(|_| step < 10) {
+            let mut eye = att.design.bake_sculpt(src, &bp.attachment_coat(att), &bp.design.style);
+            att.design.deform(&mut eye);
+            if mirrored {
+                eye = mirror_baked_mesh_x(&eye);
+            }
+            if bp.design.stamp_count() > 0 {
+                bp.design.paint_target(&mut eye, Some((att.id, mirrored)));
+            }
+            shade_lid(&baked, &mut eye, pose);
+            baked = eye;
+        } else {
+            att.design.deform(&mut baked);
+            if mirrored {
+                baked = mirror_baked_mesh_x(&baked);
+            }
         }
         let mesh = meshes.add(baked_mesh_to_bevy_mesh(&baked));
         remember(&mut self.lids, key, mesh.clone(), 128);

@@ -161,6 +161,63 @@ fn dropping_each_eye_on_the_other_side_reverses_the_pair_only_in_symmetry_mode()
 }
 
 #[test]
+fn deleted_jaw_drops_level_on_the_chin_and_roundtrips_its_preview() {
+    use crate::runtime::PlacementPreview;
+    use ferracotta_core::PartRole;
+    let (mut app, win, actor, _) = pointer_fixture();
+    app.add_message::<bevy::input::keyboard::KeyboardInput>();
+    let w = app.world_mut();
+    let original = CreatureBlueprint::preset_kilnivore();
+    w.resource_mut::<StudioFormBank>().load_from_blueprint(original.clone());
+    w.get_mut::<CreatureBlueprintComponent>(actor).unwrap().blueprint = original.clone();
+    let keys = w.register_system(handle_keyboard_shortcuts);
+    let viewport = w.register_system(handle_viewport_sculpt_and_snap);
+    let preview = w.register_system(placement::present);
+    let jaw = original.attachments.iter().find(|a| a.role == PartRole::Mouth).unwrap();
+    w.resource_mut::<StudioState>().selected_attachment = Some(jaw.id);
+    w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Delete);
+    w.run_system(keys).unwrap();
+    w.resource_mut::<ButtonInput<KeyCode>>().reset(KeyCode::Delete);
+    let without = w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.clone();
+    assert!(!without.attachments.iter().any(|a| a.role == PartRole::Mouth));
+
+    // Project a real chin contact into the viewport. Releasing from the
+    // palette must use the same correction seen while hovering.
+    let sdf = SpineSdf::from_blueprint(&without);
+    let driver = w.get::<CreatureAnimationDriver>(actor).unwrap();
+    let pose = solve_creature_pose(&without, driver.activity, driver.time_sec, driver.speed, 0.);
+    let chin = sdf.resolve_anchor(
+        &AttachmentAnchor::SdfSurface { spine_segment: 3, t: 1., radial_dir: [0., -0.57, -1.], embed_depth: 0. },
+        SymmetryMode::Centerline,
+    )[0];
+    let world = crate::runtime::visual_transform(driver, &pose).transform_point(Vec3::from_array(chin.position));
+    let (camera, view) = w.query_filtered::<(&Camera, &GlobalTransform), With<StudioCamera>>().single(w).unwrap();
+    let cursor = camera.world_to_viewport(view, world).unwrap();
+    let mut state = w.resource_mut::<StudioState>();
+    state.placing_part_id = Some(jaw.part_id.clone());
+    state.tools.palette_start = Some(Vec2::splat(100.));
+    state.tools.pair = true;
+    pointer(w, win, cursor, true);
+    w.run_system(viewport).unwrap();
+    w.run_system(preview).unwrap();
+    let draft = w.get::<PlacementPreview>(actor).unwrap().0.clone();
+    let placed = draft.attachments.last().unwrap();
+    let contact = sdf.resolve_anchor_scaled(&placed.anchor, placed.symmetry, placed.scale)[0];
+    let tf = crate::runtime::attachment_transform(placed, contact.position, contact.normal, false);
+    assert!(contact.normal[1] < -0.30, "expected a steep chin, got {contact:?}");
+    assert!((tf.rotation * Vec3::Z).y.abs() < 0.14, "bite points down: {tf:?}");
+    pointer(w, win, cursor, false);
+    w.run_system(viewport).unwrap();
+    w.run_system(preview).unwrap();
+    let actual = &w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint;
+    assert_eq!(actual, draft.as_ref());
+    assert_eq!(decode_card(&encode_card(actual).unwrap()).unwrap(), *actual);
+    let mut history = w.resource_mut::<StudioHistory>();
+    assert_eq!(history.undo((*draft).clone()).unwrap(), without);
+    assert_eq!(history.undo(without).unwrap(), original);
+}
+
+#[test]
 fn palette_release_on_body_places_exactly_one_part_and_honors_single_side() {
     let (mut app, win, actor, _) = pointer_fixture();
     let w = app.world_mut();

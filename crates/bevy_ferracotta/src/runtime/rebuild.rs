@@ -175,12 +175,46 @@ impl Baker<'_, '_> {
             entity: e.id(),
             mesh: None,
             skin: None,
+            lip: None,
             shells: Vec::new(),
             rest: Transform::default(),
             follow: None,
             style: None,
             mounted: false,
             scene,
+        }
+    }
+
+    // Use the existing jaw and muzzle transforms as joints. A soft lip also
+    // gets a child for its curve. All fur layers follow the same palette.
+    fn bind_lips(&mut self, piece: &mut Piece, curve: Option<face::LipCurve>, upper: Option<&Piece>) {
+        if curve.is_none() && upper.is_none() && piece.lip.is_none() {
+            return;
+        }
+        let mut joints = vec![piece.entity];
+        if let Some(upper) = upper {
+            joints.push(upper.entity);
+        }
+        if let Some(curve) = curve {
+            let corner = piece
+                .lip
+                .map(|(e, _)| e)
+                .unwrap_or_else(|| self.commands.spawn((Transform::IDENTITY, ChildOf(piece.entity))).id());
+            piece.lip = Some((corner, curve));
+            joints.push(corner);
+            if let Some((other, _)) = upper.and_then(|p| p.lip) {
+                joints.push(other);
+            }
+        } else if let Some((corner, _)) = piece.lip.take() {
+            self.commands.entity(corner).despawn();
+        }
+        let skin = (joints.len() > 1).then(|| self.binds.skin(joints, &mut self.bind_assets));
+        for e in std::iter::once(piece.entity).chain(piece.shells.iter().copied()) {
+            if let Some(skin) = &skin {
+                self.commands.entity(e).insert(skin.clone());
+            } else {
+                self.commands.entity(e).remove::<bevy::mesh::skinning::SkinnedMesh>();
+            }
         }
     }
 
@@ -444,7 +478,7 @@ pub(super) fn sync_creature_blueprints(
 
         for att in &bp.attachments {
             let id = &att.part_id;
-            let coat = att.coat(&bp.coat);
+            let coat = bp.attachment_coat(att);
             let (finish, grows) = bake.finish(att, &coat);
             if bp.design.region(att).is_some() {
                 if let (Some(mesh), Some(skin)) = (regions.remove(&Some(att.id)), shared.as_ref()) {
@@ -546,6 +580,8 @@ pub(super) fn sync_creature_blueprints(
                         fur.clone()
                     };
                     bake.install(&mut piece, mesh.clone(), finish.clone(), fur, tier.layers() / 2, instanced);
+                    let curve = face::LipCurve::for_part(att);
+                    bake.bind_lips(&mut piece, curve, None);
                     if att.role == PartRole::Mouth && att.design.source.is_none() {
                         if let Some(mesh) = bake.cache.jaw(att, mirrored, &coat, &mut bake.meshes) {
                             let key = PartKey::Jaw(att.id, mirrored);
@@ -554,6 +590,7 @@ pub(super) fn sync_creature_blueprints(
                             jaw.follow = piece.follow;
                             jaw.mounted = mounted;
                             bake.install(&mut jaw, mesh, finish.clone(), None, 0, instanced);
+                            bake.bind_lips(&mut jaw, curve, Some(&piece));
                             parts.insert(key, jaw);
                         }
                     }
@@ -573,7 +610,7 @@ pub(super) fn sync_creature_blueprints(
                                 "eye-round" | "eye-slit" | "eye-wide" | "eye-cyclops" | "eye-ember" | "eye-dewdrop"
                             )
                         {
-                            entity.insert(Eyelids { owner, open: mesh, imported, step: 0 });
+                            entity.insert(Eyelids { owner, open: mesh, imported, pose: default() });
                         } else {
                             entity.remove::<Eyelids>();
                         }
@@ -596,6 +633,7 @@ pub(super) fn sync_creature_blueprints(
             previewing: preview.is_some(),
             last_digest: digest,
             last_driver: None,
+            expression_change: None,
             had_ground: false,
             since_pose: 0.,
             sleep: 0.,

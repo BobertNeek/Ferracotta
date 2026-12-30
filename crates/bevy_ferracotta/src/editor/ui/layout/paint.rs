@@ -269,7 +269,7 @@ pub(super) fn paint(l: &mut Rail, y: f32, state: &StudioState, bp: &CreatureBlue
     let t = &state.tools;
     let k = &t.kit;
     let part = bp.attachments.iter().find(|a| Some(a.id) == state.selected_attachment && t.part_paint);
-    let coat = part.map_or(bp.coat, |a| a.design.coat(&bp.coat));
+    let coat = part.map_or(bp.coat, |a| bp.attachment_coat(a));
     let style = &bp.design.style;
     let top = y - 12.;
     l.panel(16., top, 292., 552.);

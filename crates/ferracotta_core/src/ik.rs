@@ -46,7 +46,7 @@ pub struct SolvedLimbPose {
     pub joints: Vec<[f32; 3]>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct SolvedCreaturePose {
     /// Root vertical offset so the lowest foot/belly rests cleanly on `ground_y`.
     pub root_y_offset: f32,

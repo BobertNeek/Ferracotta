@@ -102,7 +102,13 @@ impl PartBlueprint {
                 fitted.part.design.flipped = a.design.flipped;
                 fitted.part.design.morph = a.design.morph;
                 fitted.part.design.surface = a.design.surface.or(fitted.part.design.surface);
-                fitted.part.design.pigment = a.design.pigment.or(fitted.part.design.pigment);
+                // A grayscale relief map inherits the wearer's pigment.
+                // Extracting one must not set the white import override.
+                if a.design.pigment.is_some()
+                    || (!mesh.colors.is_empty() && mesh.colors.iter().all(|[r, g, b]| r == g && g == b))
+                {
+                    fitted.part.design.pigment = a.design.pigment;
+                }
                 item = fitted;
             }
         }

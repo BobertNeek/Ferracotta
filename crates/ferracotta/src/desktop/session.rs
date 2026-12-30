@@ -42,7 +42,7 @@ pub(super) fn guide() -> Value {
             "inspect":"","parts":"query?","form":"form","open":"path (.png or .json)","starter":"name",
             "apply":"program (versioned edit object), dry_run?","undo":"","redo":"",
             "breed":"path (second parent card or JSON), seed (u64)",
-            "pick":"pixel [x,y], view? (match the render)","diagnose":"pose?, time?, speed?","render":"path (.png), view? (see view_defaults)",
+            "pick":"pixel [x,y], view? (match the render)","diagnose":"pose?, expression?, time?, speed?","render":"path (.png), view? (see view_defaults)",
             "export":"path (.png, .json, .glb, .blend or .fpart), part_id? (.fpart only)",
             "keep":"part_id? (omit to store body in Parts)","sheet":"path (.png)","bundle":"path (new directory)","quit":""
         },
@@ -90,6 +90,7 @@ enum Request {
     },
     Diagnose {
         pose: Option<AnimationActivity>,
+        expression: Option<CreatureExpression>,
         time: Option<f32>,
         speed: Option<f32>,
     },
@@ -219,13 +220,17 @@ impl Session<'_> {
                 let child = crossover_and_mutate(subject, &parent, seed, BreedingConfig::default());
                 self.commit(child, CreatureFormId::AdultFemale)?;
             }
-            Request::Diagnose { pose, time, speed } => {
+            Request::Diagnose { pose, expression, time, speed } => {
                 let v = ViewOptions::default();
-                result["diagnostics"] = editor::diagnose(
+                result["diagnostics"] = editor::diagnose_view(
                     subject,
-                    pose.unwrap_or_default(),
-                    time.unwrap_or(v.time),
-                    speed.unwrap_or(v.speed),
+                    &ViewOptions {
+                        pose: pose.unwrap_or_default(),
+                        expression: expression.unwrap_or_default(),
+                        time: time.unwrap_or(v.time),
+                        speed: speed.unwrap_or(v.speed),
+                        ..v
+                    },
                 )?;
             }
             Request::Keep { part_id } => {
@@ -330,6 +335,25 @@ mod tests {
         run(family, CreatureFormId::AdultFemale, &PartLibrary::new("."), &StudioTheme::default(), input, &mut output)
             .unwrap();
         String::from_utf8(output).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    #[test]
+    fn pip_open_mouth_picks_the_lining_and_previewing_a_mood_keeps_the_card_unchanged() {
+        let r = send(
+            br#"{"cmd":"starter","name":"pip"}
+{"cmd":"pick","view":{"focus":3,"yaw":0,"elevation":2,"zoom":1.7,"size":[360,360],"pose":"signaling","time":0.121},"pixel":[180,180]}
+{"cmd":"diagnose","expression":"excited"}
+{"cmd":"diagnose","expression":"tired"}
+{"cmd":"diagnose"}
+"#,
+        );
+        assert!(r.iter().all(|v| v["ok"] == true && v["digest"] == r[0]["digest"] && v["undo"] == r[0]["undo"]));
+        let hit = &r[1]["hit"];
+        assert_eq!(hit["id"], 3);
+        assert!(hit["rgb"].as_array().unwrap().iter().all(|value| value.as_u64().unwrap() < 70), "{hit}");
+        assert_eq!(r[2]["diagnostics"]["expression"], "excited");
+        assert_ne!(r[2]["diagnostics"]["instances"], r[3]["diagnostics"]["instances"]);
+        assert_eq!(r[4]["diagnostics"]["expression"], "calm");
     }
 
     #[test]

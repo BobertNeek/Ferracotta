@@ -384,9 +384,11 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                     })
                     .unwrap_or(0.018);
                 let anchor_changed = at.is_some();
-                let anchor = at.map(|s| self.socket(s, default_embed)).transpose()?;
+                if let Some(socket) = at {
+                    let anchor = self.socket(socket, default_embed)?;
+                    topology::reanchor(self.bp, id, anchor)?;
+                }
                 let a = self.bp.attachments.iter_mut().find(|a| a.id == id).unwrap();
-                set(&mut a.anchor, anchor);
                 set(&mut a.scale, scale);
                 set(&mut a.rotation_xyz, rotation);
                 set(&mut a.symmetry, symmetry);

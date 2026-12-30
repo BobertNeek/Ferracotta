@@ -4,6 +4,8 @@ use std::path::PathBuf;
 mod appearance;
 #[path = "desktop/import.rs"]
 mod import;
+#[path = "desktop/pacing.rs"]
+mod pacing;
 #[path = "desktop/parts.rs"]
 mod parts;
 #[path = "desktop/session.rs"]
@@ -16,8 +18,8 @@ use bevy::{
     render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured},
 };
 use bevy_ferracotta::{
-    CreatureAnimationDriver, CreatureBlueprintComponent, FerracottaEditorPlugin, StudioCreatureRoot, StudioFormBank,
-    StudioOrbitCamera, StudioState, StudioTab, COAT_THEMES,
+    CreatureAnimationDriver, CreatureBlueprintComponent, CreatureExpression, FerracottaEditorPlugin,
+    StudioCreatureRoot, StudioFormBank, StudioOrbitCamera, StudioState, StudioTab, COAT_THEMES,
 };
 use ferracotta_core::{
     AnimationActivity, AttachmentAnchor, CreatureBlueprint, CreatureFormId, ModularAttachment, PartRole, SymmetryMode,
@@ -146,6 +148,7 @@ Model import and .blend export require Blender.
   --export-icons DIR      Extract the built-in set as editable PNG masks
   --view VIEW             front, three-quarter, side, back or degrees from front
   --pose ACTIVITY         Activity for capture, render or diagnosis, e.g. signaling
+  --expression MOOD       calm, happy, tired, afraid, hurt, curious, hungry or excited
   --time SECONDS          Fixed pose clock in seconds
   --capture FILE.png      Save a hidden-window screenshot, then exit
   --capture-showcase DIR  Capture the example poses in a new or empty directory
@@ -198,6 +201,7 @@ struct Options {
     sheet: Option<PathBuf>,
     bundle: Option<PathBuf>,
     pose: Option<AnimationActivity>,
+    expression: Option<CreatureExpression>,
     phase: Option<f32>,
     view: Option<f32>,
     starter: Option<String>,
@@ -229,6 +233,7 @@ impl Options {
             center: self.center,
             mirrored: self.mirrored,
             pose: self.pose.unwrap_or_default(),
+            expression: self.expression.unwrap_or_default(),
             time: self.phase.unwrap_or(defaults.time),
             speed: self.speed.unwrap_or(defaults.speed),
             size: self.size.map_or(defaults.size, |(w, h)| [w as usize, h as usize]),
@@ -344,6 +349,12 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
                         .map_err(|e| e.to_string())?,
                 )
             }
+            "--expression" if options.expression.is_none() => {
+                options.expression = Some(
+                    serde_json::from_value(serde_json::Value::String(value()?.to_string_lossy().into_owned()))
+                        .map_err(|e| e.to_string())?,
+                )
+            }
             "--time" if options.phase.is_none() => {
                 let seconds: f32 = value()?.to_string_lossy().parse().map_err(|_| "Expected seconds")?;
                 if !(0.0..=86400.).contains(&seconds) {
@@ -426,10 +437,11 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
         }
         if !options.diagnose
             && (options.speed.is_some()
-                || options.capture.is_none() && (options.pose.is_some() || options.phase.is_some()))
+                || options.capture.is_none()
+                    && (options.pose.is_some() || options.expression.is_some() || options.phase.is_some()))
         {
             return Err(
-                "Use --render or --diagnose for speed, or --capture, --render or --diagnose for pose and time".into()
+                "Use --render or --diagnose for speed, or --capture, --render or --diagnose for pose, expression and time".into()
             );
         }
     }
@@ -512,6 +524,7 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
             || options.review
             || options.showcase.is_some()
             || options.pose.is_some()
+            || options.expression.is_some()
             || options.phase.is_some())
     {
         return Err("--rig-view requires Studio controls or a Studio capture".into());
@@ -583,7 +596,8 @@ fn help_or_version_arg(args: &[std::ffi::OsString]) -> Option<&'static str> {
             | "--export" | "--capture" | "--capture-showcase" | "--plan-in" | "--plan-out" | "--label"
             | "--category" | "--type" | "--form" | "--search" | "--apply" | "--library" | "--bundle" | "--sheet"
             | "--rig-view" | "--as" | "--part-id" | "--render" | "--focus" | "--center" | "--zoom" | "--speed"
-            | "--roll" | "--elevation" | "--attach" | "--at" | "--pose" | "--time" | "--view" | "--size" => {
+            | "--roll" | "--elevation" | "--attach" | "--at" | "--pose" | "--expression" | "--time" | "--view"
+            | "--size" => {
                 let _ = iter.next();
             }
             "--print-theme" | "--list-icons" | "--review" | "--pair" | "--no-pair" | "--inspect" | "--schema"
@@ -742,12 +756,7 @@ fn window(options: &Options, title: &str) -> App {
     let mut app = App::new();
     let visible = !smoke && options.showcase.is_none();
     if visible {
-        // Stay responsive to focus and file-dialog events without running a
-        // full-rate animated preview behind the player's game.
-        app.insert_resource(bevy::winit::WinitSettings {
-            unfocused_mode: bevy::winit::UpdateMode::reactive_low_power(std::time::Duration::from_millis(250)),
-            ..default()
-        });
+        pacing::install(&mut app);
     }
     // Automated runs can reach the first screenshot (or exit) before async
     // mesh pipelines are ready, especially with a cold driver cache.
@@ -775,7 +784,7 @@ fn window(options: &Options, title: &str) -> App {
 }
 
 fn run_window(mut app: App, options: Options) -> Result<AppExit, String> {
-    let Options { smoke, view, pose, phase, .. } = options;
+    let Options { smoke, view, pose, expression, phase, .. } = options;
     let output = options.capture.clone();
     let showcase_out = options.showcase.clone();
     // A window can exit successfully even when a material failed to compile.
@@ -812,6 +821,7 @@ fn run_window(mut app: App, options: Options) -> Result<AppExit, String> {
                 d.paused = true;
                 d.time_sec = phase.unwrap_or(0.24);
                 d.activity = pose.unwrap_or_default();
+                d.expression = expression.unwrap_or_default();
             }
         });
         app.insert_resource(CaptureGuard {
@@ -1289,6 +1299,20 @@ fn run_showcase_capture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expression_names_match_studio_and_require_a_pose_output() {
+        let args = |s: &[&str]| parse(s.iter().map(|s| std::ffi::OsString::from(*s)));
+        for mood in ["calm", "happy", "tired", "afraid", "hurt", "curious", "hungry", "excited"] {
+            let capture = args(&["--capture", "face.png", "--expression", mood]).unwrap();
+            let render = args(&["--render", "face.png", "--expression", mood]).unwrap();
+            assert_eq!(capture.expression, Some(render.camera().expression));
+            assert_eq!(serde_json::json!(render.camera().expression), mood);
+        }
+        assert!(args(&["--expression", "excited"]).is_err());
+        assert!(args(&["--diagnose", "--expression", "invisible"]).is_err());
+        assert!(args(&["--diagnose", "--expression", "happy", "--expression", "afraid"]).is_err());
+    }
 
     #[test]
     fn desktop_accepts_a_dropped_path_and_requires_unambiguous_actions() {

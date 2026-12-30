@@ -7,7 +7,7 @@ use ferracotta_core::{
 };
 
 mod feedback;
-pub use feedback::{diagnose, pick_view, render_view, ViewOptions};
+pub use feedback::{diagnose, diagnose_view, pick_view, render_view, ViewOptions};
 
 #[derive(Default)]
 pub(super) struct Preview {
@@ -92,7 +92,10 @@ impl Preview {
             let floor = theme::v(style.floor);
             for (i, px) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let uv = Vec2::new((i % width) as f32, (i / width) as f32) / size;
-                let light = (1. - uv.distance_squared(Vec2::new(0.51, 0.446)) * 2.68).max(0.).powi(3);
+                // Round the cube once. f32::powi can round twice in an
+                // optimized build, changing otherwise identical PNG cards.
+                let falloff = f64::from((1. - uv.distance_squared(Vec2::new(0.51, 0.446)) * 2.68).max(0.));
+                let light = (falloff * falloff * falloff) as f32;
                 let ground = ((uv.y - 0.75) * 8.).clamp(0., 1.) * (1. - (uv.x - 0.5).abs() * 1.6);
                 let shadow =
                     (1. - ((uv - Vec2::new(0.5, 0.92)) * Vec2::new(2.9, 22.)).length_squared()).max(0.).powi(2);
@@ -203,7 +206,9 @@ pub(super) fn part(desc: &PartDescriptor, size: usize) -> Vec<u8> {
 }
 
 pub(super) fn recipe(item: &ferracotta_core::PartBlueprint, size: usize) -> Vec<u8> {
-    draw_part(&item.descriptor(&item.part.part_id), Some(&item.part), size)
+    let mut part = item.part.clone();
+    part.design.adapt_sample_colors();
+    draw_part(&item.descriptor(&part.part_id), Some(&part), size)
 }
 
 fn draw_part(desc: &PartDescriptor, custom: Option<&ModularAttachment>, size: usize) -> Vec<u8> {
@@ -374,7 +379,7 @@ fn portrait_at(bp: &CreatureBlueprint, size: usize, backdrop: Option<&StudioThem
 fn visit_meshes(
     bp: &CreatureBlueprint,
     pose: &ferracotta_core::SolvedCreaturePose,
-    motion: Option<(AnimationActivity, f32)>,
+    motion: Option<&CreatureAnimationDriver>,
     mut add: impl FnMut(Option<u32>, bool, &BakedMesh, Transform, &[[f32; 3]], bool),
 ) {
     let sdf = SpineSdf::from_blueprint(bp);
@@ -389,14 +394,15 @@ fn visit_meshes(
         offset
     };
     let mut body = |id, mut m: BakedMesh| {
-        if let (Some((activity, time)), Some(rig), Some(src)) = (motion, &bp.design.rig, &bp.design.source) {
+        if let (Some(driver), Some(rig), Some(src)) = (motion, &bp.design.rig, &bp.design.source) {
+            let (activity, time) = (driver.activity, driver.time_sec);
             let rest = m.positions.clone();
             let palette = rig.fitted_palette(
                 &rig.rest(src, sdf.nodes()),
                 activity,
                 time,
                 if activity == AnimationActivity::Interacting { 0.8 } else { 0. },
-                f32::from(crate::runtime::lid_step(activity, time)) * 0.1,
+                f32::from(crate::runtime::eye_step(driver, crate::RenderTier::Studio)) * 0.1,
                 rig.walk_fit(src, sdf.nodes()),
             );
             for ((p, n), w) in m.positions.iter_mut().zip(&mut m.normals).zip(rig.skin.iter()) {
@@ -433,11 +439,21 @@ fn visit_meshes(
     } else {
         body(None, bake_body_mesh(bp, MeshConfig::INTERACTIVE));
     }
+    let base = |a: &ModularAttachment, point: &ferracotta_core::ResolvedAttachmentPoint| {
+        let mut tf = crate::runtime::attachment_transform(a, point.position, point.normal, point.mirrored);
+        if animate && !bp.is_limb_mounted(a) {
+            let root = ferracotta_core::resolve_attachment_root_position(bp, &sdf, pose, a, point.mirrored)
+                .unwrap_or(point.position);
+            let sample = sdf.sample(root);
+            tf.translation += delta(sample.joint_indices, sample.joint_weights);
+        }
+        tf
+    };
     for a in &bp.attachments {
         if bp.design.region(a).is_some() {
             continue;
         }
-        let coat = a.coat(&bp.coat);
+        let coat = bp.attachment_coat(a);
         if let Some(chain) = &a.limb_chain {
             for limb in pose.limbs.iter().filter(|l| l.attachment_id == a.id) {
                 let (mesh, _) = ferracotta_core::mesher::bake_attached_limb(
@@ -452,43 +468,86 @@ fn visit_meshes(
             }
             continue;
         }
-        let anchors: Vec<_> = resolve_attachment_points(bp, &sdf, pose, a)
-            .into_iter()
-            .map(|p| (p.position, p.normal, p.mirrored))
-            .collect();
-        let lid = motion.filter(|_| a.role == PartRole::VisionOrgan).and_then(|(activity, time)| {
-            let step = crate::runtime::lid_step(activity, time);
-            if step == 0 || (a.design.source.is_some() && activity != AnimationActivity::Sleeping) {
-                return None;
-            }
-            crate::mesh_convert::bake_lid(a, if a.design.source.is_some() { bp.coat } else { coat }, step)
-        });
+        let step = motion
+            .filter(|_| a.role == PartRole::VisionOrgan)
+            .map_or(0, |d| crate::runtime::eye_step(d, crate::RenderTier::Studio));
+        let mut lid = if step > 0 {
+            crate::mesh_convert::bake_lid(a, if a.design.source.is_some() { bp.eyelid_coat(a) } else { coat }, step)
+        } else {
+            None
+        };
+        let squint = if step < 10 && a.design.source.is_some() { lid.take() } else { None };
         let imported_lid = lid.is_some() && a.design.source.is_some();
         // Eye paint belongs to the open sculpt, never to its replacement cover.
         let paint_sculpt = lid.is_none() && a.design.source.is_some() && bp.design.stamp_count() > 0;
         let mut m = lid.unwrap_or_else(|| match &a.design.source {
             Some(src) => a.design.bake_sculpt(src, &coat, &bp.design.style),
-            None => bake_procedural_part_mesh(&a.part_id, a.role, &coat),
+            None => ferracotta_core::mesher::bake_fixed_part(&a.part_id, a.role, &coat),
         });
         a.design.deform(&mut m);
-        for (p, n, mirror) in anchors {
-            let mut tf = crate::runtime::attachment_transform(a, p, n, mirror);
-            if animate && !bp.is_limb_mounted(a) {
-                let root = ferracotta_core::resolve_attachment_root_position(bp, &sdf, pose, a, mirror).unwrap_or(p);
-                let sample = sdf.sample(root);
-                tf.translation += delta(sample.joint_indices, sample.joint_weights);
-            }
-            if paint_sculpt {
-                let mut painted = if mirror { mirror_baked_mesh_x(&m) } else { m.clone() };
-                bp.design.paint_target(&mut painted, Some((a.id, mirror)));
-                add(Some(a.id), mirror, &painted, tf, &painted.positions, false)
-            } else if mirror {
-                let mirrored = mirror_baked_mesh_x(&m);
-                add(Some(a.id), mirror, &mirrored, tf, &mirrored.positions, imported_lid)
-            } else {
-                add(Some(a.id), mirror, &m, tf, &m.positions, imported_lid)
+        let fixed = m.positions.len();
+        if a.role == PartRole::Mouth && a.design.source.is_none() {
+            if let Some(mut jaw) = ferracotta_core::mesher::bake_jaw(&a.part_id, &coat) {
+                a.design.deform(&mut jaw);
+                m.append(&jaw);
             }
         }
+        for point in resolve_attachment_points(bp, &sdf, pose, a) {
+            let mirror = point.mirrored;
+            let mut tf = base(a, &point);
+            if let Some(driver) = motion {
+                let sleep = if driver.activity == AnimationActivity::Sleeping { 1. } else { 0. };
+                tf = crate::runtime::face::pose_part(tf, a, mirror, driver, sleep, bp, |parent, side| {
+                    if bp.design.region(parent).is_some() {
+                        return None;
+                    }
+                    let points = resolve_attachment_points(bp, &sdf, pose, parent);
+                    let pt = points.iter().find(|pt| pt.mirrored == side).or_else(|| points.first())?;
+                    Some((base(parent, pt), pt.mirrored))
+                });
+            }
+            let mut instance =
+                if mirror { std::borrow::Cow::Owned(mirror_baked_mesh_x(&m)) } else { std::borrow::Cow::Borrowed(&m) };
+            if paint_sculpt {
+                bp.design.paint_target(instance.to_mut(), Some((a.id, mirror)));
+            }
+            if let (Some(cover), Some(driver)) = (&squint, motion) {
+                let lids = crate::runtime::LidPose::new(step, true, driver.expression);
+                crate::mesh_convert::shade_lid(cover, instance.to_mut(), lids);
+            }
+            let curve = crate::runtime::face::LipCurve::for_part(a);
+            if let Some(driver) = motion.filter(|_| fixed < m.positions.len() || curve.is_some()) {
+                // Keep one selectable instance and its original paint coordinates.
+                let rest = instance.positions.clone();
+                if let Some(curve) = curve {
+                    let lift = curve.lift(driver);
+                    for p in &mut instance.to_mut().positions {
+                        p[1] += curve.weight(*p) * lift;
+                    }
+                }
+                if fixed < m.positions.len() {
+                    pose_jaw(instance.to_mut(), fixed, tf, &a.part_id, driver);
+                }
+                add(Some(a.id), mirror, &instance, tf, &rest, false);
+            } else {
+                add(Some(a.id), mirror, &instance, tf, &instance.positions, imported_lid);
+            }
+        }
+    }
+}
+
+fn pose_jaw(mesh: &mut BakedMesh, fixed: usize, muzzle: Transform, id: &str, driver: &CreatureAnimationDriver) {
+    use crate::runtime::face::{apply_jaw_hinge, jaw_angle};
+    let mut jaw = muzzle;
+    apply_jaw_hinge(&mut jaw, id, jaw_angle(driver));
+    let local = muzzle.compute_affine().inverse() * jaw.compute_affine();
+    let normal = local.matrix3.inverse().transpose();
+    for i in fixed..mesh.positions.len() {
+        let w = mesh.joint_weights[i][0];
+        let p = Vec3::from_array(mesh.positions[i]);
+        let n = Vec3::from_array(mesh.normals[i]);
+        mesh.positions[i] = p.lerp(local.transform_point3(p), w).to_array();
+        mesh.normals[i] = n.lerp(normal * n, w).normalize_or(n).to_array();
     }
 }
 
@@ -560,7 +619,8 @@ fn sleeping_preview_covers_painted_irises_and_follows_a_flat_slanted_eye() {
     for activity in [AnimationActivity::Idle, AnimationActivity::Sleeping, AnimationActivity::Idle] {
         let pose = solve_creature_pose(&bp, activity, 0., 0., 0.);
         let mut seen = [false; 2];
-        visit_meshes(&bp, &pose, Some((activity, 0.)), |id, side, mesh, _, _, lid| {
+        let driver = CreatureAnimationDriver { activity, ..default() };
+        visit_meshes(&bp, &pose, Some(&driver), |id, side, mesh, _, _, lid| {
             if id == Some(eye_id) {
                 seen[side as usize] = true;
                 assert_eq!(lid, activity == AnimationActivity::Sleeping);
