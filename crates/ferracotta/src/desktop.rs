@@ -129,6 +129,7 @@ Model import and .blend export require Blender.
   --dry-run               Check and preview edits in JSON without writing anything
   --attach ID             Place a catalog ID, saved key, or .fpart file (repeatable)
   --at SEG,T,X,Y,Z        Spine segment, fraction and direction for the last part
+  --head-mount MODE       Neck socket for the last head (auto, upright, horizontal)
   --single                Place the last part without a mirror
   --part-id ID            Extract a selected attachment with --export NAME.fpart
   --as part|creature      Import mode for a model (interactive default asks)
@@ -340,6 +341,16 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Options, 
             }
             "--attach" => options.add.push(parts::Placement::new(value()?.to_string_lossy().into_owned())),
             "--at" => options.add.last_mut().ok_or("Use --attach before --at")?.at(&value()?.to_string_lossy())?,
+            "--head-mount" => {
+                let placement = options.add.last_mut().ok_or("Use --attach before --head-mount")?;
+                if placement.head_mount.is_some() {
+                    return Err("Use --head-mount once per --attach".into());
+                }
+                placement.head_mount = Some(
+                    serde_json::from_value(serde_json::Value::String(value()?.to_string_lossy().into_owned()))
+                        .map_err(|_| "Use --head-mount auto, upright or horizontal")?,
+                );
+            }
             "--single" => {
                 options.add.last_mut().ok_or("Use --attach before --single")?.symmetry = Some(SymmetryMode::Single)
             }
@@ -596,8 +607,8 @@ fn help_or_version_arg(args: &[std::ffi::OsString]) -> Option<&'static str> {
             | "--export" | "--capture" | "--capture-showcase" | "--plan-in" | "--plan-out" | "--label"
             | "--category" | "--type" | "--form" | "--search" | "--apply" | "--library" | "--bundle" | "--sheet"
             | "--rig-view" | "--as" | "--part-id" | "--render" | "--focus" | "--center" | "--zoom" | "--speed"
-            | "--roll" | "--elevation" | "--attach" | "--at" | "--pose" | "--expression" | "--time" | "--view"
-            | "--size" => {
+            | "--roll" | "--elevation" | "--attach" | "--at" | "--head-mount" | "--pose" | "--expression"
+            | "--time" | "--view" | "--size" => {
                 let _ = iter.next();
             }
             "--print-theme" | "--list-icons" | "--review" | "--pair" | "--no-pair" | "--inspect" | "--schema"

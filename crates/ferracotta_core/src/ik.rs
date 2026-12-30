@@ -15,8 +15,8 @@ use crate::blueprint::{
     AttachmentAnchor, CreatureBlueprint, LimbChain, ModularAttachment, PartRole, SymmetryMode, MAX_ATTACHMENTS,
 };
 use crate::math::{
-    add, all_finite, cross, distance, dot, len, lerp, lerp3, mirror_x, mul_elem, normalize_or, quat_from_euler_xyz,
-    quat_mul, quat_rotate, scale, sub,
+    add, all_finite, cross, distance, dot, len, lerp, lerp3, mirror_x, mul_elem, normalize_or, quat_mul, quat_rotate,
+    scale, sub,
 };
 use crate::sdf::{ResolvedAttachmentPoint, SpineSdf};
 
@@ -360,15 +360,11 @@ fn resolve_attachment_points_inner(
                             loc_nrm: [f32; 3],
                             child_mirrored: bool,
                             dst: &mut Vec<ResolvedAttachmentPoint>| {
-                let mut pe = parent.rotation_xyz;
-                if ppt.mirrored {
-                    pe[1] = -pe[1];
-                    pe[2] = -pe[2];
-                }
                 let q_p = sdf
                     .and_then(|s| crate::regions::region_rotation(blueprint, s, parent))
-                    .unwrap_or_else(|| quat_mul(parent.frame_quat(ppt.normal), quat_from_euler_xyz(pe)));
-                let surface = add(ppt.position, quat_rotate(q_p, mul_elem(loc_off, parent.scale)));
+                    .unwrap_or_else(|| parent.mounted_rotation(ppt.normal, ppt.mirrored));
+                let origin = parent.mesh_origin(ppt.position, q_p, ppt.mirrored);
+                let surface = add(origin, quat_rotate(q_p, mul_elem(loc_off, parent.scale)));
                 let world_n = normalize_or(quat_rotate(q_p, mul_elem(loc_nrm, inv_s)), ppt.normal);
                 let pos = sub(surface, scale(world_n, embed));
                 dst.push(ResolvedAttachmentPoint {
@@ -562,22 +558,16 @@ pub fn solve_with_skin(
     for att in &blueprint.attachments {
         let Some(chain) = &att.limb_chain else {
             if let Some(source) = att.design.source.as_ref().filter(|s| !s.contacts.is_empty()) {
-                use crate::math::{mul_elem, quat_from_euler_xyz, quat_mul, quat_rotate};
                 let (lo, hi) = source
                     .contact_points()
                     .fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), v| (a.min(v[2]), b.max(v[2])));
                 for point in sdf.resolve_anchor_scaled(&att.anchor, att.symmetry, att.scale) {
-                    let mut euler = att.rotation_xyz;
-                    if point.mirrored {
-                        euler[1] *= -1.;
-                        euler[2] *= -1.;
-                    }
-                    let mut q = quat_mul(att.frame_quat(point.normal), quat_from_euler_xyz(euler));
+                    let mut q = att.mounted_rotation(point.normal, point.mirrored);
                     if sleep > 0. {
                         q = quat_mul(sleep_rotation(att, point.position[0], sleep), q);
                     }
                     let sample = sdf.sample(point.position);
-                    let mut root = point.position;
+                    let mut root = att.mesh_origin(point.position, q, point.mirrored);
                     for (i, weight) in sample.joint_indices.into_iter().zip(sample.joint_weights) {
                         let i = i as usize;
                         if let Some(node) = nodes.get(i) {

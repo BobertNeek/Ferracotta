@@ -40,6 +40,7 @@ pub(super) enum FileAction {
 pub(super) enum Command {
     Rig(rigging::Action),
     Edit(Tool),
+    Neck(ferracotta_core::HeadMount),
     Drag(DragMode),
     Zoom(f32),
     Sprint,
@@ -247,6 +248,17 @@ pub(super) fn apply(
             state.selected_node = node;
         }
         Drag(mode) => t.modifier = (t.modifier != Some(mode)).then_some(mode),
+        Neck(mount) => {
+            if state.placing_part_id.is_some() {
+                t.adjustment.get_or_insert_default().head_mount = Some(mount);
+            } else if let Some(id) = state.selected_attachment {
+                if let Err(err) =
+                    topology::commit(bp, history, |next| ferracotta_core::topology::set_head_mount(next, id, mount))
+                {
+                    t.notice = Some(err.into());
+                }
+            }
+        }
         Zoom(lines) if lines.is_finite() => t.zoom += lines,
         Zoom(_) => {}
         Sprint => {

@@ -99,6 +99,7 @@ impl PartBlueprint {
                 fitted.part.scale = a.scale;
                 fitted.part.rotation_xyz = a.rotation_xyz;
                 fitted.part.design.frame = a.design.frame;
+                fitted.part.design.head_mount = a.design.head_mount;
                 fitted.part.design.flipped = a.design.flipped;
                 fitted.part.design.morph = a.design.morph;
                 fitted.part.design.surface = a.design.surface.or(fitted.part.design.surface);
@@ -128,6 +129,9 @@ impl PartBlueprint {
             self.part.role = tag.category.role();
         }
         self.part.design.tag = Some(tag);
+        if !self.part.is_head() {
+            self.part.design.head_mount = None;
+        }
         Ok(())
     }
 
@@ -347,6 +351,11 @@ impl PartBlueprint {
         // A library key excludes metadata, including a user supplied label.
         // The file keeps that metadata and the original placement preference.
         part.design.tag = None;
+        // Unturned tiles receive Auto on drop. For a turned tile, the old
+        // rear frame and the new automatic frame interpret the angle differently.
+        if part.design.head_mount == Some(crate::HeadMount::Auto) && part.rotation_xyz == [0.; 3] {
+            part.design.head_mount = None;
+        }
         if part.design.source.is_some() {
             part.role = PartRole::ArmorOrOrnament;
         }

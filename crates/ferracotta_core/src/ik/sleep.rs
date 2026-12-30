@@ -1,5 +1,6 @@
 //! Settle the creature about the hips and preserve the length of each bone.
 use super::*;
+use crate::math::quat_from_euler_xyz;
 
 type Point = [f32; 3];
 

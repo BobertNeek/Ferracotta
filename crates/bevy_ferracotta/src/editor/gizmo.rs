@@ -560,14 +560,8 @@ impl Drag {
                         .find(|p| p.mirrored == (mirrored && parent.symmetry == SymmetryMode::BilateralX))
                         .or_else(|| resolve_attachment_points(&next, &sdf, &pose, parent).into_iter().next())
                         .ok_or("Select a parent part")?;
-                    let mut pe = parent.rotation_xyz;
-                    if ppt.mirrored {
-                        pe[1] = -pe[1];
-                        pe[2] = -pe[2];
-                    }
-                    let q_p = ferracotta_core::regions::region_rotation(&next, &sdf, parent).unwrap_or_else(|| {
-                        math::quat_mul(parent.frame_quat(ppt.normal), math::quat_from_euler_xyz(pe))
-                    });
+                    let q_p = ferracotta_core::regions::region_rotation(&next, &sdf, parent)
+                        .unwrap_or_else(|| parent.mounted_rotation(ppt.normal, ppt.mirrored));
                     let q_inv = [-q_p[0], -q_p[1], -q_p[2], q_p[3]];
                     let world_delta = self.x_step * movement.x + self.y_step * movement.y;
                     let mut local_delta = math::quat_rotate(q_inv, world_delta.to_array());

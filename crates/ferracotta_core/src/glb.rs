@@ -329,13 +329,8 @@ fn nearest(sdf: &SpineSdf, p: V) -> usize {
     (usize::from(sample.primary_segment) + usize::from(sample.primary_t >= 0.5)).min(sdf.nodes().len() - 1)
 }
 fn at(part: &ModularAttachment, normal: V, mirror: bool, offset: V, point: V) -> V {
-    let mut euler = part.rotation_xyz;
-    if mirror {
-        euler[1] *= -1.;
-        euler[2] *= -1.;
-    }
-    let rot = quat_mul(part.frame_quat(normal), quat_from_euler_xyz(euler));
-    add(point, quat_rotate(rot, mul_elem(offset, part.scale)))
+    let rot = part.mounted_rotation(normal, mirror);
+    add(part.mesh_origin(point, rot, mirror), quat_rotate(rot, mul_elem(offset, part.scale)))
 }
 fn mounted(mut m: BakedMesh, bp: &CreatureBlueprint, part: &ModularAttachment, p: V, n: V, mirror: bool) -> BakedMesh {
     part.design.deform(&mut m);
@@ -345,12 +340,8 @@ fn mounted(mut m: BakedMesh, bp: &CreatureBlueprint, part: &ModularAttachment, p
     if part.design.source.is_some() && bp.design.stamp_count() > 0 {
         bp.design.paint_target(&mut m, Some((part.id, mirror)));
     }
-    let mut euler = part.rotation_xyz;
-    if mirror {
-        euler[1] *= -1.;
-        euler[2] *= -1.;
-    }
-    let q = quat_mul(part.frame_quat(n), quat_from_euler_xyz(euler));
+    let q = part.mounted_rotation(n, mirror);
+    let p = part.mesh_origin(p, q, mirror);
     for (pos, normal) in m.positions.iter_mut().zip(&mut m.normals) {
         *pos = add(p, quat_rotate(q, mul_elem(*pos, part.scale)));
         *normal = quat_rotate(q, mul_elem(*normal, part.scale.map(f32::recip)));
@@ -828,6 +819,44 @@ impl Motion<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exported_skull_and_eye_turn_about_the_neck_bone() {
+        let mut bp = CreatureBlueprint::preset_blank();
+        let catalog = PartCatalog::starter_library();
+        let anchor = AttachmentAnchor::Cage { u: 1., offset: [0., 1., 0.], normal: [0., 1., 0.] };
+        let id =
+            topology::place(&mut bp, catalog.get("head-fox").unwrap(), None, anchor, SymmetryMode::Centerline).unwrap();
+        let head = bp.attachments.last_mut().unwrap();
+        head.scale = [1.4, 0.86, 1.15];
+        head.rotation_xyz = [0.45, 0.3, -0.1];
+        let offset = [0., 0.072, 0.326];
+        let eye = AttachmentAnchor::PartSurface {
+            parent_attachment_id: id,
+            local_offset: offset,
+            local_normal: [0., 0., 1.],
+            embed_depth: 0.,
+            parent_mirrored: false,
+        };
+        topology::place(&mut bp, catalog.get("eye-round").unwrap(), None, eye, SymmetryMode::Centerline).unwrap();
+        let head = bp.attachments.iter().find(|a| a.id == id).unwrap();
+        let sdf = SpineSdf::from_blueprint(&bp);
+        let neck = sdf.resolve_anchor_scaled(&head.anchor, head.symmetry, head.scale)[0];
+        let rotation = head.mounted_rotation(neck.normal, false);
+        let map = |p| add(neck.position, quat_rotate(rotation, mul_elem(sub(p, head.local_socket(false)), head.scale)));
+        let (scene, _) = assemble(&bp, true).unwrap();
+        let (mesh, rig) = scene.capture.unwrap();
+        let joint = |prefix: &str| rig.bones.iter().position(|b| b.name.starts_with(prefix)).unwrap();
+        let skull = joint("head-fox-");
+        let eye = joint("eye-round-");
+        assert_eq!(scene.parents[eye], Some(skull));
+        assert_eq!(scene.bind[skull], neck.position);
+        assert!(distance(scene.bind[eye], map(offset)) < 1e-5);
+        let vertex = rig.skin.iter().position(|w| w.joints[0] as usize == skull).unwrap();
+        let local = bake_fixed_part(&head.part_id, head.role, &bp.coat).positions[0];
+        assert!(distance(mesh.vertices[vertex], map(local)) < 1e-5);
+    }
+
     #[test]
     fn short_indices_stop_before_the_reserved_value() {
         let mut bin = Buffers::default();

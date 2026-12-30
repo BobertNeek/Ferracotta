@@ -335,6 +335,7 @@ impl Menu {
                 C::Light => self.rules.lighting,
                 C::Rig(_)
                 | C::Edit(_)
+                | C::Neck(_)
                 | C::TogglePair
                 | C::ToggleExtras
                 | C::Drag(_)

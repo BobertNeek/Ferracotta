@@ -114,8 +114,9 @@ enum Edit {
     },
     Attach {
         part: String,
-        at: Socket,
+        at: Option<Socket>,
         symmetry: Option<SymmetryMode>,
+        head_mount: Option<HeadMount>,
         #[serde(rename = "as")]
         alias: Option<String>,
     },
@@ -129,6 +130,7 @@ enum Edit {
         surface: Option<SurfaceTexture>,
         symmetry: Option<SymmetryMode>,
         frame: Option<AttachmentFrame>,
+        head_mount: Option<HeadMount>,
         flipped: Option<bool>,
         #[serde(default)]
         clear_finish: bool,
@@ -345,7 +347,7 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                 };
                 *k = smooth_k;
             }
-            Edit::Attach { part, at, symmetry, alias } => {
+            Edit::Attach { part, at, symmetry, head_mount, alias } => {
                 let recipe = if let Some(d) = self.catalog.get(&part) {
                     PartBlueprint::from_descriptor(d).map_err(|e| e.to_string())?
                 } else {
@@ -353,9 +355,29 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                 };
                 recipe.validate().map_err(|e| e.to_string())?;
                 let desc = recipe.descriptor(&recipe.part.part_id);
+                let at = at.unwrap_or_else(|| {
+                    let sdf = SpineSdf::from_blueprint(self.bp);
+                    let nodes = sdf.nodes();
+                    let direction = if recipe.part.is_head() {
+                        recipe.part.neck_direction(nodes, head_mount)
+                    } else {
+                        [0.68, 0.84, -0.19]
+                    };
+                    Socket::Segment {
+                        segment: nodes.len().saturating_sub(2) as u8,
+                        t: 1.,
+                        direction,
+                        embed: None,
+                        limb: None,
+                        mirrored: false,
+                    }
+                });
                 let a = self.socket(at, desc.default_embed_depth)?;
                 let id =
                     topology::place(self.bp, &desc, Some(&recipe.part), a, symmetry.unwrap_or(desc.default_symmetry))?;
+                if let Some(mount) = head_mount {
+                    topology::set_head_mount(self.bp, id, mount)?;
+                }
                 self.label(id, alias)?;
             }
             Edit::Part {
@@ -368,6 +390,7 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                 surface,
                 symmetry,
                 frame,
+                head_mount,
                 flipped,
                 clear_finish,
             } => {
@@ -387,6 +410,9 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                 if let Some(socket) = at {
                     let anchor = self.socket(socket, default_embed)?;
                     topology::reanchor(self.bp, id, anchor)?;
+                }
+                if let Some(mount) = head_mount {
+                    topology::set_head_mount(self.bp, id, mount)?;
                 }
                 let a = self.bp.attachments.iter_mut().find(|a| a.id == id).unwrap();
                 set(&mut a.scale, scale);
@@ -414,6 +440,7 @@ impl<F: FnMut(&str) -> Result<PartBlueprint, String>> Session<'_, F> {
                     || surface.is_some()
                     || flipped.is_some()
                     || frame.is_some()
+                    || head_mount.is_some()
                     || clear_finish
                 {
                     self.changed.insert(id);
@@ -688,8 +715,8 @@ pub fn guide() -> Value {
         "rig":crate::rig::guide(),
         "rename":"name","node":"index, position?, radius?, stretch?, roll?",
         "insert_node":"index (0 to node count)","remove_node":"index","blend":"smooth_k",
-        "attach":"part, at, symmetry?, as?",
-        "part":"target, at?, scale?, rotation?, morph? [bend,flare,twist] in -1..1, pigment?, surface?, clear_finish?, symmetry?, frame?, flipped?",
+        "attach":"part, at? (defaults to the end of the spine), symmetry?, head_mount?, as?",
+        "part":"target, at?, scale?, rotation?, morph? [bend,flare,twist] in -1..1, pigment?, surface?, clear_finish?, symmetry?, frame?, head_mount?, flipped?",
         "joint":"target, index (1 = first bend, segment count = tip), delta [x,y,z] in metres, mirrored?",
         "segment":"target, index, length?, start_radius?, end_radius?",
         "duplicate":"target, as","unpair":"target, mirrored?, as","transplant":"target, index, at","remove":"target",
@@ -713,6 +740,7 @@ pub fn guide() -> Value {
         "end_effectors":["paw","hand","hoof","claw","pincer","club","flipper","tip","talon","webbed","pad"],
         "form":CreatureFormId::ALL,"surfaces":SurfaceTexture::ALL,"patterns":CoatPattern::ALL,
         "symmetry":["single","bilateral_x","centerline"],
+        "head_mount":{"auto":"underside for an upward drop, back otherwise","upright":"under the skull, facing forward","horizontal":"back of the skull, facing out along the surface normal"},
         "optional_fields":["form","regenerate","expected_digest"],
         "operations":operations,
         "example":{"version":1,"operations":[
@@ -731,6 +759,46 @@ mod tests {
     fn run(bp: &CreatureBlueprint, program: Value) -> Result<Edited, EditError> {
         apply(bp, &serde_json::to_vec(&program).unwrap(), |id| Err(format!("Missing {id}")))
     }
+    #[test]
+    fn head_drops_without_coordinates_follow_the_tip_of_the_spine() {
+        for (bp, expected) in [
+            (CreatureBlueprint::preset_biped(), HeadMount::Upright),
+            (CreatureBlueprint::preset_quadruped(), HeadMount::Horizontal),
+        ] {
+            let program = json!({"version":1,"operations":[{"op":"attach","part":"head-fox"}]});
+            let result = run(&bp, program).unwrap();
+            let head = result.blueprint.attachments.last().unwrap();
+            assert_eq!(head.resolved_head_mount(), expected);
+            let sdf = SpineSdf::from_blueprint(&bp);
+            let point = sdf.resolve_anchor_scaled(&head.anchor, head.symmetry, head.scale)[0];
+            let forward = math::quat_rotate(head.mounted_rotation(point.normal, false), [0., 0., 1.]);
+            assert!(forward[2] < -0.95, "{expected:?} {forward:?}");
+        }
+    }
+
+    #[test]
+    fn neck_socket_edits_are_transactional_and_reusable() {
+        let bp = CreatureBlueprint::preset_blank();
+        let top = json!({"segment":0,"t":1.,"direction":[0.,1.,0.]});
+        let mut program = json!({"version":1,"operations":[
+            {"op":"attach","part":"head-fox","at":top,"as":"skull","head_mount":"horizontal"},
+            {"op":"part","target":"skull","head_mount":"upright"}
+        ]});
+        let changed = run(&bp, program.clone()).unwrap();
+        let head = changed.blueprint.attachments.last().unwrap();
+        assert_eq!(head.design.head_mount, Some(HeadMount::Upright));
+        assert_eq!(changed.parts[0].part.design.head_mount, Some(HeadMount::Upright));
+        let saved = serde_json::to_vec(&changed.blueprint).unwrap();
+        let reloaded: CreatureBlueprint = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(reloaded, changed.blueprint);
+        program["operations"][1]["head_mount"] = json!("horizontal");
+        let rear = run(&bp, program.clone()).unwrap();
+        assert_ne!(rear.blueprint.digest(), changed.blueprint.digest());
+        program["operations"][0]["part"] = json!("eye-round");
+        assert!(run(&bp, program).unwrap_err().message.contains("whole head"));
+        assert_eq!(bp, CreatureBlueprint::preset_blank());
+    }
+
     #[test]
     fn discovery_example_is_repeatable_and_keeps_the_source_intact() {
         let bp = CreatureBlueprint::default();
