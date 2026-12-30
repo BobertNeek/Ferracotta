@@ -129,8 +129,11 @@ fn express(tf: &mut Transform, part: &ModularAttachment, mirrored: bool, driver:
     let mirror_sign = if mirrored { -1. } else { 1. };
     let side = if tf.translation.x.abs() > 0.001 { tf.translation.x.signum() } else { mirror_sign };
     if sleep > 0. {
-        tf.rotation =
-            Quat::from_array(ferracotta_core::ik::sleep_rotation(part, tf.translation.x, sleep)) * tf.rotation;
+        let socket = Vec3::from_array(part.local_socket(mirrored)) * tf.scale;
+        let turn = Quat::from_array(ferracotta_core::ik::sleep_rotation(part, tf.translation.x, sleep));
+        let offset = tf.rotation * socket;
+        tf.translation += offset - turn * offset;
+        tf.rotation = turn * tf.rotation;
     }
     let mood = if driver.activity == AnimationActivity::Sleeping { Neutral } else { driver.expression };
     match part.role {

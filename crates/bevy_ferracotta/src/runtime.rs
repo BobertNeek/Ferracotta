@@ -22,7 +22,7 @@ pub(crate) use tests::app as runtime_test_app;
 
 use bevy::{gltf::GltfAssetLabel, light::NotShadowCaster, mesh::MeshTag, prelude::*};
 use ferracotta_core::{
-    math, resolve_attachment_points, resolve_attachment_root_position, resolve_mounted_points, solve_creature_pose,
+    resolve_attachment_points, resolve_attachment_root_position, resolve_mounted_points, solve_creature_pose,
     AnimationActivity, CreatureBlueprint, MeshConfig, PartCatalog, PartRole, SolvedCreaturePose, SpineSdf,
 };
 
@@ -409,15 +409,9 @@ pub(crate) fn attachment_transform(
     normal: [f32; 3],
     mirrored: bool,
 ) -> Transform {
-    let align = att.frame_quat(normal);
-    let mut euler = att.rotation_xyz;
-    if mirrored {
-        euler[1] = -euler[1];
-        euler[2] = -euler[2];
-    }
-    let extra = math::quat_from_euler_xyz(euler);
-    let q = math::quat_mul(align, extra);
-    let rot = Quat::from_xyzw(q[0], q[1], q[2], q[3]).normalize();
+    let q = att.mounted_rotation(normal, mirrored);
+    let pos = att.mesh_origin(pos, q, mirrored);
+    let rot = Quat::from_array(q).normalize();
     // Keep strictly positive scale so triangle winding is never inverted under back-face culling!
     let scale = Vec3::from_array(att.scale);
     Transform { translation: Vec3::from_array(pos), rotation: rot, scale }

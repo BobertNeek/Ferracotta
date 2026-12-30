@@ -23,6 +23,17 @@ pub struct ResolvedAttachmentPoint {
     pub mirrored: bool,
 }
 
+/// A hit straight from the side projects onto the top of the spine when
+/// constrained to its centerline. Socket choice must agree with this ray.
+pub(crate) fn surface_direction(radial_dir: [f32; 3], symmetry: SymmetryMode) -> [f32; 3] {
+    let mut dir = normalize_or(radial_dir, [1., 0., 0.]);
+    if symmetry == SymmetryMode::Centerline {
+        dir[0] = 0.;
+        dir = normalize_or(dir, [0., 1., 0.]);
+    }
+    dir
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SdfSample {
     pub distance: f32,
@@ -559,11 +570,7 @@ impl SpineSdf {
                 } else {
                     ([0.0; 3], 0.2)
                 };
-                let mut dir = normalize_or(*radial_dir, [1.0, 0.0, 0.0]);
-                if symmetry == SymmetryMode::Centerline {
-                    dir[0] = 0.0;
-                    dir = normalize_or(dir, [0.0, 1.0, 0.0]);
-                }
+                let dir = surface_direction(*radial_dir, symmetry);
                 // March outward from spine centerline until outside, then refine onto surface.
                 let stretch_ratio = if self.nodes.len() >= 2 {
                     let s = lerp3(self.nodes[seg_idx].stretch, self.nodes[seg_idx + 1].stretch, t.clamp(0.0, 1.0));

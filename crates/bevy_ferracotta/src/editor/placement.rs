@@ -9,12 +9,13 @@ use ferracotta_core::{PartBlueprint, PartDescriptor};
 pub(super) struct Adjustment {
     scale: f32,
     turn: Vec2,
+    pub head_mount: Option<ferracotta_core::HeadMount>,
     pinned_at: Option<Vec2>,
 }
 
 impl Default for Adjustment {
     fn default() -> Self {
-        Self { scale: 1., turn: Vec2::ZERO, pinned_at: None }
+        Self { scale: 1., turn: Vec2::ZERO, head_mount: None, pinned_at: None }
     }
 }
 
@@ -128,6 +129,9 @@ pub(super) fn draft(
     let mut blueprint = original.clone();
     let on_limb = matches!(anchor, AttachmentAnchor::LimbJoint { .. });
     let id = topology::place(&mut blueprint, desc, recipe.map(|r| &r.part), anchor, symmetry)?;
+    if let Some(mount) = edit.head_mount {
+        ferracotta_core::topology::set_head_mount(&mut blueprint, id, mount)?;
+    }
     let mirrored = left || mirrored_tip;
     let part = blueprint.attachments.iter_mut().find(|a| a.id == id).ok_or("Missing placed part")?;
     // Only a tip swap returns a whole limb when dropping onto a joint.

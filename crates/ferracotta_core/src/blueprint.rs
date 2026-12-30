@@ -340,11 +340,29 @@ impl ModularAttachment {
     }
 
     pub fn frame_quat(&self, normal: [f32; 3]) -> [f32; 4] {
-        if self.uses_dorsal_frame() {
+        if self.resolved_head_mount() == crate::HeadMount::Upright {
+            crate::math::attachment_frame_quat([0., 0., -1.])
+        } else if self.uses_dorsal_frame() {
             crate::math::dorsal_frame_quat(normal)
         } else {
             crate::math::attachment_frame_quat(normal)
         }
+    }
+
+    pub fn mounted_rotation(&self, normal: [f32; 3], mirrored: bool) -> [f32; 4] {
+        let [x, y, z] = self.rotation_xyz;
+        let euler = if mirrored { [x, -y, -z] } else { [x, y, z] };
+        crate::math::quat_mul(self.frame_quat(normal), crate::math::quat_from_euler_xyz(euler))
+    }
+
+    /// Translate the mesh so its rotated, scaled socket stays at the contact.
+    pub fn mesh_origin(&self, contact: [f32; 3], rotation: [f32; 4], mirrored: bool) -> [f32; 3] {
+        use crate::math::{mul_elem, quat_rotate, sub};
+        let socket = self.local_socket(mirrored);
+        if socket == [0.; 3] {
+            return contact;
+        }
+        sub(contact, quat_rotate(rotation, mul_elem(socket, self.scale)))
     }
 }
 
@@ -612,6 +630,9 @@ impl CreatureBlueprint {
         let mut seen_ids = BTreeSet::new();
         for att in &self.attachments {
             vertex_count += att.design.validate(att.id)?;
+            if att.design.head_mount.is_some() && !att.is_head() {
+                return Err(BlueprintError::InvalidAttachment { id: att.id, field: "head_mount" });
+            }
             let dirs = &att.design.joint_directions;
             if !dirs.is_empty()
                 && (att.limb_chain.as_ref().is_none_or(|chain| chain.segments.len() != dirs.len())
@@ -900,6 +921,10 @@ impl CreatureBlueprint {
                 }
                 if !att.design.frame.is_standard() {
                     hasher.update(b"frame_dorsal");
+                }
+                if let Some(mount) = att.design.head_mount {
+                    hasher.update(b"head_mount");
+                    hasher.update(&[mount as u8]);
                 }
                 hasher.update(b"part_design");
                 hasher.update(&[att.design.surface.map_or(255, |s| s as u8), att.design.pigment.is_some() as u8]);

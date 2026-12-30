@@ -11,6 +11,21 @@ use crate::math::dot;
 
 type V3 = [f32; 3];
 
+/// Neck landmark under the cranium, plus the rest Z range used by bend,
+/// twist and flare. Keep the landmark inside the skull even on a narrow neck.
+pub(crate) fn upright_socket(id: &str) -> (V3, f32, f32) {
+    match id {
+        "head-long" => ([0., -0.150, 0.228], -0.0646, 0.5206),
+        "head-fox" => ([0., -0.125, 0.172], -0.0757, 0.4831),
+        "head-feline" => ([0., -0.113, 0.176], -0.0738, 0.4335),
+        "head-dragon" => ([0., -0.122, 0.172], -0.0776, 0.5273),
+        "head-owl" => ([0., -0.132, 0.184], -0.0677, 0.4016),
+        "head-axolotl" => ([0., -0.113, 0.182], -0.0739, 0.4364),
+        "head-beast" => ([0., -0.148, 0.172], -0.0837, 0.5083),
+        _ => ([0., -0.173, 0.151], -0.0648, 0.3668),
+    }
+}
+
 fn smooth(a: f32, b: f32, value: f32) -> f32 {
     let t = ((value - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)

@@ -199,6 +199,9 @@ pub struct PartDesign {
     /// Surface tangent-frame convention for this attachment.
     #[serde(default, skip_serializing_if = "AttachmentFrame::is_standard")]
     pub frame: AttachmentFrame,
+    /// Absent on legacy cards to preserve their original rear pivot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head_mount: Option<crate::HeadMount>,
     /// Reflect local geometry without turning a part upside down.
     pub flipped: bool,
     /// A bend, a flare and a twist in the attachment's local frame.

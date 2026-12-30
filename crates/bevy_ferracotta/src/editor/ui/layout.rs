@@ -390,6 +390,55 @@ fn confirm_autogen(l: &mut Rail, form: CreatureFormId) {
     );
 }
 
+fn neck_socket(l: &mut Rail, y: f32, state: &StudioState, current: Option<&ModularAttachment>) {
+    use ferracotta_core::HeadMount::{Auto, Horizontal, Upright};
+    let t = &state.tools;
+    if t.category_open {
+        return;
+    }
+    let choice = if let Some(id) = &state.placing_part_id {
+        let recipe = t.shelf.item(id).map(|item| &item.part);
+        if !id.starts_with("head-") && !recipe.is_some_and(|a| a.is_head()) {
+            return;
+        }
+        t.adjustment.and_then(|a| a.head_mount).or_else(|| recipe.and_then(|a| a.design.head_mount)).unwrap_or(Auto)
+    } else if let Some(part) = current.filter(|a| a.is_head()) {
+        part.design.head_mount.unwrap_or(Horizontal)
+    } else {
+        return;
+    };
+    let x = 304.;
+    l.panel(x, y, 304., 80.);
+    l.items.push(Cell {
+        rect: l.rect(x + 8., y + 4., 288., 26.),
+        shape: Shape::Flat,
+        art: Some(Art::Label("Neck socket".into())),
+        action: None,
+        tip: String::new(),
+        active: false,
+    });
+    for (i, (mount, label, tip)) in [
+        (Auto, "Auto", "Fit under the skull on an upward neck, or at the back on a forward neck"),
+        (Upright, "Upright", "Attach underneath the skull • The face looks forward above the neck"),
+        (Horizontal, "Horizontal", "Attach at the back of the skull • The face follows the neck"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        l.add(
+            x + 10. + 88. * i as f32,
+            y + 32.,
+            if mount == Horizontal { 108. } else { 83. },
+            38.,
+            Shape::Tile,
+            Art::Label(label.into()),
+            tool(Cmd::Neck(mount)),
+            tip,
+            mount == choice,
+        );
+    }
+}
+
 fn build(
     l: &mut Rail,
     y: f32,
@@ -439,6 +488,7 @@ fn build(
     } else {
         tray(l, y, state, registry, current, &groups);
     }
+    neck_socket(l, y, state, current);
     let paired = current.map_or(t.pair, |a| a.symmetry == SymmetryMode::BilateralX);
     l.rail(vec![
         (

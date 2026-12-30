@@ -495,6 +495,24 @@ pub fn reanchor(bp: &mut CreatureBlueprint, id: u32, anchor: AttachmentAnchor) -
     Ok(())
 }
 
+/// Change only the local neck socket. The surface contact, attached facial
+/// features and authored rotation remain part of the same edit.
+pub fn set_head_mount(bp: &mut CreatureBlueprint, id: u32, mount: crate::HeadMount) -> Change<()> {
+    let index = bp.attachments.iter().position(|a| a.id == id).ok_or("Missing part")?;
+    let part = &bp.attachments[index];
+    if !part.is_head() {
+        return Err("Choose a whole head to change its neck socket");
+    }
+    let normal = if part.rotation_xyz != [0.; 3] && part.design.head_mount != Some(mount) {
+        let sdf = crate::SpineSdf::from_blueprint(bp);
+        crate::resolve_attachment_points(bp, &sdf, &Default::default(), part).first().map(|p| p.normal)
+    } else {
+        None
+    };
+    bp.attachments[index].change_mount(mount, normal);
+    Ok(())
+}
+
 pub fn place(
     bp: &mut CreatureBlueprint,
     desc: &crate::PartDescriptor,
@@ -542,10 +560,16 @@ pub fn place(
         limb_chain: desc.default_limb_chain.clone(),
     };
     part.design.adapt_sample_colors();
+    let fit_head = part.is_head() && part.design.head_mount.is_none();
     if part.rotation_xyz[0] == 0. {
         part.rotation_xyz[0] = bite_pitch(bp, &part);
     }
     bp.attachments.push(part);
+    // A pre-socket .fpart can carry a hand-aimed rotation. Rebase it at
+    // this contact just as when switching a head already on the creature.
+    if fit_head {
+        set_head_mount(bp, id, crate::HeadMount::Auto)?;
+    }
     Ok(id)
 }
 pub fn tip_for(desc: &crate::PartDescriptor) -> Option<EndEffectorKind> {

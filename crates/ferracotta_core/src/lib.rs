@@ -11,6 +11,8 @@ pub use design::{
     MAX_SOURCE_VERTICES, MAX_STAMPS,
 };
 pub mod genetics;
+mod head;
+pub use head::HeadMount;
 pub mod glb;
 pub mod rig;
 pub use glb::export_glb;

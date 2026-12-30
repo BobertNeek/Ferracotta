@@ -15,6 +15,7 @@ mod anatomy;
 mod companions;
 mod generic;
 mod heads;
+pub(crate) use heads::upright_socket;
 mod imp;
 mod kiln;
 mod limb;

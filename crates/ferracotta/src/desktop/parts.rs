@@ -14,11 +14,12 @@ pub(super) struct Placement {
     pub id: String,
     pub socket: Option<(u8, f32, [f32; 3])>,
     pub symmetry: Option<SymmetryMode>,
+    pub head_mount: Option<ferracotta_core::HeadMount>,
 }
 
 impl Placement {
     pub fn new(id: String) -> Self {
-        Self { id, socket: None, symmetry: None }
+        Self { id, socket: None, symmetry: None, head_mount: None }
     }
 
     pub fn at(&mut self, raw: &str) -> Result<(), String> {
@@ -38,10 +39,9 @@ impl Placement {
         Ok(())
     }
 
-    fn operation(&self, bp: &CreatureBlueprint) -> Value {
-        let n = ferracotta_core::SpineSdf::from_blueprint(bp).nodes().len();
-        let (segment, t, direction) = self.socket.unwrap_or((n.saturating_sub(2) as u8, 1., [0.68, 0.84, -0.19]));
-        json!({"op":"attach","part":self.id,"symmetry":self.symmetry,"at":{"segment":segment,"t":t,"direction":direction}})
+    fn operation(&self) -> Value {
+        let at = self.socket.map(|(segment, t, direction)| json!({"segment":segment,"t":t,"direction":direction}));
+        json!({"op":"attach","part":self.id,"symmetry":self.symmetry,"head_mount":self.head_mount,"at":at})
     }
 }
 
@@ -68,7 +68,7 @@ pub(super) fn apply(
             return Err("Edit program exceeds 2 MiB".into());
         }
     } else {
-        let ops: Vec<_> = options.add.iter().map(|p| p.operation(bp)).collect();
+        let ops: Vec<_> = options.add.iter().map(Placement::operation).collect();
         data = serde_json::to_vec(&json!({"version":1,"form":options.form,"operations":ops}))
             .map_err(|e| e.to_string())?;
     }
@@ -295,6 +295,7 @@ pub(super) fn inspect(family: &CreatureBlueprint, form: CreatureFormId) -> Value
                 "scale":a.scale, "rotation_xyz":a.rotation_xyz,
                 "tag":a.design.tag,"region":bp.design.region(a),"morph":a.design.morph,"pigment":a.design.pigment,
                 "surface":a.design.surface,"frame":a.design.frame,"flipped":a.design.flipped,"limb":a.limb_chain,
+                "head_mount":a.design.head_mount,"resolved_head_mount":a.is_head().then(||a.resolved_head_mount()),
                 "joint_directions":a.design.joint_directions,
                 "tip_profile":a.design.tip_profile,"tip_transform":a.design.tip_transform,"palette":a.design.palette,
                 "vertices":a.design.source.as_ref().map(|s|s.vertices.len()),
@@ -437,6 +438,7 @@ pub(super) fn prepare(options: &Options, desktop: bool, style: &StudioTheme) -> 
             json!({"ok":true,"name":item.name,"id":item.key(),"category":item.category(),
             "tag":item.part.design.tag,"part":item.part.part_id,"scale":item.part.scale,
             "symmetry":item.part.symmetry,"role":item.part.role,"frame":item.part.design.frame,
+            "head_mount":item.part.design.head_mount,
             "embed_depth":embed_depth,"limb":item.part.limb_chain,
             "vertices":item.part.design.source.as_ref().map(|s|s.vertices.len())})
         );
@@ -782,6 +784,48 @@ mod tests {
             assert_eq!(erased.primary_rgb, [237, 136, 51]);
             assert_eq!(erased.surface, ferracotta_core::SurfaceTexture::SmoothSkin);
         }
+    }
+
+    #[test]
+    fn head_tiles_offer_two_sockets_but_hair_crests_and_eyelids_do_not() {
+        use ferracotta_core::{topology, HeadMount};
+        let library = samples();
+        let parts = library.parts().unwrap();
+        for key in ["sample-forest-head", "sample-caldera-head", "sample-riptide-head", "sample-nova-face"] {
+            let item = parts.get(key).unwrap();
+            let mut bp = CreatureBlueprint::preset_blank();
+            let id = topology::place(
+                &mut bp,
+                &item.descriptor(&item.part.part_id),
+                Some(&item.part),
+                AttachmentAnchor::Cage { u: 1., offset: [0., 1., 0.], normal: [0., 1., 0.] },
+                SymmetryMode::Centerline,
+            )
+            .unwrap();
+            let head = bp.attachments.last().unwrap();
+            assert!(head.is_head(), "{key}");
+            assert_eq!(head.resolved_head_mount(), HeadMount::Upright);
+            let socket = head.local_socket(false);
+            assert!(socket[1] < 0. && socket[2] > 0., "{key} {socket:?}");
+            if key == "sample-riptide-head" {
+                // The muzzle hangs below the skull. A socket at the lowest
+                // vertex leaves a visible gap above a vertical neck.
+                assert!(socket[1] > -0.13, "Riptide socket {socket:?}");
+            }
+            topology::set_head_mount(&mut bp, id, HeadMount::Horizontal).unwrap();
+            let head = bp.attachments.last().unwrap();
+            assert_eq!(head.local_socket(false), [0.; 3]);
+            assert_eq!(
+                PartBlueprint::selected("Head", &bp, head).unwrap().part.design.head_mount,
+                Some(HeadMount::Horizontal)
+            );
+        }
+        for key in ["sample-forest-mane", "sample-bramble-crown", "sample-pip-tuft"] {
+            assert!(!parts.get(key).unwrap().part.is_head(), "{key}");
+        }
+        let forest = samples().open("forest").unwrap();
+        let lids = forest.attachments.iter().find(|a| a.part_id == "model-0-forestbrow").unwrap();
+        assert!(!lids.is_head());
     }
 
     #[test]

@@ -1380,7 +1380,7 @@ fn accepts_detail(role: ferracotta_core::PartRole, detail: &str) -> bool {
 fn is_part_surface_host(bp: &CreatureBlueprint, a: &ModularAttachment) -> bool {
     a.limb_chain.is_none()
         && (bp.design.region(a).is_some()
-            || a.part_id.starts_with("head-")
+            || a.is_head()
             || a.part_id.starts_with("wing-")
             || a.part_id.starts_with("shell-")
             || a.design.tag.as_ref().is_some_and(|t| {
@@ -1717,10 +1717,7 @@ fn handle_viewport_sculpt_and_snap(
             return;
         };
         let recipe = state.tools.shelf.item(&part_id);
-        let is_whole_head = desc.id.starts_with("head-")
-            || recipe
-                .and_then(|r| r.part.design.tag.as_ref())
-                .is_some_and(|t| t.category == PartCategory::Head && t.kind == "Head");
+        let is_whole_head = desc.id.starts_with("head-") || recipe.is_some_and(|r| r.part.is_head());
         let allow_head = desc.default_limb_chain.is_none() && !is_whole_head;
         let handles = joints::Handles { camera, view: cam_gtf, visual: &visual, pose: &pose };
         let adjustment = state.tools.adjustment.unwrap_or_default();
@@ -1841,7 +1838,7 @@ fn handle_viewport_sculpt_and_snap(
             if let Some(id) = moving_part.filter(|_| copying || unpair) {
                 let original = bp_comp.blueprint.attachments.iter().find(|a| a.id == id);
                 let is_limb = original.is_some_and(|a| a.limb_chain.is_some());
-                let allow_head = !is_limb && original.is_some_and(|a| !a.part_id.starts_with("head-"));
+                let allow_head = !is_limb && original.is_some_and(|a| !a.is_head());
                 let grip = pick_surface(!is_limb, allow_head, Some(id));
                 if grip.is_none() && (unpair || released) {
                     return;
@@ -1897,9 +1894,8 @@ fn handle_viewport_sculpt_and_snap(
             .attachments
             .iter()
             .any(|a| a.id == att_id && bp_comp.blueprint.design.region(a).is_some());
-        let allow_head = !is_limb_itself
-            && !welded
-            && !bp_comp.blueprint.attachments.iter().any(|a| a.id == att_id && a.part_id.starts_with("head-"));
+        let allow_head =
+            !is_limb_itself && !welded && !bp_comp.blueprint.attachments.iter().any(|a| a.id == att_id && a.is_head());
         if let Some(snap) = pick_surface(!is_limb_itself && !welded, allow_head, Some(att_id)) {
             if let Some(index) = bp_comp.blueprint.attachments.iter().position(|a| a.id == att_id) {
                 let att = &bp_comp.blueprint.attachments[index];

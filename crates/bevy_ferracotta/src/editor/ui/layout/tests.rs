@@ -384,6 +384,50 @@ fn press(w: &mut World, actor: Entity, win: Entity, action: Act) {
 }
 
 #[test]
+fn neck_buttons_apply_to_the_preview_then_the_selected_head_with_one_undo() {
+    use crate::editor::tests::{pointer, pointer_fixture};
+    use ferracotta_core::HeadMount;
+    let (mut app, win, actor, _) = pointer_fixture();
+    let w = app.world_mut();
+    w.init_resource::<Time<Real>>();
+    w.resource_mut::<StudioState>().active_part_category = "Head".into();
+    press(w, actor, win, Act::SelectPart("head-fox".into()));
+    w.run_system_cached(handle_viewport_sculpt_and_snap).unwrap();
+    let button = |mount| tool(Cmd::Neck(mount));
+    let selected = |w: &World, mount| controls(w, actor).iter().any(|c| c.action == Some(button(mount)) && c.active);
+    assert!(selected(w, HeadMount::Auto));
+    press(w, actor, win, button(HeadMount::Upright));
+    assert!(selected(w, HeadMount::Upright));
+    let over_body = |w: &mut World, held| {
+        pointer(w, win, Vec2::new(640., 380.), held);
+        w.run_system_cached(crate::editor::ui::input).unwrap();
+        w.run_system_cached(handle_viewport_sculpt_and_snap).unwrap();
+    };
+    over_body(w, false);
+    let preview = w.resource::<StudioState>().tools.placement.as_ref().unwrap().0.clone();
+    let head = preview.attachments.last().unwrap();
+    assert_eq!(head.design.head_mount, Some(HeadMount::Upright));
+    let contact = head.anchor.clone();
+    over_body(w, true);
+    over_body(w, false);
+    assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, *preview);
+    assert_eq!(w.resource::<StudioState>().selected_attachment, Some(head.id));
+    press(w, actor, win, button(HeadMount::Horizontal));
+    assert!(selected(w, HeadMount::Horizontal));
+    assert_eq!(
+        w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.attachments.last().unwrap().anchor,
+        contact
+    );
+    press(w, actor, win, Act::UndoEdit);
+    assert_eq!(w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint, *preview);
+    press(w, actor, win, Act::RedoEdit);
+    assert_eq!(
+        w.get::<CreatureBlueprintComponent>(actor).unwrap().blueprint.attachments.last().unwrap().design.head_mount,
+        Some(HeadMount::Horizontal)
+    );
+}
+
+#[test]
 fn material_swatches_have_unique_labels_and_distinct_shading_at_brush_size() {
     let mut labels = std::collections::HashSet::new();
     for surface in SurfaceTexture::ALL {

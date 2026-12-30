@@ -34,6 +34,8 @@ This example runs in a fresh output directory with `ferracotta --starter kilnivo
 - Check the silhouette from front and side, then inspect edited joints or seams with `focus`, `mirrored` and `zoom`. For motion, compare the same view at different times in `moving` or `signaling`. For faces, hold the pose and time fixed and change `expression` in the view. Use `--capture --clean` on a graphics host when the actual Studio materials or fur matter.
 - Review diagnostic IDs against visible geometry. Intended contact, stylized asymmetry and open meshes can trigger findings. Check the opposite side and the assigned parent before moving a part. Undo poor changes, rerender into fresh filenames and compare.
 
+When the schema lists `head_mount`, a whole head accepts `auto`, `upright` (underneath) or `horizontal` (at the back) on `attach` and `part`. Match the neck angle and check `resolved_head_mount` in `inspect`. A head on a raised neck should face forward. Check the profile after turning it. Studio exposes the same choices under **Build → Neck socket**.
+
 ## Edit a bound creature
 
 When the schema lists `rig`, wrap each change as `{"op":"rig","edit":{...}}`. Keep an unbound copy before binding. Whole-form binding captures the visible attachments and replaces their separate controls. Inspect the resulting joint names. In Studio, use **Build → Rig → Pick joint** to identify the joint pulling a patch of clay.
