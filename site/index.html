@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ferracotta — Free Spore-Style 3D Creature Creator &amp; Rust Bevy Plugin</title>
-  <meta name="description" content="Free, open-source Spore-style 3D creature creator and Bevy 0.20.1 game dev plugin written in Rust. Sculpt smooth-min SDF spines, import your own 3D parts (.blend, .glb, .obj, .fbx) or use the built-in catalog, paint volumetric fur shells, animate with IK, export rigged glTF/Blender, or embed as a white-label in-game character creator.">
+  <title>Ferracotta — Embeddable Spore-Style 3D Creature Creator for Bevy</title>
+  <meta name="description" content="Put a Spore-style 3D creature creator inside your Bevy game. Players shape a spine, snap on your parts, brush on real fur, and watch their creation walk into your world. Free standalone Studio demo included.">
   <meta name="keywords" content="creature creator, Spore-style creature creator, Rust, Bevy, Bevy plugin, 3D character creator, SDF, Surface Nets, procedural animation, inverse kinematics, shell fur, Blender, glTF, GLB, open source game dev tools">
   <link rel="canonical" href="https://bobertneek.github.io/Ferracotta/">
   <link rel="icon" type="image/png" href="kilnivore.png">
@@ -477,25 +477,25 @@
   <main class="wrap">
     <section class="hero" style="border-top: 0;">
       <div>
-        <span class="eyebrow">Open Source · Rust &amp; Bevy 0.20.1 · MIT / Apache-2.0</span>
-        <h1>Spore-style 3D creature creator, rebuilt from scratch.</h1>
+        <span class="eyebrow">Open Source · Bevy 0.20.1 Plugin · MIT / Apache-2.0</span>
+        <h1>Put a Spore-style creature creator inside your game.</h1>
         <p class="lead">
-          Remember stretching a spine in Spore, sticking weird legs on a creature, and hitting test drive just to watch it walk? Ferracotta brings that editor back with real fur, custom 3D parts, and editable PNG creature cards you can trade. Run it on its own, export rigged models to Blender, or drop the whole creator into your own Bevy game.
+          Ferracotta is a free, open-source character creator plugin for Bevy. Your players pull a spine, snap on your game's own parts, brush on real fur, and watch whatever they built walk straight into your world. Download the standalone Studio app to try the editor right now with no setup.
         </p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="#download">Download Studio v0.2.0</a>
-          <a class="btn btn-ghost" href="https://github.com/BobertNeek/Ferracotta">Source on GitHub</a>
-          <a class="btn btn-ghost" href="https://github.com/BobertNeek/Ferracotta/discussions">Share Creatures</a>
+          <a class="btn btn-primary" href="#embed">Add to Your Game</a>
+          <a class="btn btn-ghost" href="#download">Try Studio Demo</a>
+          <a class="btn btn-ghost" href="https://github.com/BobertNeek/Ferracotta">GitHub</a>
         </div>
 
         <div class="cmd-box" aria-label="Ferracotta 0.2.0 Cargo commands">
           <div class="cmd-tabs" role="tablist">
-            <button class="cmd-tab active" type="button" role="tab" aria-selected="true" aria-controls="cargo-cmd" data-cmd="cargo install --locked --version '=0.2.0' ferracotta">Studio &amp; CLI</button>
-            <button class="cmd-tab" type="button" role="tab" aria-selected="false" aria-controls="cargo-cmd" data-cmd="cargo add bevy_ferracotta@0.2.0 --features editor">In-Game Editor</button>
+            <button class="cmd-tab active" type="button" role="tab" aria-selected="true" aria-controls="cargo-cmd" data-cmd="cargo add bevy_ferracotta@0.2.0 --features editor">In-Game Editor</button>
             <button class="cmd-tab" type="button" role="tab" aria-selected="false" aria-controls="cargo-cmd" data-cmd="cargo add bevy_ferracotta@0.2.0">Runtime Only</button>
+            <button class="cmd-tab" type="button" role="tab" aria-selected="false" aria-controls="cargo-cmd" data-cmd="cargo install --locked --version '=0.2.0' ferracotta">Studio Demo &amp; CLI</button>
           </div>
           <div class="cmd-line">
-            <code id="cargo-cmd">cargo install --locked --version '=0.2.0' ferracotta</code>
+            <code id="cargo-cmd">cargo add bevy_ferracotta@0.2.0 --features editor</code>
             <button class="copy-btn" type="button" id="copy-btn">Copy</button>
           </div>
         </div>
@@ -635,10 +635,9 @@ ferracotta --schema</code></pre>
     </section>
 
     <section id="download">
-      <h2>Download Ferracotta Studio v0.2.0</h2>
+      <h2>Try the standalone Studio demo (v0.2.0)</h2>
       <p class="section-sub">
-        Each desktop package includes Studio, the <code>ferracotta</code> CLI, editable creature cards and the Tidepool template.
-        You can start sculpting without Rust, Bevy or Blender. The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization.
+        Want to test the editor before wiring it into a game? Each desktop download runs Studio on its own with sample creatures, the Tidepool game menu template, and the <code>ferracotta</code> CLI. No Rust, Bevy, or Blender needed. Windows executables are unsigned and the Mac app has an ad hoc signature without Apple notarization.
       </p>
       <nav class="download-notes" aria-label="Release information">
         <a href="https://github.com/BobertNeek/Ferracotta/releases/tag/v0.2.0">Release notes</a>

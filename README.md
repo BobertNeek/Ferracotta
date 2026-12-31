@@ -6,9 +6,9 @@
 [![Bevy 0.20.1](https://img.shields.io/badge/Bevy-0.20.1-232326?logo=rust)](crates/bevy_ferracotta/README.md)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-c85a32)](LICENSE-MIT)
 
-**A free, open-source Spore-style 3D creature creator for desktop and Bevy games.**
+**Put a Spore-style 3D creature creator inside your Bevy game.**
 
-Remember spending hours in Spore's Creature Creator stretching spines, sticking strange limbs onto a body, and hitting Test Drive just to watch it walk? Ferracotta brings that editor back as a standalone desktop studio with real fur, custom 3D parts, five life stages, and editable PNG creature cards you can share and reopen. Export rigged creatures to Blender or any engine, or drop the whole character creator into your own Bevy 0.20.1 game.
+Ferracotta is a free, open-source character creator plugin for Bevy 0.20.1. Your players pull a spine, attach your game's own parts, brush on real fur, and walk whatever they built straight out into your world. Swap out the theme, icons, and part list so it fits your game, or download the standalone **Ferracotta Studio** desktop demo to try the editor right now with no setup.
 
 [Website](https://bobertneek.github.io/Ferracotta/) · [Download Studio](https://github.com/BobertNeek/Ferracotta/releases/latest) · [crates.io](https://crates.io/crates/ferracotta) · [docs.rs](https://docs.rs/bevy_ferracotta) · [Embed in a Bevy game](docs/embedding.md) · [Controls & Blender](docs/studio.md) · [CLI & Scripting](CLI.md) · [Share creatures](https://github.com/BobertNeek/Ferracotta/discussions) · [Security](SECURITY.md)
 
@@ -16,15 +16,15 @@ Remember spending hours in Spore's Creature Creator stretching spines, sticking 
 
 ## What it does
 
-Spore's creature creator came out in 2008, stayed locked in a proprietary binary, and never had fur. Ferracotta picks up where it left off as a free, open-source desktop studio and Bevy plugin.
+Building a creature creator from scratch usually eats a whole project. Ferracotta drops one straight into Bevy while keeping your game in charge of the camera, world state, and saves.
 
-Pull and bend a spine to shape a smooth body on the fly, then snap on pieces from 132 built-in parts or drag in your own `.blend`, `.glb`, `.obj`, and `.fbx` models (you can even slice a whole imported character into reusable parts). Paint coats with real fur, scales, feathers, or terracotta, comb and trim the fur by hand, and hit Test Drive to watch your creature walk over slopes on whatever legs you gave it.
+Players pull and bend a spine to shape a body on the fly, attach parts from the built-in tray or your game's own 3D models, brush on real fur or scales, and watch their creation walk over slopes on whatever legs they gave it. Every creature expands into five editable life stages from baby to elder, pairs can cross-breed, and the whole family saves inside an ordinary PNG card players can trade and reopen.
 
-Every creature grows into five editable life stages (baby, adult female, adult male, pregnant, and elder) that you can cross-breed in the Sculptiary. Saving writes the entire family inside an ordinary PNG portrait you can drop right back into Studio, or you can export a rigged `.glb` with Walk and Greet animations without Blender. If you build games in Bevy 0.20.1, `bevy_ferracotta` lets you load those same cards at runtime or embed a reskinned, brand-free character creator with your own UI, icons, and parts.
+The standalone desktop app (**Ferracotta Studio**) lets you try the full editor immediately, slice Blender models into reusable parts, and export rigged `.glb` or `.blend` files without writing code first.
 
-## Try Studio right now
+## Try the standalone Studio demo
 
-No Rust, Bevy, or Blender needed for the desktop downloads. Each package includes Studio, the `ferracotta` CLI, an editable Kilnivore card, a sample edit script, and a sample in-game menu template.
+Want to test the editor before wiring it into a game? No Rust, Bevy, or Blender needed for the desktop downloads. Each package includes Studio, the `ferracotta` CLI, an editable Kilnivore card, a sample edit script, and a sample in-game menu template.
 
 | Your computer | Download (v0.2.0) |
 | --- | --- |
