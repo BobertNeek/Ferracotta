@@ -480,7 +480,8 @@
         <span class="eyebrow">Open Source · Rust &amp; Bevy 0.20.1 · MIT / Apache-2.0</span>
         <h1>Spore-style 3D creature creator built for Rust &amp; Bevy.</h1>
         <p class="lead">
-          Sculpt an SDF spine, snap on built-in parts or import your own <code>.blend</code>/<code>.glb</code>/<code>.obj</code>/<code>.fbx</code> meshes, brush on volumetric fur shells, and test procedural IK walking in real time. Save all five life stages inside an editable PNG card, export rigged GLB or Blender files, or embed a white-label character creator in your Bevy 0.20.1 game.
+          Shape a spine, snap on parts or drop in your own 3D meshes, paint fur or scales, and watch it walk.
+          Run Studio on its own, export a rigged GLB or Blender file, or drop the editor straight into a Bevy 0.20.1 game.
         </p>
         <div class="cta-row">
           <a class="btn btn-primary" href="#download">Download Studio v0.2.0</a>
@@ -521,27 +522,27 @@
       <div class="grid-3">
         <article class="card">
           <h3>Shape a spine</h3>
-          <p>Drag vertebrae to bend, stretch, or thicken the body. The pure-Rust core remeshes smooth-min SDF torsos live with Surface Nets.</p>
+          <p>Drag vertebrae to bend, stretch, or thicken a torso. The Rust core remeshes the SDF body live with Surface Nets.</p>
         </article>
         <article class="card">
           <h3>Bring your own parts</h3>
-          <p>Import <code>.blend</code>, <code>.glb</code>, <code>.obj</code>, or <code>.fbx</code> models as reusable mirrored <code>.fpart</code> pieces, or slice whole creatures into editable regions.</p>
+          <p>Drop in <code>.blend</code>, <code>.glb</code>, <code>.obj</code>, or <code>.fbx</code> models as reusable parts, or slice a whole model into editable pieces.</p>
         </article>
         <article class="card">
-          <h3>Paint the coat</h3>
-          <p>11 PBR surfaces (including volumetric shell fur, scales, feathers, slime, and terracotta), 8 patterns, layered painting, and fur comb, trim, and wetness brushes.</p>
+          <h3>Paint coats &amp; fur</h3>
+          <p>11 materials including shell fur, scales, feathers, and terracotta, 8 patterns, layered painting, and fur grooming brushes.</p>
         </article>
         <article class="card">
           <h3>Test Drive with IK</h3>
-          <p>Attach two legs, four legs, or custom limb chains and test them on slopes. Procedural inverse kinematics rigs joints, grounds feet, and drives GPU skinning.</p>
+          <p>Snap on legs or tails and walk your creature over ramps. Procedural IK rigs the joints and keeps feet grounded.</p>
         </article>
         <article class="card">
-          <h3>Edit five forms</h3>
-          <p>Auto-generate and hand-edit baby, adult female, adult male, pregnant, and elder variants from one blueprint, then cross-breed any two creatures.</p>
+          <h3>Five life stages</h3>
+          <p>Generate and tweak baby, adult female, adult male, pregnant, and elder forms from one creature, or breed any two together.</p>
         </article>
         <article class="card">
-          <h3>Share a card or rig</h3>
-          <p>Save a whole 5-form family inside a PNG portrait, export rigged GLBs with Walk &amp; Greet clips without Blender, or round-trip native <code>.blend</code> files.</p>
+          <h3>PNG cards &amp; rigged export</h3>
+          <p>Save all five forms inside an ordinary PNG, export rigged GLBs with Walk and Greet clips without Blender, or export <code>.blend</code> files.</p>
         </article>
       </div>
 
@@ -624,13 +625,13 @@ fn install_creator(app: &amp;mut App) -&gt; Result&lt;(), String&gt; {
     <section id="cli">
       <h2>Script edits from the CLI</h2>
       <p class="section-sub">
-        Every Studio edit works from the terminal through plain JSON—v0.2.0 supports batch edits (<code>--apply</code>, <code>--dry-run</code>), export bundles (<code>--bundle</code>), schema inspection (<code>--schema</code>), and headless 4-view sheets.
+        Every Studio edit also runs from the terminal with plain JSON. v0.2.0 supports batch edits (<code>--apply</code>, <code>--dry-run</code>), export bundles (<code>--bundle</code>), <code>--schema</code>, and headless 4-view sheets.
       </p>
       <pre><code>ferracotta kilnivore.png --apply cinders.fedit --dry-run
 ferracotta kilnivore.png --apply cinders.fedit --bundle Cinders
 ferracotta --schema</code></pre>
       <p style="margin-top: 14px; color: var(--muted);">
-        See the <a href="https://github.com/BobertNeek/Ferracotta/blob/v0.2.0/CLI.md">v0.2.0 CLI reference</a>. Persistent JSON-lines sessions (<code>--session</code>), geometry diagnostics, and the bundled <code>ferracotta-use</code> agent skill are on <a href="https://github.com/BobertNeek/Ferracotta/blob/main/CLI.md"><code>main</code></a>, pending the next tagged release.
+        See the <a href="https://github.com/BobertNeek/Ferracotta/blob/v0.2.0/CLI.md">v0.2.0 CLI docs</a>. Persistent JSON sessions (<code>--session</code>) and the bundled <code>ferracotta-use</code> skill are on <a href="https://github.com/BobertNeek/Ferracotta/blob/main/CLI.md"><code>main</code></a>, pending the next release.
       </p>
     </section>
 
