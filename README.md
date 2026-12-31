@@ -6,9 +6,9 @@
 [![Bevy 0.20.1](https://img.shields.io/badge/Bevy-0.20.1-232326?logo=rust)](crates/bevy_ferracotta/README.md)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-c85a32)](LICENSE-MIT)
 
-**A free, open-source Spore-style 3D creature creator and Bevy plugin written in Rust.**
+**A free, open-source Spore-style 3D creature creator for desktop and Bevy games.**
 
-Shape an SDF spine, snap on built-in parts or drop in your own 3D meshes (`.blend`, `.glb`, `.obj`, `.fbx`), paint fur or scales, and test-drive it walking over ramps. Run **Ferracotta Studio** as a standalone desktop app, export rigged `.glb` or `.blend` files, or embed **`bevy_ferracotta`** inside a **Bevy 0.20.1** game as a runtime renderer or custom character creator.
+Remember spending hours in Spore's Creature Creator stretching spines, sticking strange limbs onto a body, and hitting Test Drive just to watch it walk? Ferracotta brings that editor back as a standalone desktop studio with real fur, custom 3D parts, five life stages, and editable PNG creature cards you can share and reopen. Export rigged creatures to Blender or any engine, or drop the whole character creator into your own Bevy 0.20.1 game.
 
 [Website](https://bobertneek.github.io/Ferracotta/) · [Download Studio](https://github.com/BobertNeek/Ferracotta/releases/latest) · [crates.io](https://crates.io/crates/ferracotta) · [docs.rs](https://docs.rs/bevy_ferracotta) · [Embed in a Bevy game](docs/embedding.md) · [Controls & Blender](docs/studio.md) · [CLI & Scripting](CLI.md) · [Share creatures](https://github.com/BobertNeek/Ferracotta/discussions) · [Security](SECURITY.md)
 
@@ -16,16 +16,11 @@ Shape an SDF spine, snap on built-in parts or drop in your own 3D meshes (`.blen
 
 ## What it does
 
-Spore's creature creator came out in 2008, stayed locked in a proprietary binary, and never had fur. Ferracotta brings that spine-and-parts loop to an open Rust and Bevy toolset:
+Spore's creature creator came out in 2008, stayed locked in a proprietary binary, and never had fur. Ferracotta picks up where it left off as a free, open-source desktop studio and Bevy plugin.
 
-- **Live SDF spines:** Drag vertebrae to bend or thicken a body. `ferracotta_core` remeshes it on the fly with Surface Nets in pure Rust.
-- **132 parts + custom 3D import:** Use the built-in tray (110 catalog + 22 sample parts), drop `.blend`/`.glb`/`.gltf`/`.obj`/`.fbx` models in as mirrored `.fpart` pieces, or set `"builtin_parts": false` in a game to ship only your own art.
-- **Coats & shell fur:** 11 materials (fur shells, wool, feathers, scales, slime, chitin, bark, crystal, terracotta), 8 patterns, and fur comb/trim/growth/wetness brushes.
-- **Procedural IK:** Snap on two legs, four legs, or custom limbs and hit Test Drive. The solver rigs the joints and keeps feet grounded on slopes.
-- **5 life stages & breeding:** Generate and tweak baby, adult female, adult male, pregnant, and elder variants from one blueprint, then cross-breed pairs in the Sculptiary.
-- **Editable PNG cards:** The whole 5-form family (plus imported meshes) saves inside an ordinary PNG portrait. Drop it back into Studio or a Bevy game to edit it.
-- **Rigged GLB & Blender export:** Export skinned `.glb` files with Walk and Greet clips without Blender, or slice and round-trip `.blend` files with a local Blender install.
-- **Embeddable Bevy 0.20.1 editor:** Keep the default kiln theme, flip to neutral in one line, or swap in your game's own palette, icons, starter, and part list.
+Pull and bend a spine to shape a smooth body on the fly, then snap on pieces from 132 built-in parts or drag in your own `.blend`, `.glb`, `.obj`, and `.fbx` models (you can even slice a whole imported character into reusable parts). Paint coats with real fur, scales, feathers, or terracotta, comb and trim the fur by hand, and hit Test Drive to watch your creature walk over slopes on whatever legs you gave it.
+
+Every creature grows into five editable life stages (baby, adult female, adult male, pregnant, and elder) that you can cross-breed in the Sculptiary. Saving writes the entire family inside an ordinary PNG portrait you can drop right back into Studio, or you can export a rigged `.glb` with Walk and Greet animations without Blender. If you build games in Bevy 0.20.1, `bevy_ferracotta` lets you load those same cards at runtime or embed a reskinned, brand-free character creator with your own UI, icons, and parts.
 
 ## Try Studio right now
 
