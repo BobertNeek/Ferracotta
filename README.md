@@ -8,7 +8,7 @@
 
 **Put a Spore-style 3D creature creator inside your Bevy game.**
 
-Ferracotta is a free, open-source character creator plugin for Bevy 0.20.1. Your players pull a spine, attach your game's own parts, brush on real fur, and walk whatever they built straight out into your world. Swap out the theme, icons, and part list so it fits your game, or download the standalone **Ferracotta Studio** desktop demo to try the editor right now with no setup.
+Ferracotta is a free, open-source character creator plugin for Bevy 0.20.1. Everything works with just a mouse: players click and drag to sculpt a body, snap on your game's own parts, brush on real fur, and watch whatever they made walk straight out into your world. Swap out the theme, icons, and part list so it fits your game, or download the standalone **Ferracotta Studio** desktop demo to try the editor right now with no setup.
 
 [Website](https://bobertneek.github.io/Ferracotta/) · [Download Studio](https://github.com/BobertNeek/Ferracotta/releases/latest) · [crates.io](https://crates.io/crates/ferracotta) · [docs.rs](https://docs.rs/bevy_ferracotta) · [Embed in a Bevy game](docs/embedding.md) · [Controls & Blender](docs/studio.md) · [CLI & Scripting](CLI.md) · [Share creatures](https://github.com/BobertNeek/Ferracotta/discussions) · [Security](SECURITY.md)
 
@@ -18,7 +18,7 @@ Ferracotta is a free, open-source character creator plugin for Bevy 0.20.1. Your
 
 Building a creature creator from scratch usually eats a whole project. Ferracotta drops one straight into Bevy while keeping your game in charge of the camera, world state, and saves.
 
-Players pull and bend a spine to shape a body on the fly, attach parts from the built-in tray or your game's own 3D models, brush on real fur or scales, and watch their creation walk over slopes on whatever legs they gave it. Every creature expands into five editable life stages from baby to elder, pairs can cross-breed, and the whole family saves inside an ordinary PNG card players can trade and reopen.
+Players click, drag, and scroll with just a mouse to sculpt a body like clay, with no hotkeys or 3D modeling experience required. They can snap on parts from the built-in tray or your game's own 3D models, brush on real fur or scales, and watch their creation walk over slopes on whatever legs they gave it. Every creature expands into five editable life stages from baby to elder, pairs can cross-breed, and the whole family saves inside an ordinary PNG card players can trade and reopen.
 
 The standalone desktop app (**Ferracotta Studio**) lets you try the full editor immediately, slice Blender models into reusable parts, and export rigged `.glb` or `.blend` files without writing code first.
 
