@@ -17,8 +17,8 @@ categories = ["game-development", "graphics", "command-line-utilities", "gui"]
 
 [dependencies]
 bevy.workspace = true
-bevy_ferracotta = { version = "0.2.0", path = "../bevy_ferracotta", features = ["editor"] }
-ferracotta_core = { version = "0.2.0", path = "../ferracotta_core" }
+bevy_ferracotta = { version = "0.3.0", path = "../bevy_ferracotta", features = ["editor"] }
+ferracotta_core = { version = "0.3.0", path = "../ferracotta_core" }
 rfd.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"

@@ -833,7 +833,7 @@ fn window(options: &Options, title: &str, desktop: bool) -> App {
         WgpuSettings { power_preference: PowerPreference::from_env().unwrap_or(PowerPreference::None), ..default() };
     // Automated runs can reach the first screenshot (or exit) before async
     // mesh pipelines are ready, especially with a cold driver cache.
-    let mut plugins = DefaultPlugins
+    let plugins = DefaultPlugins
         .set(task_pools)
         .set(bevy::render::RenderPlugin {
             render_creation: RenderCreation::Automatic(wgpu_settings.into()),
@@ -863,9 +863,7 @@ fn window(options: &Options, title: &str, desktop: bool) -> App {
         .disable::<InteractionPlugin>();
     // The standalone Windows GUI executable has no console for Ctrl+C.
     #[cfg(windows)]
-    if desktop {
-        plugins = plugins.disable::<bevy::app::TerminalCtrlCHandlerPlugin>();
-    }
+    let plugins = if desktop { plugins.disable::<bevy::app::TerminalCtrlCHandlerPlugin>() } else { plugins };
     #[cfg(not(windows))]
     let _ = desktop;
 

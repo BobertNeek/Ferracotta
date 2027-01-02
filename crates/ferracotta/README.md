@@ -2,10 +2,10 @@
 
 A free, open-source Spore-style 3D creature creator and CLI built with Rust and Bevy. Sculpt a smooth-min SDF spine, snap on limbs and parts, paint coats with volumetric shell fur, and let procedural IK walk your creation around. Save the whole five-stage family inside an editable PNG creature card or export a rigged glTF/GLB with Walk and Greet animations.
 
-Install [Ferracotta 0.2.0](https://crates.io/crates/ferracotta/0.2.0) with Rust 1.100.1 and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.20.1/docs/linux_dependencies.md). This installs Studio and the CLI.
+Install [Ferracotta 0.3.0](https://crates.io/crates/ferracotta/0.3.0) with Rust 1.100.1 and [Bevy's system dependencies](https://github.com/bevyengine/bevy/blob/v0.20.1/docs/linux_dependencies.md). This installs Studio and the CLI.
 
 ```sh
-cargo install --locked --version '=0.2.0' ferracotta
+cargo install --locked --version '=0.3.0' ferracotta
 ferracotta-studio
 ```
 
