@@ -197,7 +197,6 @@ pub(super) fn setup(
             game::camera(session.as_deref()),
             bevy::light::AmbientLight { color: Color::srgb(0.91, 0.94, 1.0), brightness: 208., ..default() },
             Camera3d::default(),
-            Msaa::Sample2,
             bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface,
             // The host owns its own camera and can choose bloom independently.
             bevy::post_process::bloom::Bloom {
