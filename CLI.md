@@ -21,7 +21,7 @@ ferracotta --starter kilnivore --inspect
 ferracotta --open kilnivore.png --form baby --inspect
 ```
 
-In 0.2.0 the Sculptiary features `kilnivore`, `pip`, `bramble`, `ripple`, `ochre`, `forest`, `nova`, `riptide` and `caldera`. You can also start from `blank`, `biped`, `quadruped`, `serpent` or `glider`. Run `ferracotta --schema` for the IDs in your build. The 0.1.0 release predates the newer starters and sample parts.
+The Sculptiary features `kilnivore`, `pip`, `bramble`, `ripple`, `ochre`, `forest`, `nova`, `riptide` and `caldera`. You can also start from `blank`, `biped`, `quadruped`, `serpent` or `glider`. Run `ferracotta --schema` for the IDs in your build. The 0.1.0 release predates the newer starters and sample parts.
 
 ```sh
 ferracotta --starter pip --inspect
@@ -31,7 +31,7 @@ ferracotta --starter blank --attach sample-pip-ear --export ears.png
 
 The 21 [sample creature parts](https://github.com/BobertNeek/Ferracotta/tree/main/examples/creatures/Parts) and the Tidepool sail appear with `"source":"sample"`. Use `sample-` followed by the file stem in a command or a `.fedit` program. For example, `ferracotta --starter riptide --attach sample-caldera-wing --at 2,0.25,1,0.15,0 --export flying-horse.png` adds a pair of wings. These parts are built into Studio.
 
-In 0.2.0, `--list-parts` includes 111 catalog entries and 22 samples before any personal additions. Studio shows 132 of them in the tray. The CLI keeps `mouth-whisker` for older cards such as Pip. In the tray, use Kit smile (`mouth-kit`) for the same look.
+In 0.3.0, `--list-parts` includes 111 catalog entries and 22 samples before any personal additions. Studio shows 132 of them in the tray. The CLI keeps `mouth-whisker` for older cards such as Pip. In the tray, use Kit smile (`mouth-kit`) for the same look.
 
 For a machine-readable run, check the exit status first, then parse standard output as one JSON document. A failed command exits nonzero and writes an error to standard error. Graphics and build diagnostics may also appear there. Use the console binary on Windows so the shell waits for that exit status.
 
@@ -178,7 +178,7 @@ ferracotta --starter kilnivore --apply cinders.fedit --dry-run --diagnose
 * Yaw (`--view`) starts at the front and turns toward +X in degrees. Elevation ranges from −90 to 90 degrees. Positive roll turns the image counterclockwise. Zoom multiplies the fitted size by 0.05 to 100. Each image dimension can be 64 to 4096 pixels.
 * Focus on one attachment instance or pass `--center X,Y,Z` in posed creature coordinates before root rotation. A focus target changes the center, so increase zoom for detail. Use `--inspect` for IDs and `--diagnose` for bounds, centers and solved limb joints in metres.
 * Time is in seconds from 0 to 86400. Speed ranges from 0 to 1.5. See `--schema` for the poses and `view_defaults`. For a motion check, render several times at different phases with the same camera.
-* In builds after 0.2.0, use `--expression` with `--render`, `--capture` or `--diagnose`. Choose `calm` (default), `happy`, `tired`, `afraid`, `hurt`, `curious`, `hungry` or `excited`. Pair it with an activity using `--pose`. Sleeping takes precedence. Expressions affect the preview only.
+* In 0.3.0 and later, use `--expression` with `--render`, `--capture` or `--diagnose`. Choose `calm` (default), `happy`, `tired`, `afraid`, `hurt`, `curious`, `hungry` or `excited`. Pair it with an activity using `--pose`. Sleeping takes precedence. Expressions affect the preview only.
 * `--diagnose` can accompany a render. Its `diagnostics.findings` are **advisory**. The command can succeed with findings. Each refers to a spine node or attachment ID, with side and second ID where applicable. Check the result visually before changing the design.
 
 The contact checks sample up to 512 vertices per instance against the nearest triangles. They estimate inside/outside using surface normals. Gaps over 18 mm from the assigned parent flag `floating`, even when another part touches the child. Over 85% inside the parent flags `buried`. Unrelated parts with at least 10% of samples inside and over 5 mm penetration, or coincident geometry, flag `clipping`. These checks can miss thin intersections and misclassify open meshes, intended overlaps or decorative shapes. `off_center_spine`, `folded_spine`, `unpaired`, `asymmetry`, `folded_joint`, `uneven_feet`, `missing_parent` and `missing_geometry` identify other areas to review. Idle checks compare mirrored centers and standing foot heights. Nearby single parts of the same type or imported role are treated as potential counterparts. Deliberate asymmetry is valid.
@@ -270,7 +270,7 @@ ferracotta --template tidepool
 ferracotta --template tidepool --capture preview.png --size 1280x760
 ```
 
-The preview reads only the template. Combine it with `--size`, `--smoke` or `--capture`. In 0.2.0, pass `--view 34` with `--capture` to override the opening angle in degrees from the front. Use the [game integration guide](https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md) to set the starter, menu, icons, tools and allowed parts.
+The preview reads only the template. Combine it with `--size`, `--smoke` or `--capture`. Pass `--view 34` with `--capture` to override the opening angle in degrees from the front. Use the [game integration guide](https://github.com/BobertNeek/Ferracotta/blob/main/docs/embedding.md) to set the starter, menu, icons, tools and allowed parts.
 
 ## Change the studio design
 
