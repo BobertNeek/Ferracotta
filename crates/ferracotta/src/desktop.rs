@@ -656,7 +656,7 @@ fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
         if let Some(yaw) = options.view {
             template.rules.initial_view_degrees = Some((std::f32::consts::PI - yaw).to_degrees());
         }
-        let mut app = window(&options, "Creature editor");
+        let mut app = window(&options, "Creature editor", desktop);
         template.install(&mut app)?;
         app.world_mut().resource_mut::<StudioSession>().open()?;
         app.add_systems(Update, |mut session: ResMut<StudioSession>, mut exit: MessageWriter<AppExit>| {
@@ -690,7 +690,7 @@ fn launch(options: Options, desktop: bool) -> Result<AppExit, String> {
             return Err("Choose an empty showcase folder".into());
         }
     }
-    let mut app = window(&options, "Ferracotta Studio");
+    let mut app = window(&options, "Ferracotta Studio", desktop);
     app.insert_resource(samples());
     app.add_plugins(FerracottaEditorPlugin { initial_blueprint, save_path });
     if interactive(&options) {
@@ -762,35 +762,124 @@ fn interactive(options: &Options) -> bool {
     options.template.is_none() && !options.smoke && options.capture.is_none() && options.showcase.is_none()
 }
 
-fn window(options: &Options, title: &str) -> App {
+struct SingleThreadedSchedulesPlugin;
+
+impl Plugin for SingleThreadedSchedulesPlugin {
+    fn build(&self, _app: &mut App) {}
+
+    fn finish(&self, app: &mut App) {
+        use bevy::ecs::schedule::{Schedules, SingleThreadedExecutor};
+        let apply = |world: &mut World| {
+            if let Some(mut schedules) = world.get_resource_mut::<Schedules>() {
+                for (_, schedule) in schedules.iter_mut() {
+                    schedule.set_executor(SingleThreadedExecutor::new());
+                }
+            }
+        };
+        apply(app.world_mut());
+        if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
+            apply(render.world_mut());
+        }
+    }
+}
+
+fn window(options: &Options, title: &str, desktop: bool) -> App {
+    use bevy::{
+        app::{TaskPoolOptions, TaskPoolPlugin, TaskPoolThreadAssignmentPolicy},
+        light::DirectionalLightShadowMap,
+        picking::{input::PointerInputPlugin, InteractionPlugin, PickingPlugin},
+        render::settings::{PowerPreference, RenderCreation, WgpuSettings},
+    };
     let smoke = options.smoke || options.capture.is_some();
     let mut app = App::new();
     let visible = !smoke && options.showcase.is_none();
     if visible {
         pacing::install(&mut app);
     }
+    // Keep Studio's task pools modest: a single-creature editor has ~600
+    // entities, so spawning a compute worker per core causes spin-yield lock
+    // contention without adding parallelism. AsyncCompute and IO stay separate
+    // so SDF bakes and native file dialogs never stall the viewport.
+    let task_pools = TaskPoolPlugin {
+        task_pool_options: TaskPoolOptions {
+            min_total_threads: 1,
+            max_total_threads: 4,
+            io: TaskPoolThreadAssignmentPolicy {
+                min_threads: 1,
+                max_threads: 1,
+                percent: 0.25,
+                on_thread_spawn: None,
+                on_thread_destroy: None,
+            },
+            async_compute: TaskPoolThreadAssignmentPolicy {
+                min_threads: 1,
+                max_threads: 2,
+                percent: 0.5,
+                on_thread_spawn: None,
+                on_thread_destroy: None,
+            },
+            compute: TaskPoolThreadAssignmentPolicy {
+                min_threads: 1,
+                max_threads: 1,
+                percent: 0.25,
+                on_thread_spawn: None,
+                on_thread_destroy: None,
+            },
+        },
+    };
+    // Respect OS / user GPU selection instead of forcing discrete GPUs on
+    // hybrid laptops, while still honoring WGPU_POWER_PREFERENCE.
+    let wgpu_settings = WgpuSettings {
+        power_preference: PowerPreference::from_env().unwrap_or(PowerPreference::None),
+        ..default()
+    };
     // Automated runs can reach the first screenshot (or exit) before async
     // mesh pipelines are ready, especially with a cold driver cache.
-    let plugins = DefaultPlugins.set(bevy::render::RenderPlugin {
-        synchronous_pipeline_compilation: smoke || options.showcase.is_some(),
-        ..default()
-    });
-    app.add_plugins(plugins.set(WindowPlugin {
-        close_when_requested: !interactive(options),
-        primary_window: Some(Window {
-            title: title.into(),
-            resolution: options.size.unwrap_or((1280, 760)).into(),
-            visible,
-            focused: visible,
-            resize_constraints: if visible {
-                bevy::window::WindowResizeConstraints { min_width: 480., min_height: 320., ..default() }
-            } else {
-                default()
-            },
+    let mut plugins = DefaultPlugins
+        .set(task_pools)
+        .set(bevy::render::RenderPlugin {
+            render_creation: RenderCreation::Automatic(wgpu_settings.into()),
+            synchronous_pipeline_compilation: smoke || options.showcase.is_some(),
             ..default()
-        }),
-        ..default()
-    }));
+        })
+        .set(WindowPlugin {
+            close_when_requested: !interactive(options),
+            primary_window: Some(Window {
+                title: title.into(),
+                resolution: options.size.unwrap_or((1280, 760)).into(),
+                visible,
+                focused: visible,
+                resize_constraints: if visible {
+                    bevy::window::WindowResizeConstraints { min_width: 480., min_height: 320., ..default() }
+                } else {
+                    default()
+                },
+                ..default()
+            }),
+            ..default()
+        })
+        // Studio handles viewport raycasting and HUD hit-testing directly;
+        // disabling automatic picking removes redundant per-frame pointer systems.
+        .disable::<PointerInputPlugin>()
+        .disable::<PickingPlugin>()
+        .disable::<InteractionPlugin>();
+    // The standalone Windows GUI executable has no console for Ctrl+C.
+    #[cfg(windows)]
+    if desktop {
+        plugins = plugins.disable::<bevy::app::TerminalCtrlCHandlerPlugin>();
+    }
+    #[cfg(not(windows))]
+    let _ = desktop;
+
+    app.add_plugins(plugins);
+    // Tight Studio shadow cascades (7 m plinth / 22 m arena) stay crisp at
+    // 1024 px while quartering shadow-map memory and fill bandwidth.
+    app.insert_resource(DirectionalLightShadowMap { size: 1024 });
+    // Main and render schedules (including ExtractSchedule, Render, RenderGraph
+    // and Core3d) are small (~600 entities, ~30 meshes); running them
+    // single-threaded removes multi-threaded executor spin-yield overhead
+    // while pipelined rendering, AsyncCompute and IO remain concurrent.
+    app.add_plugins(SingleThreadedSchedulesPlugin);
     app
 }
 

@@ -141,6 +141,8 @@ pub(super) struct Tools {
     pub home: bool,
     pub notice: Option<String>,
     pub hidden: bool,
+    pub io_busy: bool,
+    pub ui_timer: bool,
 }
 
 impl Default for Tools {
@@ -203,6 +205,8 @@ impl Default for Tools {
             home: false,
             notice: None,
             hidden: false,
+            io_busy: false,
+            ui_timer: false,
         }
     }
 }

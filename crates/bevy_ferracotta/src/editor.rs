@@ -98,6 +98,7 @@ impl Plugin for FerracottaEditorPlugin {
             .init_resource::<ui::StudioFonts>()
             .init_resource::<ui::Artwork>()
             .init_resource::<drive::Drive>()
+            .init_resource::<StudioSdfCache>()
             .add_systems(Startup, ui::install_fonts)
             .add_systems(PreUpdate, stage::apply.run_if(game::active))
             .add_systems(PostUpdate, placement::present.before(crate::FerracottaPresentation).run_if(game::active))
@@ -447,6 +448,16 @@ impl StudioState {
     }
     pub fn frame_subject(&mut self) {
         self.tools.frame = true;
+    }
+    /// True while a native file dialog, save/export, Blender import, photo
+    /// capture or Sculptiary scan is still running in the background.
+    pub fn has_background_work(&self) -> bool {
+        self.tools.io_busy || self.tools.loading_gallery
+    }
+    /// True while a short-lived toast notice, hover tooltip delay or flyout
+    /// timer is still waiting to fire or expire.
+    pub fn has_pending_timer(&self) -> bool {
+        self.tools.ui_timer
     }
     /// Pin the contextual controls tooltip, as if the user pressed F1.
     pub fn show_shortcuts(&mut self, visible: bool) {
@@ -1396,14 +1407,78 @@ fn is_part_surface_host(bp: &CreatureBlueprint, a: &ModularAttachment) -> bool {
             }))
 }
 
+#[derive(Resource, Default)]
+struct StudioSdfCache {
+    entity: Option<Entity>,
+    bp_tick: bevy::ecs::change_detection::Tick,
+    sdf: Option<Arc<SpineSdf>>,
+    spine_only: Option<Arc<SpineSdf>>,
+    pose_key: Option<(Entity, bevy::ecs::change_detection::Tick, AnimationActivity, u32, u32, u32)>,
+    pose: Option<Arc<ferracotta_core::SolvedCreaturePose>>,
+}
+
+impl StudioSdfCache {
+    fn sync_bp(&mut self, entity: Entity, bp_tick: bevy::ecs::change_detection::Tick) {
+        if self.entity != Some(entity) || self.bp_tick != bp_tick {
+            self.entity = Some(entity);
+            self.bp_tick = bp_tick;
+            self.sdf = None;
+            self.spine_only = None;
+        }
+    }
+
+    fn sdf(&mut self, entity: Entity, bp_tick: bevy::ecs::change_detection::Tick, bp: &CreatureBlueprint) -> Arc<SpineSdf> {
+        self.sync_bp(entity, bp_tick);
+        self.sdf.get_or_insert_with(|| Arc::new(SpineSdf::from_blueprint(bp))).clone()
+    }
+
+    fn spine_only(
+        &mut self,
+        entity: Entity,
+        bp_tick: bevy::ecs::change_detection::Tick,
+        bp: &CreatureBlueprint,
+    ) -> Arc<SpineSdf> {
+        self.sync_bp(entity, bp_tick);
+        self.spine_only.get_or_insert_with(|| Arc::new(SpineSdf::from_blueprint_spine_only(bp))).clone()
+    }
+
+    fn pose(
+        &mut self,
+        entity: Entity,
+        bp_tick: bevy::ecs::change_detection::Tick,
+        bp: &CreatureBlueprint,
+        driver: &CreatureAnimationDriver,
+    ) -> Arc<ferracotta_core::SolvedCreaturePose> {
+        let key = (
+            entity,
+            bp_tick,
+            driver.activity,
+            driver.time_sec.to_bits(),
+            driver.speed.to_bits(),
+            driver.ground_y.to_bits(),
+        );
+        if self.pose_key == Some(key) {
+            if let Some(pose) = &self.pose {
+                return pose.clone();
+            }
+        }
+        let solved = Arc::new(solve_creature_pose(bp, driver.activity, driver.time_sec, driver.speed, driver.ground_y));
+        self.pose_key = Some(key);
+        self.pose = Some(solved.clone());
+        solved
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn handle_viewport_sculpt_and_snap(
     mut gesture: Local<SculptDrag>,
     SculptPicking { mut mesh_cast, parts, piece_transforms, bodies, subject }: SculptPicking,
     ViewportControls { mut history, mouse_buttons, keys, windows, mut state }: ViewportControls,
     cam_q: Query<(&Camera, &GlobalTransform), With<StudioCamera>>,
     registry: Res<CreaturePartRegistry>,
-    mut creature_q: Query<(&mut CreatureBlueprintComponent, &CreatureAnimationDriver), With<StudioCreatureRoot>>,
+    mut creature_q: Query<(Entity, &mut CreatureBlueprintComponent, &CreatureAnimationDriver), With<StudioCreatureRoot>>,
     hud: Option<Res<ui::Hud>>,
+    mut sdf_cache: ResMut<StudioSdfCache>,
 ) {
     let Ok(window) = windows.single() else {
         return;
@@ -1414,7 +1489,7 @@ fn handle_viewport_sculpt_and_snap(
     let Ok((camera, cam_gtf)) = cam_q.single() else {
         return;
     };
-    let Ok((mut bp_comp, driver)) = creature_q.single_mut() else {
+    let Ok((creature_entity, mut bp_comp, driver)) = creature_q.single_mut() else {
         return;
     };
 
@@ -1541,13 +1616,14 @@ fn handle_viewport_sculpt_and_snap(
         return;
     };
 
-    let pose = solve_creature_pose(&bp_comp.blueprint, driver.activity, driver.time_sec, driver.speed, driver.ground_y);
+    let bp_tick = bp_comp.last_changed();
+    let pose = sdf_cache.pose(creature_entity, bp_tick, &bp_comp.blueprint, driver);
     let visual = crate::runtime::visual_transform(driver, &pose);
     let inverse_rot = visual.rotation.inverse();
     let local_origin = (inverse_rot * (ray.origin - visual.translation)) / visual.scale;
     let ray_dir = inverse_rot * *ray.direction;
 
-    let sdf = SpineSdf::from_blueprint(&bp_comp.blueprint);
+    let sdf = sdf_cache.sdf(creature_entity, bp_tick, &bp_comp.blueprint);
 
     // The fitted spine is an editing cage, not the silhouette of the source.
     // Pick the converted triangles (including recesses and protrusions).
@@ -1584,9 +1660,7 @@ fn handle_viewport_sculpt_and_snap(
     // picking when Frame pulls back for very large or elongated creatures.
     let body_hit =
         if imported { converted } else { sdf.raycast(local_origin.to_array(), ray_dir.to_array(), f32::INFINITY) };
-    let spine_only_sdf = (!imported).then(|| SpineSdf::from_blueprint_spine_only(&bp_comp.blueprint));
-    let spine_only_hit =
-        spine_only_sdf.as_ref().and_then(|s| s.raycast(local_origin.to_array(), ray_dir.to_array(), f32::INFINITY));
+    let mut spine_only_hit_cache: Option<Option<ferracotta_core::SdfHit>> = None;
     let detail = state
         .placing_part_id
         .as_deref()
@@ -1623,7 +1697,14 @@ fn handle_viewport_sculpt_and_snap(
         }
         // When snapping onto limbs is allowed on a procedural SDF torso, compare against the
         // spine-only torso so inflated shoulder/hip collars never steal upper-arm or thigh hits.
-        let torso = if imported || !(allow_limb || omit.is_some()) { body_hit } else { spine_only_hit };
+        let torso = if imported || !(allow_limb || omit.is_some()) {
+            body_hit
+        } else {
+            *spine_only_hit_cache.get_or_insert_with(|| {
+                let s = sdf_cache.spine_only(creature_entity, bp_tick, &bp_comp.blueprint);
+                s.raycast(local_origin.to_array(), ray_dir.to_array(), f32::INFINITY)
+            })
+        };
         let host_hit = if allow_part_host && !part_host_ids.is_empty() {
             let host_filter = |e| {
                 subject.contains(e)
@@ -2424,9 +2505,10 @@ fn draw_studio_gizmos(
     cam_q: Query<(&Camera, &GlobalTransform), With<StudioCamera>>,
     mut state: ResMut<StudioState>,
     registry: Res<CreaturePartRegistry>,
-    creature_q: Query<(&CreatureBlueprintComponent, &CreatureAnimationDriver), With<StudioCreatureRoot>>,
+    creature_q: Query<(Entity, Ref<CreatureBlueprintComponent>, &CreatureAnimationDriver), With<StudioCreatureRoot>>,
+    mut sdf_cache: ResMut<StudioSdfCache>,
 ) {
-    let Ok((bp_comp, driver)) = creature_q.single() else {
+    let Ok((creature_entity, bp_comp, driver)) = creature_q.single() else {
         return;
     };
 
@@ -2445,13 +2527,14 @@ fn draw_studio_gizmos(
         }
         return;
     }
-    let pose = solve_creature_pose(&bp_comp.blueprint, driver.activity, driver.time_sec, driver.speed, driver.ground_y);
+    let bp_tick = bp_comp.last_changed();
+    let pose = sdf_cache.pose(creature_entity, bp_tick, &bp_comp.blueprint, driver);
     let mut visual = crate::runtime::visual_transform(driver, &pose);
     if let Some(drag) = &state.dragging_limb_joint {
         visual.translation.y = drag.height;
     }
     let world = |p| visual.transform_point(Vec3::from_array(p));
-    let sdf = SpineSdf::from_blueprint(&bp_comp.blueprint);
+    let sdf = sdf_cache.sdf(creature_entity, bp_tick, &bp_comp.blueprint);
 
     if state.placing_part_id.is_some() && state.hover_snap.is_some() {
         // The posed mesh itself is the target. Keep guides off its silhouette.

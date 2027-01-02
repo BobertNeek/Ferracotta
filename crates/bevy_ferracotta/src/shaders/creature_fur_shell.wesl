@@ -45,10 +45,11 @@ fn clearance_factor(local_p: vec3<f32>) -> f32 {
     var factor = 1.0;
     for (var i = 0u; i < 8u; i += 1u) {
         let sphere = face_clearance[i];
-        if sphere.w > 0.001 {
-            let d = length(local_p - sphere.xyz) / sphere.w;
-            factor = min(factor, smoothstep(0.75, 1.55, d));
+        if sphere.w <= 0.001 {
+            break;
         }
+        let d = length(local_p - sphere.xyz) / sphere.w;
+        factor = min(factor, smoothstep(0.75, 1.55, d));
     }
     return factor;
 }
@@ -137,11 +138,22 @@ fn vertex(raw: Vertex) -> FurVertexOutput {
 // Consistent downward/tailward V-axis triplanar lookup so combed locks flow smoothly across every plane!
 fn triplanar_strand(pos: vec3<f32>, blend: vec3<f32>, tiling: f32) -> vec4<f32> {
     // Explicit LOD: these calls follow a non-uniform discard, where implicit
-    // derivatives are undefined.
-    let sx = textureSampleLevel(strand_tex, strand_sampler, vec2<f32>(pos.z, -pos.y) * tiling, 0.0);
-    let sy = textureSampleLevel(strand_tex, strand_sampler, vec2<f32>(pos.x, pos.z) * tiling, 0.0);
-    let sz = textureSampleLevel(strand_tex, strand_sampler, vec2<f32>(pos.x, -pos.y) * tiling, 0.0);
-    return sx * blend.x + sy * blend.y + sz * blend.z;
+    // derivatives are undefined. Skip axes with negligible 5th-power weight.
+    var acc = vec4<f32>(0.0);
+    var w_sum = 0.0;
+    if blend.x > 0.004 {
+        acc += textureSampleLevel(strand_tex, strand_sampler, vec2<f32>(pos.z, -pos.y) * tiling, 0.0) * blend.x;
+        w_sum += blend.x;
+    }
+    if blend.y > 0.004 {
+        acc += textureSampleLevel(strand_tex, strand_sampler, vec2<f32>(pos.x, pos.z) * tiling, 0.0) * blend.y;
+        w_sum += blend.y;
+    }
+    if blend.z > 0.004 {
+        acc += textureSampleLevel(strand_tex, strand_sampler, vec2<f32>(pos.x, -pos.y) * tiling, 0.0) * blend.z;
+        w_sum += blend.z;
+    }
+    return acc / max(w_sum, 1e-5);
 }
 
 @fragment
@@ -171,17 +183,23 @@ fn fragment(in: FurVertexOutput, @builtin(front_facing) is_front: bool) -> Fragm
     let curve_shift = -local_comb * (layer * layer * fur_params.x * clear * 0.21);
     let sample_pos = in.local_position + curve_shift;
 
+    let threshold = pow(layer, 0.86) * mix(0.96, 0.58, density);
+    let clear_gain = min(1.0, clear * 2.4);
     let s_lock = triplanar_strand(sample_pos, blend, tiling);
+    // For fur (feather_mode == 0), s_macro.a <= 1.0 bounds strand_height tightly.
+    // Skip sampling s_macro altogether on outer-shell fragments guaranteed to discard.
+    if feather_mode < 0.5 && (s_lock.r * 0.86 + 0.14) * clear_gain <= threshold - 0.068 {
+        discard;
+    }
     let s_macro = triplanar_strand(sample_pos * 0.68 + vec3<f32>(0.17, 0.09, 0.23), blend, tiling);
 
     let strand_height = mix(
         s_lock.r * 0.86 + s_macro.a * 0.14,
         s_macro.r * 0.68 + s_lock.a * 0.32,
         feather_mode
-    ) * min(1.0, clear * 2.4);
+    ) * clear_gain;
 
     // Crisp tapered hair tips with tight alpha transition so locks read as real fur, never mist.
-    let threshold = pow(layer, 0.86) * mix(0.96, 0.58, density);
     let coverage = smoothstep(threshold - 0.068, threshold + 0.045, strand_height);
     if coverage < 0.16 {
         discard;
@@ -219,10 +237,17 @@ fn fragment(in: FurVertexOutput, @builtin(front_facing) is_front: bool) -> Fragm
         let spec_gate = step(1e-5, dot(v + l, v + l));
         // Dual-lobe Kajiya-Kay / Marschner hair specular along the combed tangent!
         let th_primary = dot(world_comb, h);
-        let spec_primary = pow(clamp(1.0 - th_primary * th_primary, 1e-5, 1.0), 22.0) * wrap * (0.28 + 0.72 * layer) * spec_gate;
+        let p1 = clamp(1.0 - th_primary * th_primary, 0.0, 1.0);
+        let p1_2 = p1 * p1;
+        let p1_4 = p1_2 * p1_2;
+        let p1_8 = p1_4 * p1_4;
+        let spec_primary = (p1_8 * p1_8 * p1_4 * p1_2) * wrap * (0.28 + 0.72 * layer) * spec_gate;
         let shifted_t = unit(world_comb + tuft_n * 0.22);
         let th_secondary = dot(shifted_t, h);
-        let spec_secondary = pow(clamp(1.0 - th_secondary * th_secondary, 1e-5, 1.0), 9.0) * wrap * (0.20 + 0.80 * layer) * spec_gate;
+        let p2 = clamp(1.0 - th_secondary * th_secondary, 0.0, 1.0);
+        let p2_2 = p2 * p2;
+        let p2_4 = p2_2 * p2_2;
+        let spec_secondary = (p2_4 * p2_4 * p2) * wrap * (0.20 + 0.80 * layer) * spec_gate;
 
         let back_scatter = pow(clamp(dot(-v, l) * 0.5 + 0.5, 1e-5, 1.0), 2.4) * rim;
         // Bevy supplies linear colour times illuminance. Apply exposure once.

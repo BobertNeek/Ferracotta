@@ -20,23 +20,47 @@ fn unit(v: vec3<f32>) -> vec3<f32> {
     return v * inverseSqrt(max(dot(v, v), 1e-8));
 }
 
-fn triplanar_sample(id: i32, pos: vec3<f32>, blend: vec3<f32>, tiling: f32) -> vec4<f32> {
-    let sx = textureSample(detail_tex, detail_sampler, pos.zy * tiling, id);
-    let sy = textureSample(detail_tex, detail_sampler, pos.xz * tiling, id);
-    let sz = textureSample(detail_tex, detail_sampler, pos.xy * tiling, id);
-    return sx * blend.x + sy * blend.y + sz * blend.z;
+struct TriplanarDetail {
+    sample: vec4<f32>,
+    normal: vec3<f32>,
 }
 
-fn triplanar_normal(id: i32, pos: vec3<f32>, n: vec3<f32>, blend: vec3<f32>, tiling: f32, strength: f32) -> vec3<f32> {
-    let tx = textureSample(detail_tex, detail_sampler, pos.zy * tiling, id).ba * 2.0 - 1.0;
-    let ty = textureSample(detail_tex, detail_sampler, pos.xz * tiling, id).ba * 2.0 - 1.0;
-    let tz = textureSample(detail_tex, detail_sampler, pos.xy * tiling, id).ba * 2.0 - 1.0;
-
-    let nx = vec3<f32>(n.x, n.y + tx.y * strength, n.z + tx.x * strength);
-    let ny = vec3<f32>(n.x + ty.x * strength, n.y, n.z + ty.y * strength);
-    let nz = vec3<f32>(n.x + tz.x * strength, n.y + tz.y * strength, n.z);
-
-    return unit(nx * blend.x + ny * blend.y + nz * blend.z);
+fn triplanar_detail(
+    id: i32,
+    pos: vec3<f32>,
+    dpos_dx: vec3<f32>,
+    dpos_dy: vec3<f32>,
+    n: vec3<f32>,
+    blend: vec3<f32>,
+    tiling: f32,
+    strength: f32,
+) -> TriplanarDetail {
+    var sample = vec4<f32>(0.0);
+    var bumped = vec3<f32>(0.0);
+    var w_sum = 0.0;
+    if blend.x > 0.005 {
+        let s = textureSampleGrad(detail_tex, detail_sampler, pos.zy * tiling, id, dpos_dx.zy * tiling, dpos_dy.zy * tiling);
+        let t = s.ba * 2.0 - 1.0;
+        sample += s * blend.x;
+        bumped += vec3<f32>(n.x, n.y + t.y * strength, n.z + t.x * strength) * blend.x;
+        w_sum += blend.x;
+    }
+    if blend.y > 0.005 {
+        let s = textureSampleGrad(detail_tex, detail_sampler, pos.xz * tiling, id, dpos_dx.xz * tiling, dpos_dy.xz * tiling);
+        let t = s.ba * 2.0 - 1.0;
+        sample += s * blend.y;
+        bumped += vec3<f32>(n.x + t.x * strength, n.y, n.z + t.y * strength) * blend.y;
+        w_sum += blend.y;
+    }
+    if blend.z > 0.005 {
+        let s = textureSampleGrad(detail_tex, detail_sampler, pos.xy * tiling, id, dpos_dx.xy * tiling, dpos_dy.xy * tiling);
+        let t = s.ba * 2.0 - 1.0;
+        sample += s * blend.z;
+        bumped += vec3<f32>(n.x + t.x * strength, n.y + t.y * strength, n.z) * blend.z;
+        w_sum += blend.z;
+    }
+    let inv_w = 1.0 / max(w_sum, 1e-5);
+    return TriplanarDetail(sample * inv_w, unit(bumped));
 }
 
 @fragment
@@ -95,7 +119,20 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.material.metallic = response.y;
     pbr.material.reflectance *= response.z;
     let weather = response.w;
-    var detail = mix(triplanar_sample(base_id, sample_pos, blend, base.x), triplanar_sample(id, sample_pos, blend, overlay_profile.x), coverage);
+    var enamel = 0.0;
+@if(VERTEX_UVS_A) {
+    enamel = select(0., 1., in.uv.x < -0.5);
+}
+    let dpos_dx = dpdx(sample_pos);
+    let dpos_dy = dpdy(sample_pos);
+    let base_detail = triplanar_detail(base_id, sample_pos, dpos_dx, dpos_dy, local_n, blend, base.x, base.y * (1. - enamel));
+    var detail = base_detail.sample;
+    var local_bumped = base_detail.normal;
+    if coverage > 0.001 && id != base_id {
+        let over_detail = triplanar_detail(id, sample_pos, dpos_dx, dpos_dy, local_n, blend, overlay_profile.x, overlay_profile.y * (1. - enamel));
+        detail = mix(detail, over_detail.sample, coverage);
+        local_bumped = unit(mix(local_bumped, over_detail.normal, coverage));
+    }
     var belly = 0.;
     var slope = 0.;
 @if(VERTEX_UVS_A && SKINNED) {
@@ -115,10 +152,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Flecks of dark grog should read as colour, not deep craters.
     let clay = max(0., -velvet);
     let pigment = pbr.material.base_color.rgb;
-    var enamel = 0.0;
-@if(VERTEX_UVS_A) {
-    enamel = select(0., 1., in.uv.x < -0.5);
-}
     let speckle = smoothstep(0.04, 0.56, detail.r);
     let ao_mod = mix(mix(0.76, 1.14, detail.r), 0.26 + 0.42 * speckle + 0.70 * detail.r, clay);
     // Bark fissures trap light. Keep the outer flakes close to the chosen pigment.
@@ -136,10 +169,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         0.98
     );
 
-    // Apply triplanar micro-bump in local space, then transform back to world space.
-    var local_bumped = unit(mix(
-        triplanar_normal(base_id, sample_pos, local_n, blend, base.x, base.y * (1. - enamel)),
-        triplanar_normal(id, sample_pos, local_n, blend, overlay_profile.x, overlay_profile.y * (1. - enamel)), coverage));
+    // Transform local micro-bump normal back to world space.
     let plate_n = unit(local_n + vec3<f32>(3.6 * sample_pos.x, 1., -1.) * slope);
     local_bumped = mix(local_bumped, plate_n, belly);
     pbr.N = select(unit((cof0 * local_bumped.x + cof1 * local_bumped.y + cof2 * local_bumped.z) * inv_det), world_n, singular);

@@ -564,6 +564,10 @@ impl CreatureMeshCache {
         handle
     }
 
+    pub fn has_pending_jobs(&self) -> bool {
+        !self.jobs.is_empty() || !self.fitting.is_empty()
+    }
+
     pub fn clear(&mut self) {
         self.fields.clear();
         self.jobs.clear();

@@ -25,7 +25,9 @@ pub(super) fn firelight(
 ) {
     let Ok((mut light, mut tf)) = hearth.single_mut() else { return };
     if state.tools.light == 3 {
-        light.intensity = 0.;
+        if light.intensity != 0. {
+            light.intensity = 0.;
+        }
         return;
     }
     let Some((affine, time)) = creature.single().ok().and_then(|(bp, rig, driver)| {
@@ -36,13 +38,24 @@ pub(super) fn firelight(
             .or_else(|| pieces.iter().find(|(p, parent, _)| parent.parent() == rig.root && p.attachment_id == a.id))?;
         Some((pose.affine(), driver.time_sec))
     }) else {
-        light.intensity = 0.;
+        if light.intensity != 0. {
+            light.intensity = 0.;
+        }
         return;
     };
     let size = affine.matrix3.y_axis.length().clamp(0.025, 5.);
-    light.range = 0.6 * size;
-    light.intensity = size * size * (4030. + 320. * (time * 8.8).sin() + 44. * (time * 15.8).sin());
-    tf.translation = affine.transform_point3(Vec3::new(0., -0.073, 0.152));
+    let range = 0.6 * size;
+    let intensity = size * size * (4030. + 320. * (time * 8.8).sin() + 44. * (time * 15.8).sin());
+    let translation = affine.transform_point3(Vec3::new(0., -0.073, 0.152));
+    if (light.range - range).abs() > 1e-5 {
+        light.range = range;
+    }
+    if (light.intensity - intensity).abs() > 1e-3 {
+        light.intensity = intensity;
+    }
+    if tf.translation.distance_squared(translation) > 1e-10 {
+        tf.translation = translation;
+    }
 }
 #[derive(Component)]
 pub(super) struct Backdrop(pub [Handle<StandardMaterial>; 4]);
@@ -51,6 +64,39 @@ pub(super) mod contact;
 mod finish;
 pub(super) mod floor;
 pub(super) use finish::{apply, Tint};
+
+pub(super) fn shadow_cascades(key: usize, arena: bool) -> bevy::light::CascadeShadowConfig {
+    match (key, arena) {
+        (0, true) => bevy::light::CascadeShadowConfigBuilder {
+            num_cascades: 2,
+            first_cascade_far_bound: 4.5,
+            maximum_distance: 22.,
+            ..default()
+        }
+        .build(),
+        (0, false) => bevy::light::CascadeShadowConfigBuilder {
+            num_cascades: 1,
+            first_cascade_far_bound: 7.,
+            maximum_distance: 7.,
+            ..default()
+        }
+        .build(),
+        (_, true) => bevy::light::CascadeShadowConfigBuilder {
+            num_cascades: 1,
+            first_cascade_far_bound: 14.,
+            maximum_distance: 14.,
+            ..default()
+        }
+        .build(),
+        (_, false) => bevy::light::CascadeShadowConfigBuilder {
+            num_cascades: 1,
+            first_cascade_far_bound: 7.,
+            maximum_distance: 7.,
+            ..default()
+        }
+        .build(),
+    }
+}
 
 pub(super) fn setup(
     mut commands: Commands,
@@ -70,13 +116,7 @@ pub(super) fn setup(
     commands.spawn((
         game::Owned,
         Key(0),
-        bevy::light::CascadeShadowConfigBuilder {
-            num_cascades: 3,
-            first_cascade_far_bound: 3.9,
-            maximum_distance: 40.,
-            ..default()
-        }
-        .build(),
+        shadow_cascades(0, false),
         DirectionalLight {
             illuminance: 4820.,
             color: Color::srgb(1., 0.883, 0.738),
@@ -90,13 +130,7 @@ pub(super) fn setup(
         Key(1),
         // Limit the rim to the visible silhouette. Without occlusion a
         // back light also reaches the inside of an almost closed mouth.
-        bevy::light::CascadeShadowConfigBuilder {
-            num_cascades: 2,
-            first_cascade_far_bound: 4.2,
-            maximum_distance: 16.,
-            ..default()
-        }
-        .build(),
+        shadow_cascades(1, false),
         DirectionalLight {
             illuminance: 6550.,
             color: Color::srgb(0.74, 0.79, 1.),
@@ -125,6 +159,7 @@ pub(super) fn setup(
             Stage(y),
             tint,
             NotShadowReceiver,
+            Pickable::IGNORE,
             Mesh3d(meshes.add(Cylinder::new(radius, h).mesh().resolution(128))),
             MeshMaterial3d(materials.add(StandardMaterial {
                 base_color_texture: cap.then(|| stone.clone()),
@@ -145,6 +180,7 @@ pub(super) fn setup(
         Tint(|t| theme::mix(t.plinth, t.rim, 0.48)),
         NotShadowCaster,
         NotShadowReceiver,
+        Pickable::IGNORE,
         Mesh3d(meshes.add(Torus::new(0.761, 0.765).mesh().major_resolution(160))),
         MeshMaterial3d(materials.add(StandardMaterial {
             metallic: 0.08,
@@ -161,6 +197,7 @@ pub(super) fn setup(
             game::camera(session.as_deref()),
             bevy::light::AmbientLight { color: Color::srgb(0.91, 0.94, 1.0), brightness: 208., ..default() },
             Camera3d::default(),
+            Msaa::Sample2,
             bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface,
             // The host owns its own camera and can choose bloom independently.
             bevy::post_process::bloom::Bloom {
@@ -184,6 +221,7 @@ pub(super) fn setup(
         NotShadowCaster,
         NotShadowReceiver,
         NoFrustumCulling,
+        Pickable::IGNORE,
         Transform::from_xyz(0., 0., -80.),
         ChildOf(camera),
     ));

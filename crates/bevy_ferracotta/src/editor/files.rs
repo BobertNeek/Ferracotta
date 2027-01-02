@@ -436,12 +436,34 @@ fn capture(path: PathBuf) -> impl FnMut(On<ScreenshotCaptured>, ResMut<StudioSta
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update(
-    mut commands: Commands,
+    commands: Commands,
     mut io: ResMut<Io>,
+    samples: Option<Res<StudioSamples>>,
+    review: ResMut<ImportReview>,
+    style: Res<StudioTheme>,
+    mut state: ResMut<StudioState>,
+    bank: ResMut<StudioFormBank>,
+    history: ResMut<StudioHistory>,
+    drag: MessageReader<FileDragAndDrop>,
+    images: ResMut<Assets<Image>>,
+    subject: Query<(&mut CreatureBlueprintComponent, &mut CreatureAnimationDriver), With<StudioCreatureRoot>>,
+) {
+    update_inner(commands, &mut io, samples, review, style, &mut state, bank, history, drag, images, subject);
+    let busy =
+        io.busy() || io.photo.is_some() || state.tools.pending.is_some() || !state.tools.inputs.is_empty();
+    if state.tools.io_busy != busy {
+        state.tools.io_busy = busy;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn update_inner(
+    mut commands: Commands,
+    io: &mut Io,
     samples: Option<Res<StudioSamples>>,
     mut review: ResMut<ImportReview>,
     style: Res<StudioTheme>,
-    mut state: ResMut<StudioState>,
+    state: &mut StudioState,
     mut bank: ResMut<StudioFormBank>,
     mut history: ResMut<StudioHistory>,
     mut drag: MessageReader<FileDragAndDrop>,
@@ -540,7 +562,7 @@ pub(super) fn update(
                 state.tools.frame = true;
                 state.tools.notice = Some("Applied edits • Ctrl Z to undo the entire file".into());
                 for item in change.parts {
-                    library::remember_item(&mut state, Ok(item));
+                    library::remember_item(state, Ok(item));
                 }
             }
             Ok(Outcome::Prompt(path)) => {
@@ -576,7 +598,7 @@ pub(super) fn update(
                     );
                 }
                 if state.active_part_category == library::CATEGORY {
-                    page.load(&mut state, &mut images);
+                    page.load(state, &mut images);
                 }
             }
             Ok(Outcome::Open(bp, Some(slot))) => {

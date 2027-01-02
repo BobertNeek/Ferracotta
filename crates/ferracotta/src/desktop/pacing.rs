@@ -11,24 +11,24 @@ use bevy::{
     winit::{UpdateMode, WinitSettings},
 };
 use bevy_ferracotta::{
-    runtime::RigPlayback, CreatureAnimationDriver, CreatureBlueprintComponent, ImportReview, StudioCreatureRoot,
-    StudioOrbitCamera, StudioState, StudioTab,
+    runtime::RigPlayback, CreatureAnimationDriver, CreatureBlueprintComponent, CreatureMeshCache, ImportReview,
+    StudioCreatureRoot, StudioOrbitCamera, StudioState, StudioTab,
 };
 use ferracotta_core::AnimationActivity;
 
 const ACTIVE_HZ: u32 = 60;
 const IDLE_WARM_HZ: u32 = 15;
-const IDLE_REST_HZ: u32 = 4;
-const STATIC_FOCUSED_HZ: u32 = 2;
-const BACKGROUND_HZ: u32 = 1;
+const IDLE_REST_HZ: u32 = 2;
+const PENDING_WORK_HZ: u32 = 4;
 
 /// Covers hover tooltips (240 ms), category flyouts (180 ms) and part-attach
 /// bounces (360 ms) before stepping down after user input.
 const ACTIVE_HOLD: Duration = Duration::from_millis(450);
 
-/// Settle from warm idle (15 Hz) into resting idle (4 Hz) after hands-off time
-/// on Sculpt/Paint so GPU clocks and fans drop while keeping subtle viewport life.
-const REST_DELAY: Duration = Duration::from_secs(4);
+/// Settle from warm idle (15 Hz) into resting idle (2 Hz) quickly after
+/// hands-off time on Sculpt/Paint so GPU clocks and fans drop while keeping
+/// subtle breathing alive.
+const REST_DELAY: Duration = Duration::from_secs(2);
 
 fn interval_hz(hz: u32) -> Duration {
     Duration::from_secs(1) / hz.max(1)
@@ -38,6 +38,12 @@ fn reactive_low_power_hz(hz: u32) -> UpdateMode {
     UpdateMode::reactive_low_power(interval_hz(hz))
 }
 
+/// True event-driven sleep: `ControlFlow::Wait` draws zero frames (0% CPU /
+/// 0% GPU) until an actual window event wakes Studio.
+fn sleep_until_event() -> UpdateMode {
+    UpdateMode::reactive_low_power(Duration::MAX)
+}
+
 #[derive(Default)]
 struct PacingTracker {
     occluded: bool,
@@ -45,29 +51,40 @@ struct PacingTracker {
 }
 
 impl PacingTracker {
-    fn focused_mode(&mut self, now: Duration, active: bool, animated: bool, paused: bool) -> UpdateMode {
+    fn focused_mode(
+        &mut self,
+        now: Duration,
+        active: bool,
+        animated: bool,
+        paused: bool,
+        pending_work: bool,
+        pending_timer: bool,
+    ) -> UpdateMode {
         let last = self.last_activity.get_or_insert(now);
         if active {
             *last = now;
         }
         let elapsed = now.saturating_sub(*last);
-        let hz = if elapsed < ACTIVE_HOLD || animated {
-            ACTIVE_HZ
+        if elapsed < ACTIVE_HOLD || animated {
+            reactive_low_power_hz(ACTIVE_HZ)
         } else if paused {
-            STATIC_FOCUSED_HZ
+            if pending_work || pending_timer {
+                reactive_low_power_hz(PENDING_WORK_HZ)
+            } else {
+                sleep_until_event()
+            }
         } else if elapsed < REST_DELAY {
-            IDLE_WARM_HZ
+            reactive_low_power_hz(IDLE_WARM_HZ)
         } else {
-            IDLE_REST_HZ
-        };
-        reactive_low_power_hz(hz)
+            reactive_low_power_hz(if pending_work { PENDING_WORK_HZ } else { IDLE_REST_HZ })
+        }
     }
 }
 
 pub(super) fn install(app: &mut App) {
     app.insert_resource(WinitSettings {
         focused_mode: reactive_low_power_hz(IDLE_WARM_HZ),
-        unfocused_mode: reactive_low_power_hz(BACKGROUND_HZ),
+        unfocused_mode: sleep_until_event(),
     })
     .add_systems(Last, pace_preview);
 }
@@ -81,6 +98,7 @@ struct PacingContext<'w, 's> {
     mouse_buttons: Option<Res<'w, ButtonInput<MouseButton>>>,
     keys: Option<Res<'w, ButtonInput<KeyCode>>>,
     state: Option<Res<'w, StudioState>>,
+    cache: Option<Res<'w, CreatureMeshCache>>,
     orbit: Option<Res<'w, StudioOrbitCamera>>,
     review: Option<Res<'w, ImportReview>>,
     screenshots: Query<'w, 's, (), With<Screenshot>>,
@@ -168,10 +186,14 @@ fn pace_preview(
 
     let mut animated = false;
     let mut paused = ctx.review.as_deref().is_some_and(ImportReview::active);
+    let mut pending_work = ctx.cache.as_deref().is_some_and(CreatureMeshCache::has_pending_jobs);
+    let mut pending_timer = false;
     if let Some(state) = ctx.state.as_deref() {
         active |=
             state.dragging_node.is_some() || state.dragging_attachment.is_some() || state.dragging_limb_joint.is_some();
         animated = state.active_tab == StudioTab::TestDrive;
+        pending_work |= state.has_background_work();
+        pending_timer = state.has_pending_timer();
     }
     if let Ok((bp, driver, playback)) = ctx.subject.single() {
         // The rig editor only writes playback when the frame or clip changes.
@@ -188,13 +210,19 @@ fn pace_preview(
     // paused. Real orbit and pan input already wake the window above.
     active |= !paused && ctx.orbit.as_ref().is_some_and(|o| o.is_changed());
     let capture = !ctx.screenshots.is_empty();
-    let background = reactive_low_power_hz(if capture { ACTIVE_HZ } else { BACKGROUND_HZ });
+    let background = if capture {
+        reactive_low_power_hz(ACTIVE_HZ)
+    } else if pending_work {
+        reactive_low_power_hz(PENDING_WORK_HZ)
+    } else {
+        sleep_until_event()
+    };
     let foreground = if capture || os_minimized || zero_sized || tracker.occluded {
         background
     } else if orbit_drag {
         UpdateMode::reactive(interval_hz(ACTIVE_HZ))
     } else {
-        tracker.focused_mode(ctx.clock.elapsed(), active, animated && !paused, paused)
+        tracker.focused_mode(ctx.clock.elapsed(), active, animated && !paused, paused, pending_work, pending_timer)
     };
     if settings.focused_mode != foreground || settings.unfocused_mode != background {
         *settings = WinitSettings { focused_mode: foreground, unfocused_mode: background };
@@ -210,7 +238,7 @@ mod tests {
     #[test]
     fn focused_idle_steps_down_from_active_to_warm_to_resting_and_wakes_immediately() {
         let mut tracker = PacingTracker::default();
-        let mut step = |t, active, animated, paused| tracker.focused_mode(t, active, animated, paused);
+        let mut step = |t, active, animated, paused| tracker.focused_mode(t, active, animated, paused, false, false);
         let warm = reactive_low_power_hz(IDLE_WARM_HZ);
         let fast = reactive_low_power_hz(ACTIVE_HZ);
         let rest = reactive_low_power_hz(IDLE_REST_HZ);
@@ -222,6 +250,16 @@ mod tests {
         assert_eq!(step(wake + Duration::from_millis(250), false, false, false), fast);
         assert_eq!(step(wake + ACTIVE_HOLD, false, false, false), warm);
         assert_eq!(step(wake + REST_DELAY, false, false, false), rest);
+        // Paused with no pending work/timers enters true event-driven sleep.
+        assert_eq!(step(wake + REST_DELAY, false, false, true), sleep_until_event());
+        assert_eq!(
+            tracker.focused_mode(wake + REST_DELAY, false, false, true, true, false),
+            reactive_low_power_hz(PENDING_WORK_HZ)
+        );
+        assert_eq!(
+            tracker.focused_mode(wake + REST_DELAY, false, false, true, false, true),
+            reactive_low_power_hz(PENDING_WORK_HZ)
+        );
     }
 
     #[test]
@@ -255,18 +293,10 @@ mod tests {
             (s.focused_mode, s.unfocused_mode)
         };
 
-        assert_eq!(
-            step(&mut app, Duration::ZERO),
-            (reactive_low_power_hz(ACTIVE_HZ), reactive_low_power_hz(BACKGROUND_HZ))
-        );
-        assert_eq!(
-            step(&mut app, ACTIVE_HOLD),
-            (reactive_low_power_hz(IDLE_WARM_HZ), reactive_low_power_hz(BACKGROUND_HZ))
-        );
-        assert_eq!(
-            step(&mut app, REST_DELAY),
-            (reactive_low_power_hz(IDLE_REST_HZ), reactive_low_power_hz(BACKGROUND_HZ))
-        );
+        let sleep = sleep_until_event();
+        assert_eq!(step(&mut app, Duration::ZERO), (reactive_low_power_hz(ACTIVE_HZ), sleep));
+        assert_eq!(step(&mut app, ACTIVE_HOLD), (reactive_low_power_hz(IDLE_WARM_HZ), sleep));
+        assert_eq!(step(&mut app, REST_DELAY), (reactive_low_power_hz(IDLE_REST_HZ), sleep));
 
         app.world_mut().write_message(WindowEvent::CursorMoved(CursorMoved {
             window: win,
@@ -276,18 +306,12 @@ mod tests {
         assert_eq!(step(&mut app, Duration::from_millis(16)).0, reactive_low_power_hz(ACTIVE_HZ));
 
         app.world_mut().write_message(WindowEvent::WindowOccluded(WindowOccluded { window: win, occluded: true }));
-        assert_eq!(
-            step(&mut app, Duration::from_millis(16)),
-            (reactive_low_power_hz(BACKGROUND_HZ), reactive_low_power_hz(BACKGROUND_HZ))
-        );
+        assert_eq!(step(&mut app, Duration::from_millis(16)), (sleep, sleep));
         app.world_mut().write_message(WindowEvent::WindowFocused(WindowFocused { window: win, focused: true }));
         assert_eq!(step(&mut app, Duration::from_millis(16)).0, reactive_low_power_hz(ACTIVE_HZ));
 
         app.world_mut().get_mut::<Window>(win).unwrap().resolution.set_physical_resolution(0, 0);
-        assert_eq!(
-            step(&mut app, Duration::from_millis(16)),
-            (reactive_low_power_hz(BACKGROUND_HZ), reactive_low_power_hz(BACKGROUND_HZ))
-        );
+        assert_eq!(step(&mut app, Duration::from_millis(16)), (sleep, sleep));
         app.world_mut().get_mut::<Window>(win).unwrap().resolution.set_physical_resolution(1280, 760);
 
         let screenshot = app.world_mut().spawn(Screenshot::primary_window()).id();
@@ -301,13 +325,13 @@ mod tests {
         app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Right);
 
         app.world_mut().get_mut::<CreatureAnimationDriver>(creature).unwrap().activity = AnimationActivity::Moving;
-        assert_eq!(step(&mut app, REST_DELAY), (fast, reactive_low_power_hz(BACKGROUND_HZ)));
+        assert_eq!(step(&mut app, REST_DELAY), (fast, sleep));
         app.world_mut().get_mut::<CreatureAnimationDriver>(creature).unwrap().paused = true;
         app.world_mut().resource_mut::<StudioOrbitCamera>().set_changed();
-        assert_eq!(step(&mut app, REST_DELAY).0, reactive_low_power_hz(STATIC_FOCUSED_HZ));
+        assert_eq!(step(&mut app, REST_DELAY).0, sleep);
         app.world_mut().entity_mut(creature).insert(RigPlayback { name: "Walk".into(), seconds: 0.1 });
         assert_eq!(step(&mut app, Duration::from_millis(16)).0, reactive_low_power_hz(ACTIVE_HZ));
-        assert_eq!(step(&mut app, ACTIVE_HOLD).0, reactive_low_power_hz(STATIC_FOCUSED_HZ));
+        assert_eq!(step(&mut app, ACTIVE_HOLD).0, sleep);
 
         app.world_mut().get_mut::<CreatureAnimationDriver>(creature).unwrap().activity = AnimationActivity::Idle;
         app.world_mut().get_mut::<CreatureAnimationDriver>(creature).unwrap().paused = false;

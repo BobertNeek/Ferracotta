@@ -22,6 +22,8 @@ pub(super) struct BrushGesture {
     elapsed: f32,
     target: Option<(u32, bool)>,
     scale: f32,
+    hover_key: Option<(Vec2, Mat4, bevy::ecs::change_detection::Tick, u32)>,
+    hover_hit: Option<(Vec3, Vec3)>,
 }
 
 impl BrushGesture {
@@ -116,7 +118,7 @@ pub(super) fn paint(
     ViewportControls { mut state, mut history, mouse_buttons, windows, keys }: ViewportControls,
     camera: Query<(&Camera, &GlobalTransform), With<StudioCamera>>,
     surfaces: Query<(&GlobalTransform, &Mesh3d)>,
-    mut actor: Query<&mut CreatureBlueprintComponent, With<StudioCreatureRoot>>,
+    mut actor: Query<(&mut CreatureBlueprintComponent, &CreatureAnimationDriver), With<StudioCreatureRoot>>,
     mut gizmos: Gizmos<game::Guides>,
     (mut gesture, time): (Local<BrushGesture>, Option<Res<Time>>),
 ) {
@@ -139,12 +141,43 @@ pub(super) fn paint(
         state.tools.last_stamp = None;
     }
     if !canvas {
+        gesture.hover_key = None;
+        gesture.hover_hit = None;
         return;
     }
-    let (Ok(window), Ok((camera, view)), Ok(mut bp)) = (windows.single(), camera.single(), actor.single_mut()) else {
+    // Skip expensive high-res triangle raycasts on Colors/Materials/Patterns tabs,
+    // and only cast for Dropper or Part Finish on an actual click.
+    if !brush && !(left.press && (state.tools.dropper || state.tools.part_paint)) {
+        gesture.hover_key = None;
+        gesture.hover_hit = None;
+        return;
+    }
+    let (Ok(window), Ok((camera, view)), Ok((mut bp, driver))) = (windows.single(), camera.single(), actor.single_mut())
+    else {
         return;
     };
     let Some(cursor) = state.cursor(window) else { return };
+    if brush && !gesture.active && !left.press {
+        let key = (cursor, view.to_matrix(), bp.last_changed(), driver.time_sec.to_bits());
+        if gesture.hover_key == Some(key) {
+            if let Some((center, n)) = gesture.hover_hit {
+                let kind = state.tools.brush.unwrap();
+                let color = if matches!(kind, BrushKind::Color | BrushKind::Airbrush(_)) {
+                    let [r, g, b] = state.tools.paint;
+                    Color::srgb_u8(r, g, b)
+                } else {
+                    Color::srgb_u8(85, 245, 222)
+                };
+                gizmos.circle(Isometry3d::new(center, Quat::from_rotation_arc(Vec3::Z, n)), state.tools.radius, color);
+            }
+            return;
+        }
+        gesture.hover_key = Some(key);
+        gesture.hover_hit = None;
+    } else {
+        gesture.hover_key = None;
+        gesture.hover_hit = None;
+    }
     let Ok(ray) = camera.viewport_to_world(view, cursor) else { return };
     let filter = |e| subject.contains(e) && (parts.contains(e) || bodies.contains(e));
     let settings = MeshRayCastSettings::default().with_filter(&filter);
@@ -204,6 +237,9 @@ pub(super) fn paint(
         Color::srgb_u8(85, 245, 222)
     };
     let center = hit.point + n * 0.024;
+    if gesture.hover_key.is_some() {
+        gesture.hover_hit = Some((center, n));
+    }
     gizmos.circle(Isometry3d::new(center, Quat::from_rotation_arc(Vec3::Z, n)), state.tools.radius, color);
     if gesture.active {
         gesture.elapsed += time.as_ref().map_or(0., |t| t.delta_secs());

@@ -56,6 +56,7 @@ pub(super) fn setup(mut cmd: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(mats.add(mat)),
             Transform::from_translation(pos).with_rotation(rot),
+            Pickable::IGNORE,
             ChildOf(root),
         ));
     };
@@ -235,6 +236,7 @@ pub(super) fn update(
         (With<StudioCreatureRoot>, Without<Follower>),
     >,
     mut scenery: Query<(&mut Visibility, Has<Field>), Or<(With<stage::Stage>, With<Field>)>>,
+    mut key_lights: Query<(&stage::Key, &mut bevy::light::CascadeShadowConfig)>,
     mut follower: Query<
         (Entity, &mut Transform, &mut CreatureAnimationDriver, &mut CreatureBlueprintComponent, Has<CreatureGround>),
         (With<Follower>, Without<StudioCreatureRoot>),
@@ -281,6 +283,9 @@ pub(super) fn update(
         }
         for (mut vis, field) in &mut scenery {
             *vis = if arena == field { Visibility::Inherited } else { Visibility::Hidden };
+        }
+        for (key, mut cascades) in &mut key_lights {
+            *cascades = stage::shadow_cascades(key.0, arena);
         }
         if drive.locomotion || drive.performing {
             driver.activity = AnimationActivity::Idle;

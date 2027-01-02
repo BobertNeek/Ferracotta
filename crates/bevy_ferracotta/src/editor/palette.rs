@@ -87,18 +87,34 @@ impl Kit {
         self.saved = read_book(path).unwrap_or_default();
     }
 }
+const MAX_PALETTE_BYTES: u64 = 1024 * 1024;
+const MAX_SAVED_PALETTES: usize = 256;
+
 pub(super) fn read_book(path: &std::path::Path) -> Result<Vec<Colors>, String> {
+    use std::io::Read;
     let file = path.with_file_name("paint-palettes.json");
-    match std::fs::read(file) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
-        Err(e) => Err(e.to_string()),
+    let opened = match std::fs::File::open(&file) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e.to_string()),
+    };
+    if !opened.metadata().map_err(|e| e.to_string())?.is_file() {
+        return Err("Palette book is not a regular file".into());
     }
+    let mut bytes = Vec::new();
+    opened.take(MAX_PALETTE_BYTES + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_PALETTE_BYTES {
+        return Err("Palette book exceeds 1 MiB".into());
+    }
+    let mut book: Vec<Colors> = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    book.truncate(MAX_SAVED_PALETTES);
+    Ok(book)
 }
 pub(super) fn save(path: &std::path::Path, colors: Colors) -> Result<Vec<Colors>, String> {
     let mut book = read_book(path)?;
     book.retain(|item| *item != colors);
     book.insert(0, colors);
+    book.truncate(MAX_SAVED_PALETTES);
     let file = path.with_file_name("paint-palettes.json");
     if let Some(dir) = file.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -287,4 +303,35 @@ pub fn anatomy(coat: &mut CoatAppearance) {
     coat.pattern = CoatPattern::Mask;
     coat.marking_density = 0.8;
     coat.belly_patch = 0.74;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn palette_book_bounds_file_size_type_and_entry_count() {
+        let dir = blender::Temp::new().unwrap();
+        let base = dir.0.join("creature.json");
+        let book = dir.0.join("paint-palettes.json");
+
+        // Reject oversized palette books instead of allocating unbounded RAM.
+        std::fs::write(&book, vec![b' '; MAX_PALETTE_BYTES as usize + 16]).unwrap();
+        assert!(read_book(&base).is_err());
+        std::fs::remove_file(&book).unwrap();
+
+        // Reject directories masquerading as paint-palettes.json.
+        std::fs::create_dir(&book).unwrap();
+        assert!(read_book(&base).is_err());
+        std::fs::remove_dir(&book).unwrap();
+
+        // Cap saved palette count to MAX_SAVED_PALETTES.
+        let oversized: Vec<Colors> = (0..MAX_SAVED_PALETTES + 20)
+            .map(|i| [[(i & 255) as u8, ((i >> 8) & 255) as u8, 1], [0; 3], [0; 3], [0; 3]])
+            .collect();
+        std::fs::write(&book, serde_json::to_vec(&oversized).unwrap()).unwrap();
+        let saved = save(&base, [[255, 1, 2], [3, 4, 5], [6, 7, 8], [9, 10, 11]]).unwrap();
+        assert_eq!(saved.len(), MAX_SAVED_PALETTES);
+        assert_eq!(saved[0][0], [255, 1, 2]);
+    }
 }

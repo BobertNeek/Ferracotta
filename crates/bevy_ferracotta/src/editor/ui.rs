@@ -603,6 +603,26 @@ fn bevel(edge: Color) -> BorderGradient {
     ))
 }
 
+fn apply_chrome(entity: &mut EntityCommands, border: f32, stroke: Color, a: Color, b: Color) {
+    if a.alpha() > 0. || b.alpha() > 0. {
+        if a == b {
+            entity.remove::<BackgroundGradient>().insert(BackgroundColor(a));
+        } else {
+            entity.remove::<BackgroundColor>().insert(BackgroundGradient::from(LinearGradient::new(
+                LinearGradient::TO_BOTTOM,
+                vec![ColorStop::new(a, percent(0)), ColorStop::new(b, percent(100))],
+            )));
+        }
+    } else {
+        entity.remove::<(BackgroundGradient, BackgroundColor)>();
+    }
+    if border > 0. && stroke.alpha() > 0. {
+        entity.insert(bevel(stroke));
+    } else {
+        entity.remove::<BorderGradient>();
+    }
+}
+
 fn position(r: Rect) -> Node {
     Node {
         position_type: PositionType::Absolute,
@@ -688,16 +708,8 @@ pub(super) fn render(
             } else if cell.art.as_ref().and_then(Art::swatch_label).is_some() {
                 node.flex_direction = FlexDirection::Column;
             }
-            let mut e = commands.spawn((
-                node,
-                BackgroundGradient::from(LinearGradient::new(
-                    LinearGradient::TO_BOTTOM,
-                    vec![ColorStop::new(a, percent(0)), ColorStop::new(b, percent(100))],
-                )),
-                bevel(stroke),
-                ChildOf(root),
-                Pickable::IGNORE,
-            ));
+            let mut e = commands.spawn((node, ChildOf(root), Pickable::IGNORE));
+            apply_chrome(&mut e, border, stroke, a, b);
             if cell.active && theme.glow > 0 {
                 e.insert(BoxShadow::new(
                     rgb(theme.accent).with_alpha(f32::from(theme.glow) / 255.),
@@ -888,18 +900,14 @@ pub(super) fn render(
             if let (Some(cell), Some(&entity)) = (hud.items.get(index), hud.cells.get(index)) {
                 let lit = hud.hover == Some(index);
                 let (border, top, bottom) = colors(&theme, cell, lit);
+                let border_width = if cell.shape == Shape::Divider { 0. } else { outline(s, cell.active || lit) };
                 if cell.shape != Shape::Divider {
                     if let Ok(mut node) = tooltip.get_mut(entity) {
-                        node.border = UiRect::all(px(outline(s, cell.active || lit)));
+                        node.border = UiRect::all(px(border_width));
                     }
                 }
-                commands.entity(entity).insert((
-                    bevel(border),
-                    BackgroundGradient::from(LinearGradient::new(
-                        LinearGradient::TO_BOTTOM,
-                        vec![ColorStop::new(top, percent(0)), ColorStop::new(bottom, percent(100))],
-                    )),
-                ));
+                let mut e = commands.entity(entity);
+                apply_chrome(&mut e, border_width, border, top, bottom);
             }
         }
         *prev_hover = hud.hover;
@@ -1059,6 +1067,12 @@ pub(super) fn render(
             n.max_width = px(width);
             n.max_height = px(room);
         }
+    }
+    let pending_timer = hud.message.as_ref().is_some_and(|(_, until)| now < *until)
+        || (hud.hover.is_some() && now - hud.changed <= 0.25)
+        || (state.tools.category_open && now <= hud.flyout_until);
+    if state.tools.ui_timer != pending_timer {
+        state.tools.ui_timer = pending_timer;
     }
 }
 

@@ -145,6 +145,7 @@ pub(in crate::editor) fn update(
                     Visibility::Inherited,
                     NotShadowCaster,
                     NotShadowReceiver,
+                    Pickable::IGNORE,
                     ChildOf(root),
                 ))
                 .id();
