@@ -449,8 +449,7 @@ pub(super) fn update(
     subject: Query<(&mut CreatureBlueprintComponent, &mut CreatureAnimationDriver), With<StudioCreatureRoot>>,
 ) {
     update_inner(commands, &mut io, samples, review, style, &mut state, bank, history, drag, images, subject);
-    let busy =
-        io.busy() || io.photo.is_some() || state.tools.pending.is_some() || !state.tools.inputs.is_empty();
+    let busy = io.busy() || io.photo.is_some() || state.tools.pending.is_some() || !state.tools.inputs.is_empty();
     if state.tools.io_busy != busy {
         state.tools.io_busy = busy;
     }

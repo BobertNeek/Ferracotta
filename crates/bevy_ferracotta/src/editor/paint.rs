@@ -152,7 +152,8 @@ pub(super) fn paint(
         gesture.hover_hit = None;
         return;
     }
-    let (Ok(window), Ok((camera, view)), Ok((mut bp, driver))) = (windows.single(), camera.single(), actor.single_mut())
+    let (Ok(window), Ok((camera, view)), Ok((mut bp, driver))) =
+        (windows.single(), camera.single(), actor.single_mut())
     else {
         return;
     };

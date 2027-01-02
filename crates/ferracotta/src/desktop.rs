@@ -829,10 +829,8 @@ fn window(options: &Options, title: &str, desktop: bool) -> App {
     };
     // Respect OS / user GPU selection instead of forcing discrete GPUs on
     // hybrid laptops, while still honoring WGPU_POWER_PREFERENCE.
-    let wgpu_settings = WgpuSettings {
-        power_preference: PowerPreference::from_env().unwrap_or(PowerPreference::None),
-        ..default()
-    };
+    let wgpu_settings =
+        WgpuSettings { power_preference: PowerPreference::from_env().unwrap_or(PowerPreference::None), ..default() };
     // Automated runs can reach the first screenshot (or exit) before async
     // mesh pipelines are ready, especially with a cold driver cache.
     let mut plugins = DefaultPlugins

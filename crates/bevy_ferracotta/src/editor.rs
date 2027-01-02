@@ -1427,7 +1427,12 @@ impl StudioSdfCache {
         }
     }
 
-    fn sdf(&mut self, entity: Entity, bp_tick: bevy::ecs::change_detection::Tick, bp: &CreatureBlueprint) -> Arc<SpineSdf> {
+    fn sdf(
+        &mut self,
+        entity: Entity,
+        bp_tick: bevy::ecs::change_detection::Tick,
+        bp: &CreatureBlueprint,
+    ) -> Arc<SpineSdf> {
         self.sync_bp(entity, bp_tick);
         self.sdf.get_or_insert_with(|| Arc::new(SpineSdf::from_blueprint(bp))).clone()
     }
@@ -1476,7 +1481,10 @@ fn handle_viewport_sculpt_and_snap(
     ViewportControls { mut history, mouse_buttons, keys, windows, mut state }: ViewportControls,
     cam_q: Query<(&Camera, &GlobalTransform), With<StudioCamera>>,
     registry: Res<CreaturePartRegistry>,
-    mut creature_q: Query<(Entity, &mut CreatureBlueprintComponent, &CreatureAnimationDriver), With<StudioCreatureRoot>>,
+    mut creature_q: Query<
+        (Entity, &mut CreatureBlueprintComponent, &CreatureAnimationDriver),
+        With<StudioCreatureRoot>,
+    >,
     hud: Option<Res<ui::Hud>>,
     mut sdf_cache: ResMut<StudioSdfCache>,
 ) {
